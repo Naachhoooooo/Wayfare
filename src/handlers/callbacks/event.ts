@@ -10,7 +10,7 @@ import { computeMinCashFlow } from "../../domain/mincashflow";
 import { formatINR } from "../../domain/money";
 import { buildShareableTripReport } from "../../domain/report";
 import { logAuditEvent } from "../../services/audit";
-import { refreshPinnedDashboard } from "../../services/dashboard";
+import { refreshEventPinnedDashboards, refreshPinnedDashboard } from "../../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
@@ -493,6 +493,7 @@ export async function handleEventCallbacks(params: {
         mirror
           ? sendToEventGroupWithRecovery({ env, tg, ws, mirror, text: clearedText, silent: true })
           : Promise.resolve(),
+        refreshEventPinnedDashboards(env, tg, ws, s.event_id),
         logAuditEvent({
           env,
           tg,
@@ -558,17 +559,20 @@ export async function handleEventCallbacks(params: {
     }
     await tg.answerCallbackQuery(cq.id, "Settlement reopened");
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "SETTLE_UNDO",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "SET",
-        refId: s.id,
-        details: `reopened ${s.id} (${formatINR(s.amount_paise)}, ${s.event_tag})`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, s.event_id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "SETTLE_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "SET",
+          refId: s.id,
+          details: `reopened ${s.id} (${formatINR(s.amount_paise)}, ${s.event_tag})`,
+        }),
+      ])
     );
     return true;
   }
@@ -741,7 +745,12 @@ export async function handleEventCallbacks(params: {
                 hasReceipt: false,
                 forEventGroup: true,
               }),
-              replyMarkup: tripSlipMirrorKeyboard({ txId: comp.id, hasReceipt: false }),
+              replyMarkup: tripSlipMirrorKeyboard({
+                txId: comp.id,
+                hasReceipt: false,
+                paymentSource: "PERSONAL",
+                paymentMethod: comp.payment_method,
+              }),
               silent: true,
             });
             mId = mSent.result?.message_id ?? null;
@@ -760,6 +769,7 @@ export async function handleEventCallbacks(params: {
     ctx.waitUntil(
       Promise.all([
         refreshPinnedDashboard(env, tg, ws),
+        refreshEventPinnedDashboards(env, tg, ws, payload.eventId),
         logAuditEvent({
           env,
           tg,
@@ -823,17 +833,20 @@ export async function handleEventCallbacks(params: {
           mId = mSent.result?.message_id ?? null;
         }
         await ledger.setDepositMessages(depId, msg.message_id, mId);
-        await logAuditEvent({
-          env,
-          tg,
-          ws,
-          action: "DEPOSIT",
-          actorUserId: actor.id,
-          actorLabel,
-          refType: "DEP",
-          refId: depId,
-          details: `logged missing ${formatINR(payload.deficitPaise)} ${payload.method} deposit from ${member.display_name} (${evt.tag})`,
-        });
+        await Promise.all([
+          refreshEventPinnedDashboards(env, tg, ws, evt.id),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "DEPOSIT",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "DEP",
+            refId: depId,
+            details: `logged missing ${formatINR(payload.deficitPaise)} ${payload.method} deposit from ${member.display_name} (${evt.tag})`,
+          }),
+        ]);
       })()
     );
     await tg.answerCallbackQuery(cq.id, "Deposit logged");

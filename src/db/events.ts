@@ -26,8 +26,33 @@ function parseNumericTelegramId(raw: string): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+const ensuredEventDbs = new WeakSet<D1Database>();
+
 export class EventsRepo {
   constructor(private db: D1Database) {}
+
+  async ensureDashboardColumn(): Promise<void> {
+    if (ensuredEventDbs.has(this.db)) return;
+    try {
+      const { results } = await this.db
+        .prepare("PRAGMA table_info(events)")
+        .all<{ name: string }>();
+      if (!results.some((r) => r.name === "dashboard_message_id")) {
+        await this.db.prepare("ALTER TABLE events ADD COLUMN dashboard_message_id INTEGER").run();
+      }
+    } catch {
+      // Ignore if column already exists
+    }
+    ensuredEventDbs.add(this.db);
+  }
+
+  async setDashboardMessageId(eventId: number, messageId: number): Promise<void> {
+    await this.ensureDashboardColumn();
+    await this.db
+      .prepare("UPDATE events SET dashboard_message_id = ? WHERE id = ?")
+      .bind(messageId, eventId)
+      .run();
+  }
 
   async getById(eventId: number, includeArchived = false): Promise<EventRecord | null> {
     const sql = includeArchived

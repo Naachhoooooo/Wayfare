@@ -3,8 +3,9 @@ import { UNDO_TTL_SECONDS } from "../../config/constants";
 import { parseAddBalanceCommand, parsePocketArg } from "../../domain/balance-parser";
 import { buildPersonalCsv, buildTripCsv } from "../../domain/csv";
 import { formatINR, parseRupeesToPaise } from "../../domain/money";
+import { parseBareAmountOnly } from "../../domain/parser";
 import { logAuditEvent } from "../../services/audit";
-import { refreshPinnedDashboard } from "../../services/dashboard";
+import { refreshEventPinnedDashboards, refreshPinnedDashboard } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
 import {
   renderActiveEventsCard,
@@ -32,6 +33,8 @@ import {
 } from "../../ui/keyboards";
 import { restoreEntityById } from "../callbacks/tx";
 import { handleConfigCommand } from "../config";
+import { startTransactionDraft } from "../drafts";
+import { handleExpenseMessage } from "../expenses";
 import { OwnerCommandContext } from "./context";
 
 export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext): Promise<Response | null> {
@@ -40,12 +43,84 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
 
   if (cmd === "/start") {
     const configured = Boolean(ws.supergroup_id);
+    if (msg.chat.type === "private") {
+      ctx.waitUntil(
+        refreshPinnedDashboard(env, tg, ws, {
+          targetSurface: "DM",
+          dmChatId: String(msg.chat.id),
+          forceRepin: !ws.dm_dashboard_message_id,
+        }).catch((e) => console.warn("DM pinned dashboard sync failed:", e))
+      );
+    }
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: renderStartCard(configured),
       reply_markup: configured ? startActiveKeyboard() : helpQuickKeyboard(),
     });
+  }
+
+  if (cmd === "/add") {
+    const body = (msg.text || "").replace(/^\/add(?:@\S+)?/i, "").trim();
+    const activeEvt = threadId ? await events.getByThreadId(threadId) : null;
+    const bareAmountPaise = body ? parseBareAmountOnly(body) : null;
+
+    if (!body || bareAmountPaise !== null) {
+      const scope = activeEvt ? "EVENT" : "PERSONAL";
+      const scopeLabel = activeEvt ? activeEvt.tag : "Personal";
+      const targetThreadId =
+        msg.chat.type === "private"
+          ? undefined
+          : activeEvt
+            ? activeEvt.thread_id
+            : threadId === ws.topic_dashboard && ws.topic_personal
+              ? ws.topic_personal
+              : threadId;
+
+      await startTransactionDraft({
+        env,
+        tg,
+        chatId: msg.chat.id,
+        threadId: targetThreadId,
+        actorTelegramId: msg.from!.id,
+        scope,
+        eventId: activeEvt?.id ?? null,
+        scopeLabel,
+        initialAmountPaise: bareAmountPaise,
+        isEventGroup: false,
+      });
+      return new Response("OK");
+    }
+
+    // One-line "/add 450 petrol" delegates to the natural expense pipeline
+    return handleExpenseMessage({ ...msg, text: body }, env, tg, ctx, ws);
+  }
+
+  if (cmd === "/dashboard") {
+    const activeEvt = threadId ? await events.getByThreadId(threadId) : null;
+    if (activeEvt) {
+      await refreshEventPinnedDashboards(env, tg, ws, activeEvt.id, {
+        targetSurface: "TOPIC",
+        repostFresh: true,
+        forceRepin: true,
+      });
+      return new Response("OK");
+    }
+    if (msg.chat.type === "private") {
+      await refreshPinnedDashboard(env, tg, ws, {
+        targetSurface: "DM",
+        dmChatId: String(msg.chat.id),
+        repostFresh: true,
+        forceRepin: true,
+      });
+      return new Response("OK");
+    }
+    await refreshPinnedDashboard(env, tg, ws, {
+      targetSurface: "SUPERGROUP",
+      repostFresh: true,
+      forceRepin: true,
+    });
+    return new Response("OK");
   }
 
   if (cmd === "/events") {

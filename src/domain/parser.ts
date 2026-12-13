@@ -178,6 +178,36 @@ export function parseExpenseString(
   };
 }
 
+// Matches a standalone monetary amount with no purpose text (e.g., "450", "₹450", "rs 1.5k", "500/-", "1,200.50").
+// Used to launch Step 2 (Purpose) of the guided transaction wizard while keeping instant one-liners untouched.
+export function parseBareAmountOnly(raw: string): number | null {
+  const text = raw.trim();
+  if (!text || text.length > 32) return null;
+  if (text.startsWith("/") || text.includes("#") || text.includes("@")) return null;
+
+  const prefixMatch = text.match(/^(?:₹|rs\.?|inr)\s*(\d[\d,]*(?:\.\d{1,2})?k?)$/i);
+  if (prefixMatch) {
+    const paise = parseRupeesToPaise(prefixMatch[1]);
+    return paise > 0 ? paise : null;
+  }
+
+  const suffixMatch = text.match(/^(\d[\d,]*(?:\.\d{1,2})?k?)\s*(?:₹|rs\.?|inr|\/-)$/i);
+  if (suffixMatch) {
+    const paise = parseRupeesToPaise(suffixMatch[1]);
+    return paise > 0 ? paise : null;
+  }
+
+  const plainMatch = text.match(/^(\d[\d,]*(?:\.\d{1,2})?k?)$/i);
+  if (plainMatch) {
+    // Reject 10+ digit phone / UTR numbers when no currency symbol was given
+    if (/^\d{10,}$/.test(plainMatch[1])) return null;
+    const paise = parseRupeesToPaise(plainMatch[1]);
+    return paise > 0 ? paise : null;
+  }
+
+  return null;
+}
+
 function emptyParse(
   description: string,
   tag: string | undefined,

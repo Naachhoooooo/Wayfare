@@ -1,13 +1,15 @@
-// Wayfare v3.10 — Cloudflare Workers Free Tier Entrypoint
-// Single-Owner Core + Optional Live-Mirrored Event Group Chats
+// Wayfare v3.11 — Cloudflare Workers Free Tier Entrypoint
+// Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Live Event Groups
 
 import { claimUpdateId } from "./db/client";
+import { DraftsRepo } from "./db/drafts";
 import { EventsRepo } from "./db/events";
 import { MirrorsRepo } from "./db/mirrors";
 import { UsersRepo } from "./db/users";
 import { WorkspaceRepo } from "./db/workspace";
 import { handleCallbackQuery } from "./handlers/callbacks";
 import { handleCommand } from "./handlers/commands";
+import { handleDraftTextReply } from "./handlers/drafts";
 import { handleExpenseMessage } from "./handlers/expenses";
 import { handleMyChatMember } from "./handlers/membership";
 import { handleReceiptSubmission } from "./handlers/receipts";
@@ -18,6 +20,7 @@ import { runMonthlyDigestJob } from "./jobs/monthly-digest";
 import { isOwner, verifyWebhookSecret } from "./services/security";
 import { TelegramClient } from "./services/telegram";
 import { Env } from "./types/env";
+import { TxDraftRecord } from "./types/domain";
 import { TelegramUpdate } from "./types/telegram";
 
 export default {
@@ -30,7 +33,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.10 Online", { status: 200 });
+      return new Response("Wayfare v3.11 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -75,7 +78,16 @@ export default {
       if (!actorId || !chat) return new Response("OK");
 
       const owner = isOwner(env, actorId);
-      const ws = await new WorkspaceRepo(env.DB).get();
+      const wsRepo = new WorkspaceRepo(env.DB);
+      const ws = await wsRepo.get();
+
+      // Remember Owner private DM chat_id automatically so DM pinned dashboard stays synced
+      if (owner && chat.type === "private" && ws.dm_chat_id !== String(chat.id)) {
+        ws.dm_chat_id = String(chat.id);
+        ctx.waitUntil(
+          wsRepo.setDmChatId(String(chat.id)).catch((e) => console.warn("DM chat_id sync failed:", e))
+        );
+      }
 
       const msgText = update.message?.text?.trim() || "";
       const inOwnerPrivateVault =
@@ -85,6 +97,8 @@ export default {
           msgText.startsWith("/config"));
 
       let activeMirror = null;
+      let groupActiveDraft: TxDraftRecord | null = null;
+
       if (!inOwnerPrivateVault) {
         const mirrors = new MirrorsRepo(env.DB);
         activeMirror = await mirrors.getActiveByChatId(String(chat.id));
@@ -96,9 +110,17 @@ export default {
           return new Response("OK"); // Drop foreign chats/DMs silently — 0 D1 writes
         }
 
-        // Hard Rule: NO slashless plain-text logging inside Event Group Chats
+        // Zero-write banter gate in Event Group Chats:
+        // Plain text is ignored (0 D1 writes) UNLESS this member has an active guided draft in this chat.
         if (activeMirror && update.message && !update.message.photo && !update.message.document) {
-          if (!msgText.startsWith("/")) return new Response("OK");
+          if (!msgText.startsWith("/")) {
+            groupActiveDraft = await new DraftsRepo(env.DB).getActiveForSlot(
+              String(chat.id),
+              update.message.message_thread_id,
+              actorId
+            );
+            if (!groupActiveDraft) return new Response("OK");
+          }
         }
       }
 
@@ -149,7 +171,39 @@ export default {
         return await handleCommand(msg, env, tg, ctx, ws, activeMirror);
       }
 
-      // 8. Slashless Natural Expense Parsing (Zone 1 ONLY)
+      // 8. Active Guided Transaction Draft Reply (Event Group or Owner Private Vault)
+      if (groupActiveDraft) {
+        return await handleDraftTextReply({
+          msg,
+          draft: groupActiveDraft,
+          env,
+          tg,
+          ctx,
+          ws,
+          activeMirror,
+        });
+      }
+
+      if (inOwnerPrivateVault) {
+        const vaultDraft = await new DraftsRepo(env.DB).getActiveForSlot(
+          String(chat.id),
+          msg.message_thread_id,
+          actorId
+        );
+        if (vaultDraft) {
+          return await handleDraftTextReply({
+            msg,
+            draft: vaultDraft,
+            env,
+            tg,
+            ctx,
+            ws,
+            activeMirror: null,
+          });
+        }
+      }
+
+      // 9. Slashless Natural Expense Parsing & Bare-Amount Guided Trigger (Zone 1 ONLY)
       return await handleExpenseMessage(msg, env, tg, ctx, ws);
     } catch (err) {
       console.error("Wayfare v3 unhandled error:", err);

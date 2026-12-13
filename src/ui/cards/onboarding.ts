@@ -8,9 +8,9 @@ export function renderStartCard(configured: boolean): string {
       ``,
       `Personal expense ledger &amp; event accountant.`,
       ``,
-      `• Log daily spends in <b>Personal</b> or DM (e.g. <code>240 shawarma cash</code>).`,
+      `• Tap <b>+ Record Expense</b>, send just an amount (<code>450</code>), or log in one line (<code>240 shawarma cash</code>).`,
       `• Create any <code>#Topic</code> in your Supergroup for an event, or run <code>/events</code>.`,
-      `• Open Telegram's <b>/</b> command menu or run <code>/help</code> for tap-to-copy examples.`,
+      `• Run <code>/dashboard</code> anytime to refresh &amp; pin your live ledger at the top.`,
     ].join("\n");
   }
 
@@ -113,23 +113,28 @@ export function renderConfigPanelCard(params: {
   chatId: string;
   topicsReadyCount: number;
   dashboardPinned: boolean;
+  dmDashboardPinned?: boolean;
   remindersOn: boolean;
   notice?: string;
 }): string {
+  const rows: SwissTableRow[] = [
+    { label: "Topics", value: `${params.topicsReadyCount} / 5 Ready` },
+    { label: "Dashboard", value: params.dashboardPinned ? "Pinned" : "Not Pinned" },
+  ];
+  if (params.dmDashboardPinned !== undefined) {
+    rows.push({ label: "DM Pin", value: params.dmDashboardPinned ? "Pinned" : "Not Pinned" });
+  }
+  rows.push({ label: "Split Nudges", value: params.remindersOn ? "ON" : "OFF" });
+
   const lines: string[] = [
     `<b>Linked Chat Config</b> · <code>${escapeHTML(params.chatTitle)}</code>`,
     `<i>Chat ID: ${escapeHTML(params.chatId)}</i>`,
     ``,
-    swissTable([
-      { label: "Topics", value: `${params.topicsReadyCount} / 5 Ready` },
-      { label: "Dashboard", value: params.dashboardPinned ? "Pinned" : "Not Pinned" },
-      { label: "Split Nudges", value: params.remindersOn ? "ON" : "OFF" },
-    ]),
+    swissTable(rows),
   ];
   if (params.notice) {
-    lines.push(`<i>${escapeHTML(params.notice)}</i>`);
+    lines.push(``, `<i>${escapeHTML(params.notice)}</i>`);
   }
-  lines.push(`<i>Manage your linked Supergroup settings directly below.</i>`);
   return lines.join("\n");
 }
 
@@ -152,12 +157,11 @@ export function renderConfigRelinkCard(currentChatTitle: string, currentChatId: 
 export function renderHelpQuickCard(): string {
   return [
     `<b>Wayfare</b> · <code>Quick Start</code>`,
-    `<i>Tap any command in Telegram's / menu bare to see its tap-to-copy Entry Guide.</i>`,
+    `<i>Tap + Record Expense, send an amount (450), or log in one line.</i>`,
     ``,
-    `<b>1. Personal Spend</b> <i>(Personal topic or DM — no slash needed)</i>`,
-    `• <code>450 petrol</code>`,
-    `• <code>2 shawarma 240 cash</code>`,
-    `• <code>yesterday 300 cab</code>`,
+    `<b>1. Guided or Fast Spend</b> <i>(DM, Personal, or #Event)</i>`,
+    `• <code>/add</code> or <code>450</code> → guided Amount → Purpose → Method`,
+    `• <code>450 petrol</code> · <code>2 shawarma 240 cash</code> · <code>yesterday 300 cab</code>`,
     ``,
     `<b>2. Balance, Pocket &amp; Budgets</b>`,
     `• <code>/addbal 5000 salary upi</code> · <code>/pocket +5000</code>`,
@@ -167,8 +171,8 @@ export function renderHelpQuickCard(): string {
     `• <code>/lent Jo 1500 flight tickets</code>`,
     `• <code>/owed</code> · <code>/repaid Jo 500</code>`,
     ``,
-    `<b>4. Shared Events</b> <i>(inside any #Event topic)</i>`,
-    `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks pool cash</code>`,
+    `<b>4. Shared Events &amp; Dashboards</b>`,
+    `• <code>/dashboard</code> — Refresh &amp; pin live dashboard in current chat`,
     `• <code>/events</code> · <code>/members</code> · <code>/deposit</code> · <code>/pool</code> · <code>/settle</code>`,
     ``,
     `<i>Tap Expand Full Command Guide below for all commands and exact syntaxes.</i>`,
@@ -181,7 +185,9 @@ export function renderHelpCard(): string {
     `<i>Legend: &lt;required&gt; · [optional] · Reply to any slip with a photo/PDF to attach a receipt.</i>`,
     ``,
     `<b>Personal Ledger &amp; Exports</b>`,
+    `• <code>/add</code> or <code>450</code> — Guided Amount → Purpose → Method flow`,
     `• <code>2 shawarma 240</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code> · <code>20 nov 500 cab</code>`,
+    `• <code>/dashboard</code> — Refresh &amp; pin live dashboard in current chat or topic`,
     `• <code>/today</code> · <code>/month</code> · <code>/recent</code> — Daily, monthly &amp; recent personal spend`,
     `• <code>/export [YYYY-MM]</code> — Download monthly CSV (or event CSV in <code>#Event</code>)`,
     ``,
@@ -212,8 +218,8 @@ export function renderHelpCard(): string {
     ``,
     `<b>Event Group Mirroring</b>`,
     `• <code>/mirror [collab]</code> · <code>/mirror &lt;group_id&gt; [collab]</code> — Link or manage Event Group`,
-    `• <code>/add &lt;expense&gt;</code> — Member submission in Collab Event Group`,
-    `• Event Group commands: <code>/pool</code> · <code>/status</code> · <code>/settle</code> · <code>/report</code>`,
+    `• <code>/add [expense]</code> — Guided or instant submission in Event Group`,
+    `• Event Group commands: <code>/dashboard</code> · <code>/pool</code> · <code>/status</code> · <code>/settle</code> · <code>/report</code>`,
     ``,
     `<b>Workspace, Reminders &amp; Safety</b>`,
     `• <code>/start</code> · <code>/help</code> · <code>/config [supergroup_id]</code> — Status, guide &amp; linked chat settings`,

@@ -121,7 +121,13 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             hasReceipt: true,
             forEventGroup: true,
           }),
-          reply_markup: tripSlipMirrorKeyboard({ txId: tx.id, hasReceipt: true, mirrorReceiptUrl: deepUrl }),
+          reply_markup: tripSlipMirrorKeyboard({
+            txId: tx.id,
+            hasReceipt: true,
+            mirrorReceiptUrl: deepUrl,
+            paymentSource: tx.payment_source,
+            paymentMethod: tx.payment_method,
+          }),
         });
       }
     }

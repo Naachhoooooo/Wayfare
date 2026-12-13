@@ -1,7 +1,32 @@
 import { EventMirrorRecord, MirrorMode } from "../types/domain";
 
+const ensuredMirrorDbs = new WeakSet<D1Database>();
+
 export class MirrorsRepo {
   constructor(private db: D1Database) {}
+
+  async ensureDashboardColumn(): Promise<void> {
+    if (ensuredMirrorDbs.has(this.db)) return;
+    try {
+      const { results } = await this.db
+        .prepare("PRAGMA table_info(event_mirrors)")
+        .all<{ name: string }>();
+      if (!results.some((r) => r.name === "dashboard_message_id")) {
+        await this.db.prepare("ALTER TABLE event_mirrors ADD COLUMN dashboard_message_id INTEGER").run();
+      }
+    } catch {
+      // Ignore if column already exists
+    }
+    ensuredMirrorDbs.add(this.db);
+  }
+
+  async setDashboardMessageId(eventId: number, messageId: number): Promise<void> {
+    await this.ensureDashboardColumn();
+    await this.db
+      .prepare("UPDATE event_mirrors SET dashboard_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE event_id = ?")
+      .bind(messageId, eventId)
+      .run();
+  }
 
   async getByEventId(eventId: number): Promise<EventMirrorRecord | null> {
     return this.db

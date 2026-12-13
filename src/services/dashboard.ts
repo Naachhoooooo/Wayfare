@@ -1,24 +1,47 @@
 import { BalanceRepo } from "../db/balance";
 import { BudgetsRepo } from "../db/budgets";
+import { EventsRepo } from "../db/events";
 import { IousRepo } from "../db/ious";
 import { LedgerRepo } from "../db/ledger";
+import { MirrorsRepo } from "../db/mirrors";
 import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
 import { Env } from "../types/env";
 import { Category, WorkspaceConfig } from "../types/domain";
-import { renderBudgetThresholdAlertCard, renderMonthlyDashboardCard } from "../ui/cards";
+import {
+  renderBudgetThresholdAlertCard,
+  renderMonthlyDashboardCard,
+  renderPoolStatusCard,
+} from "../ui/cards";
 import { daysRemainingInMonthIST, istYearMonth } from "../ui/html";
-import { dashboardKeyboard } from "../ui/keyboards";
+import { dashboardKeyboard, poolStatusKeyboard } from "../ui/keyboards";
+import { sendToEventGroupWithRecovery } from "./mirror";
 import { getOwnerId } from "./security";
 import { TelegramClient } from "./telegram";
+
+export interface RefreshDashboardOptions {
+  forceRepin?: boolean;
+  repostFresh?: boolean;
+  dmChatId?: string;
+  targetSurface?: "ALL" | "SUPERGROUP" | "DM";
+}
 
 export async function refreshPinnedDashboard(
   env: Env,
   tg: TelegramClient,
   ws: WorkspaceConfig,
-  opts?: { forceRepin?: boolean }
+  opts?: RefreshDashboardOptions
 ): Promise<boolean> {
-  if (!ws.supergroup_id || !ws.topic_dashboard) return false;
+  const targetSurface = opts?.targetSurface ?? "ALL";
+  const canSyncSupergroup =
+    (targetSurface === "ALL" || targetSurface === "SUPERGROUP") &&
+    Boolean(ws.supergroup_id && ws.topic_dashboard);
+
+  const dmChatId = opts?.dmChatId ?? ws.dm_chat_id;
+  const canSyncDm =
+    (targetSurface === "ALL" || targetSurface === "DM") && Boolean(dmChatId);
+
+  if (!canSyncSupergroup && !canSyncDm) return false;
 
   const ownerTgId = getOwnerId(env);
   if (!ownerTgId) return false;
@@ -32,6 +55,7 @@ export async function refreshPinnedDashboard(
   const ledger = new LedgerRepo(env.DB);
   const ious = new IousRepo(env.DB);
   const balance = new BalanceRepo(env.DB);
+  const wsRepo = new WorkspaceRepo(env.DB);
 
   const [monthly, catBudgets, overview, iouSummary, topupSummary] = await Promise.all([
     budgets.getMonthlyBudget(ym),
@@ -67,37 +91,221 @@ export async function refreshPinnedDashboard(
   });
 
   const markup = dashboardKeyboard(overview.activeTripsCount, iouSummary.openCount);
+  let anyOk = false;
 
-  if (ws.dashboard_message_id) {
-    const edited = await tg.safeEditMessageText({
-      chat_id: ws.supergroup_id,
-      message_id: ws.dashboard_message_id,
-      text,
-      reply_markup: markup,
-    });
-    if (edited.ok) {
-      if (opts?.forceRepin) {
-        await tg.pinChatMessage(ws.supergroup_id, ws.dashboard_message_id, true);
+  // 1. Owner Supergroup #Dashboard Topic
+  if (canSyncSupergroup && ws.supergroup_id && ws.topic_dashboard) {
+    let editedOk = false;
+    if (ws.dashboard_message_id && !opts?.repostFresh) {
+      const edited = await tg.safeEditMessageText({
+        chat_id: ws.supergroup_id,
+        message_id: ws.dashboard_message_id,
+        text,
+        reply_markup: markup,
+      });
+      if (edited.ok) {
+        editedOk = true;
+        if (opts?.forceRepin) {
+          await tg.pinChatMessage(ws.supergroup_id, ws.dashboard_message_id, true);
+        }
+        anyOk = true;
       }
-      return true;
+    }
+
+    if (!editedOk) {
+      if (ws.dashboard_message_id && opts?.repostFresh) {
+        await tg.deleteMessage(ws.supergroup_id, ws.dashboard_message_id);
+      }
+      const sent = await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: ws.topic_dashboard,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+      if (sent.ok && sent.result?.message_id) {
+        await wsRepo.setDashboardMessageId(sent.result.message_id);
+        await tg.pinChatMessage(ws.supergroup_id, sent.result.message_id, true);
+        anyOk = true;
+      }
     }
   }
 
-  // Fallback: send & pin fresh dashboard if deleted or never created
-  const sent = await tg.sendMessage({
-    chat_id: ws.supergroup_id,
-    message_thread_id: ws.topic_dashboard,
-    text,
-    reply_markup: markup,
-    silent: true,
-  });
-  if (sent.ok && sent.result?.message_id) {
-    const wsRepo = new WorkspaceRepo(env.DB);
-    await wsRepo.setDashboardMessageId(sent.result.message_id);
-    await tg.pinChatMessage(ws.supergroup_id, sent.result.message_id, true);
-    return true;
+  // 2. Owner Private Bot DM
+  if (canSyncDm && dmChatId) {
+    let editedOk = false;
+    if (ws.dm_dashboard_message_id && !opts?.repostFresh) {
+      const edited = await tg.safeEditMessageText({
+        chat_id: dmChatId,
+        message_id: ws.dm_dashboard_message_id,
+        text,
+        reply_markup: markup,
+      });
+      if (edited.ok) {
+        editedOk = true;
+        if (opts?.forceRepin) {
+          await tg.pinChatMessage(dmChatId, ws.dm_dashboard_message_id, true);
+        }
+        anyOk = true;
+      }
+    }
+
+    if (!editedOk) {
+      if (ws.dm_dashboard_message_id && opts?.repostFresh) {
+        await tg.deleteMessage(dmChatId, ws.dm_dashboard_message_id);
+      }
+      const sent = await tg.sendMessage({
+        chat_id: dmChatId,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+      if (sent.ok && sent.result?.message_id) {
+        await wsRepo.setDmDashboard(dmChatId, sent.result.message_id);
+        await tg.pinChatMessage(dmChatId, sent.result.message_id, true);
+        anyOk = true;
+      }
+    }
   }
-  return false;
+
+  return anyOk;
+}
+
+export interface RefreshEventDashboardOptions {
+  forceRepin?: boolean;
+  repostFresh?: boolean;
+  targetSurface?: "ALL" | "TOPIC" | "MIRROR";
+}
+
+export async function refreshEventPinnedDashboards(
+  env: Env,
+  tg: TelegramClient,
+  ws: WorkspaceConfig,
+  eventId: number,
+  opts?: RefreshEventDashboardOptions
+): Promise<boolean> {
+  const eventsRepo = new EventsRepo(env.DB);
+  const mirrorsRepo = new MirrorsRepo(env.DB);
+  const ledger = new LedgerRepo(env.DB);
+
+  const [event, summary, mirror] = await Promise.all([
+    eventsRepo.getById(eventId),
+    ledger.getPoolSummary(eventId),
+    mirrorsRepo.getByEventId(eventId),
+  ]);
+  if (!event || !summary) return false;
+
+  const targetSurface = opts?.targetSurface ?? "ALL";
+  const text = renderPoolStatusCard(summary);
+  let anyOk = false;
+
+  // 1. Owner Supergroup #Event Topic
+  if (
+    (targetSurface === "ALL" || targetSurface === "TOPIC") &&
+    ws.supergroup_id &&
+    event.thread_id
+  ) {
+    const markup = poolStatusKeyboard(event.id, true);
+    let editedOk = false;
+    if (event.dashboard_message_id && !opts?.repostFresh) {
+      const edited = await tg.safeEditMessageText({
+        chat_id: ws.supergroup_id,
+        message_id: event.dashboard_message_id,
+        text,
+        reply_markup: markup,
+      });
+      if (edited.ok) {
+        editedOk = true;
+        if (opts?.forceRepin) {
+          await tg.pinChatMessage(ws.supergroup_id, event.dashboard_message_id, true);
+        }
+        anyOk = true;
+      }
+    }
+
+    if (!editedOk) {
+      if (event.dashboard_message_id && opts?.repostFresh) {
+        await tg.deleteMessage(ws.supergroup_id, event.dashboard_message_id);
+      }
+      const sent = await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: event.thread_id,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+      if (sent.ok && sent.result?.message_id) {
+        await eventsRepo.setDashboardMessageId(event.id, sent.result.message_id);
+        await tg.pinChatMessage(ws.supergroup_id, sent.result.message_id, true);
+        anyOk = true;
+      }
+    }
+  }
+
+  // 2. Linked Event Group
+  if ((targetSurface === "ALL" || targetSurface === "MIRROR") && mirror) {
+    const markup = poolStatusKeyboard(event.id, false);
+    let editedOk = false;
+    if (mirror.dashboard_message_id && !opts?.repostFresh) {
+      const edited = await tg.safeEditMessageText({
+        chat_id: mirror.mirror_chat_id,
+        message_id: mirror.dashboard_message_id,
+        text,
+        reply_markup: markup,
+      });
+      if (edited.ok) {
+        editedOk = true;
+        if (opts?.forceRepin) {
+          await tg.pinChatMessage(mirror.mirror_chat_id, mirror.dashboard_message_id, true);
+        }
+        anyOk = true;
+      }
+    }
+
+    if (!editedOk) {
+      if (mirror.dashboard_message_id && opts?.repostFresh) {
+        await tg.deleteMessage(mirror.mirror_chat_id, mirror.dashboard_message_id);
+      }
+      const sent = await sendToEventGroupWithRecovery({
+        env,
+        tg,
+        ws,
+        mirror,
+        text,
+        replyMarkup: markup,
+        silent: true,
+      });
+      if (sent.ok && sent.result?.message_id) {
+        await mirrorsRepo.setDashboardMessageId(event.id, sent.result.message_id);
+        // Pin gracefully (if bot lacks pin permission in a regular group, Telegram returns an error we safely ignore)
+        const activeMirror = (await mirrorsRepo.getByEventId(event.id)) ?? mirror;
+        await tg.pinChatMessage(activeMirror.mirror_chat_id, sent.result.message_id, true);
+        anyOk = true;
+      }
+    }
+  }
+
+  return anyOk;
+}
+
+export async function refreshAllEventPinnedDashboards(
+  env: Env,
+  tg: TelegramClient,
+  ws: WorkspaceConfig,
+  opts?: { forceRepin?: boolean }
+): Promise<number> {
+  const eventsRepo = new EventsRepo(env.DB);
+  const activeEvents = await eventsRepo.listActive();
+  if (activeEvents.length === 0) return 0;
+
+  const results = await Promise.all(
+    activeEvents.map((e) =>
+      refreshEventPinnedDashboards(env, tg, ws, e.id, { forceRepin: opts?.forceRepin }).catch(
+        () => false
+      )
+    )
+  );
+  return results.filter(Boolean).length;
 }
 
 export async function checkAndAlertCategoryBudget(params: {

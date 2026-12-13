@@ -3,7 +3,7 @@ import {
   PROCESSED_UPDATE_RETENTION_HOURS,
 } from "../config/constants";
 
-export type IdPrefix = "TX" | "DEP" | "SWP" | "ADJ" | "SET" | "ACT" | "MIR" | "IOU" | "BAL";
+export type IdPrefix = "TX" | "DEP" | "SWP" | "ADJ" | "SET" | "ACT" | "MIR" | "IOU" | "BAL" | "DFT";
 
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // 32 chars -> 32^8 ≈ 1.1 trillion IDs
 
@@ -46,4 +46,9 @@ export async function pruneOperationalTables(db: D1Database): Promise<void> {
       .prepare("DELETE FROM audit_logs WHERE created_at < datetime('now', ?)")
       .bind(`-${AUDIT_LOG_RETENTION_DAYS} days`),
   ]);
+  await db
+    .prepare("DELETE FROM tx_drafts WHERE expires_at < ?")
+    .bind(nowSec)
+    .run()
+    .catch(() => {});
 }

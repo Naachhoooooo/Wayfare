@@ -4,7 +4,7 @@ import { Env } from "../types/env";
 import { WorkspaceConfig } from "../types/domain";
 import { TelegramMessage } from "../types/telegram";
 import { logAuditEvent } from "../services/audit";
-import { refreshPinnedDashboard } from "../services/dashboard";
+import { refreshEventPinnedDashboards, refreshPinnedDashboard } from "../services/dashboard";
 import { TelegramClient } from "../services/telegram";
 import { displayHandle } from "../domain/money";
 import { renderTopicOnboardingCard } from "../ui/cards";
@@ -53,6 +53,7 @@ export async function handleForumTopicLifecycle(
           details: `created event ${event.tag} (thread ${threadId})`,
         }),
         refreshPinnedDashboard(env, tg, ws),
+        refreshEventPinnedDashboards(env, tg, ws, event.id, { targetSurface: "TOPIC" }),
       ])
     );
 
@@ -75,17 +76,20 @@ export async function handleForumTopicLifecycle(
     if (updated) {
       const owner = await users.syncUser(msg.from);
       ctx.waitUntil(
-        logAuditEvent({
-          env,
-          tg,
-          ws,
-          action: "EVENT_RENAME",
-          actorUserId: owner.id,
-          actorLabel: displayHandle(owner.username, owner.first_name),
-          refType: "EVENT",
-          refId: String(updated.id),
-          details: `renamed topic to ${updated.tag}`,
-        })
+        Promise.all([
+          refreshEventPinnedDashboards(env, tg, ws, updated.id),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "EVENT_RENAME",
+            actorUserId: owner.id,
+            actorLabel: displayHandle(owner.username, owner.first_name),
+            refType: "EVENT",
+            refId: String(updated.id),
+            details: `renamed topic to ${updated.tag}`,
+          }),
+        ])
       );
     }
     return new Response("OK");

@@ -9,6 +9,8 @@ export interface BotCommandSpec {
 }
 
 export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
+  { command: "add", description: "Record an expense (guided or quick)" },
+  { command: "dashboard", description: "Open & pin live dashboard" },
   { command: "today", description: "Today's personal spend" },
   { command: "month", description: "Current month personal log" },
   { command: "lent", description: "Record money someone owes you" },
@@ -33,7 +35,8 @@ export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
 ];
 
 export const EVENT_GROUP_BOT_COMMANDS: BotCommandSpec[] = [
-  { command: "add", description: "Submit an expense (Collab mode)" },
+  { command: "add", description: "Record an expense (guided or quick)" },
+  { command: "dashboard", description: "Open & pin live Event dashboard" },
   { command: "pool", description: "View live Event Status & Pool" },
   { command: "settle", description: "View Settlement Summary" },
   { command: "report", description: "Generate tap-to-copy Event Summary" },

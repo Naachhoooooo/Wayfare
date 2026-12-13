@@ -30,6 +30,26 @@ export type Category =
   | "Leisure"
   | "General";
 
+export type DraftScope = "PERSONAL" | "EVENT";
+export type DraftStep = "AMOUNT" | "PURPOSE" | "METHOD";
+
+export interface TxDraftRecord {
+  token: string;
+  chat_id: string;
+  thread_id: number;
+  actor_telegram_id: number;
+  scope: DraftScope;
+  event_id: number | null;
+  step: DraftStep;
+  amount_paise: number | null;
+  purpose: string | null;
+  category: Category | null;
+  payment_source: PaymentSource;
+  payment_method: PaymentMethod;
+  draft_message_id: number | null;
+  expires_at: number;
+}
+
 export interface WorkspaceConfig {
   id: number;
   supergroup_id: string | null;
@@ -39,6 +59,8 @@ export interface WorkspaceConfig {
   topic_audit_log: number | null;
   topic_reminders: number | null;
   dashboard_message_id: number | null;
+  dm_chat_id: string | null;
+  dm_dashboard_message_id: number | null;
   bot_username: string | null;
 }
 
@@ -60,6 +82,7 @@ export interface EventRecord {
   ledger_version: number;
   status: EventStatus;
   last_kitty_alert_at: string | null;
+  dashboard_message_id?: number | null;
 }
 
 export interface ParticipantRecord {
@@ -92,6 +115,7 @@ export interface EventMirrorRecord {
   is_active: number;
   last_notice_msg_id: number | null;
   last_notice_at: string | null;
+  dashboard_message_id?: number | null;
 }
 
 export interface ParsedExpense {

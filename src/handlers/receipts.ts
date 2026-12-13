@@ -180,6 +180,8 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
             txId: tx.id,
             hasReceipt: true,
             mirrorReceiptUrl,
+            paymentSource: tx.payment_source,
+            paymentMethod: tx.payment_method,
           }),
         });
       }

@@ -1,18 +1,17 @@
-// Wayfare v3.10 Inline Keyboard Builders
+// Wayfare v3.11 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
-// Layout Policy (mobile-first ergonomics):
-// - 1 button: single full-width row.
-// - 2 short non-destructive buttons (<= 16 chars each): side-by-side horizontal pair.
-// - 2 long (> 16 chars) or destructive/confirmation buttons: stacked vertically.
-// - 3 or 4 buttons: ALWAYS stacked vertically (1 button per row).
-// - 5+ buttons: smart grouped rows considering button text length + full-width primary/back rows.
+// Compact Mobile-First Layout Policy:
+// - Primary actions & destructive confirmations sit on dedicated full-width rows.
+// - Short non-destructive actions pair cleanly in 2-column rows to keep mobile cards crisp & minimal.
+// - Pickers use compact 3x3 or 2-column grids with a clean footer row.
 
 import { CATEGORIES } from "../config/categories";
 import { CB, IOU_PAGE_SIZE, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
 import { iouRemainingPaise } from "../db/ious";
 import { formatINR } from "../domain/money";
 import {
+  DraftScope,
   EventRecord,
   KittyMethod,
   MirrorMode,
@@ -61,17 +60,27 @@ function layoutPickerButtons(
   return rows;
 }
 
-// 4 vertical buttons (5 when open IOUs exist)
+// Compact Monthly Dashboard keyboard (identical in DM & #Dashboard topic)
 export function dashboardKeyboard(activeEventsCount: number, owedOpenCount = 0): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "Refresh", callback_data: CB.DASH_REF }],
-    [{ text: "This Month Log", callback_data: CB.DASH_MONTH }],
-    [{ text: `Active Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS }],
+    [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
+    [
+      { text: "This Month Log", callback_data: CB.DASH_MONTH },
+      { text: `Active Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS },
+    ],
   ];
   if (owedOpenCount > 0) {
-    rows.push([{ text: `Owed to You (${owedOpenCount})`, callback_data: CB.DASH_OWED }]);
+    rows.push([
+      { text: `Owed to You (${owedOpenCount})`, callback_data: CB.DASH_OWED },
+      { text: "Export CSV", callback_data: CB.DASH_CSV },
+    ]);
+    rows.push([{ text: "Refresh", callback_data: CB.DASH_REF }]);
+  } else {
+    rows.push([
+      { text: "Refresh", callback_data: CB.DASH_REF },
+      { text: "Export CSV", callback_data: CB.DASH_CSV },
+    ]);
   }
-  rows.push([{ text: "Export CSV", callback_data: CB.DASH_CSV }]);
   return { inline_keyboard: rows };
 }
 
@@ -86,25 +95,32 @@ export function activeEventsKeyboard(events: EventRecord[]): InlineKeyboardMarku
   return { inline_keyboard: rows };
 }
 
-// Configured /start launchpad -> 3 buttons -> strictly vertical
+// Configured /start launchpad -> primary + compact 2-col + guide
 export function startActiveKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "Active Events", callback_data: CB.DASH_TRIPS }],
-      [{ text: "This Month Log", callback_data: CB.DASH_MONTH }],
+      [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
+      [
+        { text: "Active Events", callback_data: CB.DASH_TRIPS },
+        { text: "This Month Log", callback_data: CB.DASH_MONTH },
+      ],
       [{ text: "Help & Entry Guide", callback_data: CB.OPEN_HELP }],
     ],
   };
 }
 
-// 4 vertical buttons
+// Compact 2x2 period switcher
 export function periodSummaryKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "Today", callback_data: CB.VIEW_TODAY }],
-      [{ text: "This Week", callback_data: CB.VIEW_WEEK }],
-      [{ text: "This Month", callback_data: CB.VIEW_MONTH }],
-      [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
+      [
+        { text: "Today", callback_data: CB.VIEW_TODAY },
+        { text: "This Week", callback_data: CB.VIEW_WEEK },
+      ],
+      [
+        { text: "This Month", callback_data: CB.VIEW_MONTH },
+        { text: "Export CSV", callback_data: CB.DASH_CSV },
+      ],
     ],
   };
 }
@@ -133,14 +149,18 @@ export function configReadyKeyboard(): InlineKeyboardMarkup {
   };
 }
 
-// /config Linked Chat Settings Panel -> 5 full-width vertical controls
+// /config Linked Chat Settings Panel -> compact 2-column grid + full-width footer
 export function configPanelKeyboard(remindersOn: boolean): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "Verify & Repair Topics", callback_data: CB.CFG_VERIFY }],
-      [{ text: "Re-pin Dashboard", callback_data: CB.CFG_REPIN }],
-      [{ text: `Split Nudges: ${remindersOn ? "ON" : "OFF"} ↻`, callback_data: CB.CFG_NUDGE }],
-      [{ text: "Sync Telegram / Menu", callback_data: CB.CFG_SYNC_MENU }],
+      [
+        { text: "Verify Topics", callback_data: CB.CFG_VERIFY },
+        { text: "Re-pin Dashboards", callback_data: CB.CFG_REPIN },
+      ],
+      [
+        { text: `Split Nudges: ${remindersOn ? "ON" : "OFF"} ↻`, callback_data: CB.CFG_NUDGE },
+        { text: "Sync / Menu", callback_data: CB.CFG_SYNC_MENU },
+      ],
       [{ text: "Relink / Change Chat", callback_data: CB.CFG_RELINK }],
     ],
   };
@@ -177,25 +197,30 @@ export function budgetUndoKeyboard(token: string): InlineKeyboardMarkup {
   };
 }
 
-// 3 or 4 buttons -> strictly vertical
+// Compact Personal Expense Slip -> 2 rows max
 export function personalSlipKeyboard(
   txId: string,
   method: PaymentMethod,
   receiptUrl?: string | null
 ): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` }],
-    [{ text: `Method: ${method} ↻`, callback_data: `${CB.TX_METHOD}${txId}` }],
-    [{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }],
+    [
+      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
+      { text: `Method: ${method} ↻`, callback_data: `${CB.TX_METHOD}${txId}` },
+    ],
   ];
   if (receiptUrl) {
-    rows.push([{ text: "View Receipt ↗", url: receiptUrl }]);
+    rows.push([
+      { text: "View Receipt ↗", url: receiptUrl },
+      { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
+    ]);
+  } else {
+    rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
   }
   return { inline_keyboard: rows };
 }
 
-// 4 buttons (Pool non-pending without receipt) -> strictly vertical
-// 5+ buttons -> full-width dynamic toggles, compact short secondary pair, clear vertical primary/destructive rows
+// Compact Event Expense Slip (Owner Vault)
 export function tripSlipOwnerKeyboard(params: {
   txId: string;
   payerLabel: string;
@@ -207,71 +232,155 @@ export function tripSlipOwnerKeyboard(params: {
   const { txId, payerLabel, paymentSource, paymentMethod, receiptUrl, pendingApproval } = params;
   const sourceLabel =
     paymentSource === "KITTY" ? `Pool (${paymentMethod})` : "Pocket";
-
   const hasPayerToggle = paymentSource === "PERSONAL";
-  const hasReceipt = Boolean(receiptUrl);
-  const totalButtons =
-    (hasPayerToggle ? 1 : 0) +
-    1 + // Source
-    2 + // Category + Split Details
-    (pendingApproval ? 2 : 1) + // Confirm & Reject vs Undo
-    (hasReceipt ? 1 : 0);
-
-  if (totalButtons <= 4) {
-    const rows: InlineKeyboardButton[][] = [];
-    if (hasPayerToggle) {
-      rows.push([{ text: `Payer: ${payerLabel} ↻`, callback_data: `${CB.TX_PAYER_CYC}${txId}` }]);
-    }
-    rows.push([{ text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` }]);
-    rows.push([{ text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` }]);
-    rows.push([{ text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` }]);
-    if (!pendingApproval) {
-      rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
-    }
-    return { inline_keyboard: rows };
-  }
 
   const rows: InlineKeyboardButton[][] = [];
   if (hasPayerToggle) {
-    rows.push([{ text: `Payer: ${payerLabel} ↻`, callback_data: `${CB.TX_PAYER_CYC}${txId}` }]);
+    rows.push([
+      { text: `Payer: ${payerLabel} ↻`, callback_data: `${CB.TX_PAYER_CYC}${txId}` },
+      { text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` },
+    ]);
+    rows.push([
+      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
+      { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
+    ]);
+  } else {
+    rows.push([
+      { text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` },
+      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
+    ]);
+    rows.push(
+      pendingApproval
+        ? [{ text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` }]
+        : [
+            { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
+            { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
+          ]
+    );
   }
-  rows.push([{ text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` }]);
-
-  rows.push([
-    { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
-    { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
-  ]);
 
   if (pendingApproval) {
     rows.push([{ text: "Confirm & Publish", callback_data: `${CB.TX_APPROVE}${txId}` }]);
     rows.push([{ text: "Reject", callback_data: `${CB.TX_REJECT}${txId}` }]);
-  } else {
-    rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
-  }
-
-  if (receiptUrl) {
+  } else if (hasPayerToggle) {
+    if (receiptUrl) {
+      rows.push([
+        { text: "View Receipt ↗", url: receiptUrl },
+        { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
+      ]);
+    } else {
+      rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
+    }
+  } else if (receiptUrl) {
     rows.push([{ text: "View Receipt ↗", url: receiptUrl }]);
   }
+
   return { inline_keyboard: rows };
 }
 
-// 1 button or 2 short buttons side-by-side
+// Unified Event Group Slip keyboard (same clean interactive UI; server-side RBAC: Owner edits all, Members undo own)
 export function tripSlipMirrorKeyboard(params: {
   txId: string;
   hasReceipt: boolean;
   mirrorReceiptUrl?: string | null;
+  paymentSource?: PaymentSource;
+  paymentMethod?: PaymentMethod;
+  pendingApproval?: boolean;
 }): InlineKeyboardMarkup {
   const splitBtn: InlineKeyboardButton = {
     text: "Split Details",
     callback_data: `${CB.TX_SPLIT}${params.txId}`,
   };
-  if (!params.hasReceipt) {
-    return { inline_keyboard: [[splitBtn]] };
+  const undoBtn: InlineKeyboardButton = {
+    text: "Undo",
+    callback_data: `${CB.TX_UNDO}${params.txId}`,
+  };
+
+  if (params.pendingApproval) {
+    return {
+      inline_keyboard: [[splitBtn, undoBtn]],
+    };
   }
-  const receiptBtn: InlineKeyboardButton = params.mirrorReceiptUrl
-    ? { text: "View Receipt ↗", url: params.mirrorReceiptUrl }
-    : { text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` };
-  return { inline_keyboard: layoutTwoButtons(splitBtn, receiptBtn) };
+
+  const rows: InlineKeyboardButton[][] = [];
+  if (params.paymentSource && params.paymentMethod) {
+    const sourceLabel =
+      params.paymentSource === "KITTY" ? `Pool (${params.paymentMethod})` : "Pocket";
+    rows.push([
+      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${params.txId}` },
+      { text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${params.txId}` },
+    ]);
+  }
+
+  rows.push([splitBtn, undoBtn]);
+
+  if (params.hasReceipt) {
+    const receiptBtn: InlineKeyboardButton = params.mirrorReceiptUrl
+      ? { text: "View Receipt ↗", url: params.mirrorReceiptUrl }
+      : { text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` };
+    rows.push([receiptBtn]);
+  }
+  return { inline_keyboard: rows };
+}
+
+// Interactive 3-Step Transaction Wizard Keyboards
+export function txDraftAmountKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "Cancel", callback_data: `${CB.DFT_CANCEL}${token}` }]],
+  };
+}
+
+export function txDraftPurposeKeyboard(token: string): InlineKeyboardMarkup {
+  const rows: InlineKeyboardButton[][] = [];
+  for (let i = 0; i < CATEGORIES.length; i += 3) {
+    rows.push(
+      CATEGORIES.slice(i, i + 3).map((cat) => ({
+        text: cat,
+        callback_data: `${CB.DFT_CAT}${token}:${cat}`,
+      }))
+    );
+  }
+  rows.push([
+    { text: "← Back", callback_data: `${CB.DFT_BACK}${token}` },
+    { text: "Cancel", callback_data: `${CB.DFT_CANCEL}${token}` },
+  ]);
+  return { inline_keyboard: rows };
+}
+
+export function txDraftMethodKeyboard(token: string, scope: DraftScope): InlineKeyboardMarkup {
+  const navRow: InlineKeyboardButton[] = [
+    { text: "← Back", callback_data: `${CB.DFT_BACK}${token}` },
+    { text: "Cancel", callback_data: `${CB.DFT_CANCEL}${token}` },
+  ];
+
+  if (scope === "EVENT") {
+    return {
+      inline_keyboard: [
+        [
+          { text: "Pocket · UPI", callback_data: `${CB.DFT_SAVE}${token}:PU` },
+          { text: "Pocket · Cash", callback_data: `${CB.DFT_SAVE}${token}:PC` },
+        ],
+        [
+          { text: "Pool · UPI", callback_data: `${CB.DFT_SAVE}${token}:KU` },
+          { text: "Pool · Cash", callback_data: `${CB.DFT_SAVE}${token}:KC` },
+        ],
+        [{ text: "Skip · Save Default", callback_data: `${CB.DFT_SAVE}${token}:PU` }],
+        navRow,
+      ],
+    };
+  }
+
+  return {
+    inline_keyboard: [
+      [
+        { text: "UPI", callback_data: `${CB.DFT_SAVE}${token}:PU` },
+        { text: "Cash", callback_data: `${CB.DFT_SAVE}${token}:PC` },
+        { text: "Card", callback_data: `${CB.DFT_SAVE}${token}:PD` },
+      ],
+      [{ text: "Skip · Save as UPI", callback_data: `${CB.DFT_SAVE}${token}:PU` }],
+      navRow,
+    ],
+  };
 }
 
 // 9 short categories (3x3 grid) + full-width Back
@@ -437,22 +546,35 @@ export function undoWipeKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// Event Status / Pool -> 4 vertical buttons in Owner Vault, 3 vertical buttons in Event Groups
+// Event Status / Pool Pinned Dashboard -> unified + Record Expense + compact 2-column rows
 export function poolStatusKeyboard(eventId: number, isOwnerContext = true): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
+    [{ text: "+ Record Expense", callback_data: `${CB.REC_START}E:${eventId}` }],
   ];
   if (isOwnerContext) {
-    rows.push([{ text: "Event Members", callback_data: `${CB.NAV_MEMBERS}${eventId}` }]);
+    rows.push(
+      [
+        { text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` },
+        { text: "Event Members", callback_data: `${CB.NAV_MEMBERS}${eventId}` },
+      ],
+      [
+        { text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` },
+        { text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` },
+      ]
+    );
+  } else {
+    rows.push(
+      [
+        { text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` },
+        { text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` },
+      ],
+      [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }]
+    );
   }
-  rows.push(
-    [{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
-    [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }]
-  );
   return { inline_keyboard: rows };
 }
 
-// Settlement Summary -> 3 vertical buttons (with Settlements) or 2 short horizontal buttons (no Back to Pool)
+// Settlement Summary -> compact controls
 export function settlementOverviewKeyboard(
   eventId: number,
   hasTransfers: boolean,
@@ -471,13 +593,12 @@ export function settlementOverviewKeyboard(
     return {
       inline_keyboard: [
         [{ text: "Settlements", callback_data: `${CB.SET_LIST}${eventId}:1` }],
-        [reportBtn],
-        [refreshBtn],
+        [reportBtn, refreshBtn],
       ],
     };
   }
 
-  return { inline_keyboard: layoutTwoButtons(reportBtn, refreshBtn) };
+  return { inline_keyboard: [[reportBtn, refreshBtn]] };
 }
 
 // Paginated Pending Settlements Picker (5 per page, Prev / Page X / Y (noop) / Next only when multi-page)
@@ -608,10 +729,14 @@ export function mirrorActiveKeyboard(eventId: number, mode: MirrorMode): InlineK
   const modeLabel = mode === "COLLAB" ? "Collab" : "Read-Only";
   return {
     inline_keyboard: [
-      [{ text: `Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_MODE}${eventId}` }],
-      [{ text: "Post Live Summary", callback_data: `${CB.MIR_POST}${eventId}` }],
-      [{ text: "Test Connection", callback_data: `${CB.MIR_TEST}${eventId}` }],
-      [{ text: "Unlink & Leave Group", callback_data: `${CB.MIR_UNLINK}${eventId}` }],
+      [
+        { text: `Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_MODE}${eventId}` },
+        { text: "Post Live Summary", callback_data: `${CB.MIR_POST}${eventId}` },
+      ],
+      [
+        { text: "Test Connection", callback_data: `${CB.MIR_TEST}${eventId}` },
+        { text: "Unlink & Leave", callback_data: `${CB.MIR_UNLINK}${eventId}` },
+      ],
     ],
   };
 }

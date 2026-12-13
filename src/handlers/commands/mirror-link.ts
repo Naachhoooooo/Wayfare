@@ -1,6 +1,7 @@
 import { EventsRepo } from "../../db/events";
 import { MirrorsRepo } from "../../db/mirrors";
 import { logAuditEvent } from "../../services/audit";
+import { refreshEventPinnedDashboards } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
 import { MirrorMode, WorkspaceConfig } from "../../types/domain";
@@ -58,17 +59,23 @@ export async function completeMirrorLink(params: {
           silent: true,
         });
       }
-      await logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "MIRROR_LINK",
-        actorUserId: ownerUserId,
-        actorLabel: ownerLabel,
-        refType: "EVENT",
-        refId: String(eventId),
-        details: `linked Event Group "${mirrorTitle}" (${mirrorChatId}) to ${eventTag} [${mode}]`,
-      });
+      await Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, eventId, {
+          targetSurface: "MIRROR",
+          forceRepin: true,
+        }),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "MIRROR_LINK",
+          actorUserId: ownerUserId,
+          actorLabel: ownerLabel,
+          refType: "EVENT",
+          refId: String(eventId),
+          details: `linked Event Group "${mirrorTitle}" (${mirrorChatId}) to ${eventTag} [${mode}]`,
+        }),
+      ]);
     })()
   );
 

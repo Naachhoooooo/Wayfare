@@ -4,6 +4,25 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.0] - 2026-12-13
+
+### Added
+- **Interactive Guided 3-Step Transaction Flow (`src/handlers/drafts.ts`, `src/db/drafts.ts`, `src/ui/cards/draft.ts`)**:
+  - Stateless D1-backed `tx_drafts` sessions (`migrations/0004_interactive_ui_and_pins.sql` + idempotent once-per-isolate `ensureSchema()` guard) guiding users through **Step 1: Amount** → **Step 2: Purpose** (type custom purpose or tap a 3×3 category chip) → **Step 3: Optional Payment Method** (`UPI` / `Cash` / `Card` or `Pocket` / `Pool`, with 1-tap `Skip · Save Default`), editing a single bot draft card in place and replacing it with the finalized slip + **Undo** button while keeping user text replies visible.
+  - Dual-trigger support: start interactively via **`+ Record Expense`** buttons, bare **`/add`**, or sending a bare amount (`450`, `₹1.5k`, `500/-` via `parseBareAmountOnly`), alongside instant one-line entry (`450 petrol`, `/add 1200 dinner`).
+- **Universal Auto-Updating Pinned Dashboards (`src/services/dashboard.ts`)**:
+  - Live pinned dashboards across all 4 surfaces: **Private Bot DM** (`workspace_config.dm_chat_id` & `dm_dashboard_message_id`), **Supergroup `#Dashboard` topic**, every **`#Event` topic** (`events.dashboard_message_id`), and every linked **Event Group** (`event_mirrors.dashboard_message_id`).
+  - New **`/dashboard`** command in DM, Supergroup topics, and Event Groups to summon & pin a fresh live dashboard from the end of chat with zero reliance on scrollback history; `/config` → **Re-pin Dashboards** syncs and re-pins all active surfaces at once.
+- **Unified Bot DM, Supergroup & Event Group Interactions**:
+  - Identical guided flow, `+ Record Expense`, `/add`, `/dashboard`, and interactive slip controls across DM, `#Event` topics, and linked Event Groups with clean server-side RBAC: **Event Manager** can edit/undo all entries directly inside Event Groups (syncing both chats atomically), while **Event Members** can record via guided flow (Collab mode) and **undo their own entries** while keeping 0 D1 writes on plain group banter.
+
+### Changed
+- **De-Cluttered Native Mobile Cards & Pure ASCII Progress Bars (`src/ui/html.ts`, `src/ui/keyboards.ts`, `src/ui/cards/`)**:
+  - Replaced Telegram `<pre>` code-box tables (which rendered heavy gray `copy`-header boxes on mobile) in `swissTable` and `swissCategoryTable` with clean native HTML lines (`Label: <b>Value</b>` and `• Category — <b>₹...</b> <i>(N%)</i>`), reserving `<pre>` strictly for genuinely copyable `/report` summaries.
+  - Switched `progressBar()` across all dashboards, drafts, alerts, and shareable reports to pure 7-bit ASCII meters (`[#####-----]`).
+  - Compacted mobile button rows into ergonomic 2-column pairs on `configPanelKeyboard`, `dashboardKeyboard`, `startActiveKeyboard`, `periodSummaryKeyboard`, `personalSlipKeyboard`, `tripSlipOwnerKeyboard`, `tripSlipMirrorKeyboard`, `poolStatusKeyboard`, `settlementOverviewKeyboard`, and `mirrorActiveKeyboard`.
+- Updated native Telegram `/` command menus (`OWNER_BOT_COMMANDS` and `EVENT_GROUP_BOT_COMMANDS`) with `/add` and `/dashboard`, and bumped Worker healthcheck to `Wayfare v3.11 Online`.
+
 ## [3.10.0] - 2026-12-13
 
 ### Added

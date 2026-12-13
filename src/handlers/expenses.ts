@@ -5,12 +5,17 @@ import { LedgerRepo } from "../db/ledger";
 import { MirrorsRepo } from "../db/mirrors";
 import { UsersRepo } from "../db/users";
 import { displayHandle, formatINR } from "../domain/money";
-import { parseExpenseString } from "../domain/parser";
+import { parseBareAmountOnly, parseExpenseString } from "../domain/parser";
 import { logAuditEvent } from "../services/audit";
-import { checkAndAlertCategoryBudget, refreshPinnedDashboard } from "../services/dashboard";
+import {
+  checkAndAlertCategoryBudget,
+  refreshEventPinnedDashboards,
+  refreshPinnedDashboard,
+} from "../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../services/mirror";
 import { getOwnerId } from "../services/security";
 import { TelegramClient } from "../services/telegram";
+import { startTransactionDraft } from "./drafts";
 import { Env } from "../types/env";
 import { EventMirrorRecord, EventRecord, KittyMethod, SplitMode, WorkspaceConfig } from "../types/domain";
 import { TelegramMessage } from "../types/telegram";
@@ -115,6 +120,45 @@ export async function handleExpenseMessage(
   }
 
   const isPersonalTopic = msg.chat.type === "private" || (ws.topic_personal !== null && threadId === ws.topic_personal);
+
+  // Bare amount (e.g. "450", "₹1.5k") launches Step 2 (Purpose) of the guided interactive wizard
+  const bareAmountPaise = parseBareAmountOnly(msg.text);
+  if (bareAmountPaise !== null) {
+    if (isPersonalTopic) {
+      await startTransactionDraft({
+        env,
+        tg,
+        chatId: msg.chat.id,
+        threadId,
+        actorTelegramId: msg.from.id,
+        scope: "PERSONAL",
+        eventId: null,
+        scopeLabel: "Personal",
+        initialAmountPaise: bareAmountPaise,
+        isEventGroup: false,
+      });
+      return new Response("OK");
+    }
+    if (threadId) {
+      const evt = await new EventsRepo(env.DB).getByThreadId(threadId);
+      if (!evt) return new Response("OK");
+      await startTransactionDraft({
+        env,
+        tg,
+        chatId: msg.chat.id,
+        threadId,
+        actorTelegramId: msg.from.id,
+        scope: "EVENT",
+        eventId: evt.id,
+        scopeLabel: evt.tag,
+        initialAmountPaise: bareAmountPaise,
+        isEventGroup: false,
+      });
+      return new Response("OK");
+    }
+    return new Response("OK");
+  }
+
   const parsed = parseExpenseString(msg.text, { strictChatFilter: !isPersonalTopic });
 
   if (!parsed.isExpenseCandidate) return new Response("OK");
@@ -332,7 +376,12 @@ export async function handleExpenseMessage(
             hasReceipt: false,
             forEventGroup: true,
           }),
-          replyMarkup: tripSlipMirrorKeyboard({ txId, hasReceipt: false }),
+          replyMarkup: tripSlipMirrorKeyboard({
+            txId,
+            hasReceipt: false,
+            paymentSource: parsed.paymentSource,
+            paymentMethod: effectiveMethod,
+          }),
           silent: true,
         });
         if (mSent.ok && mSent.result?.message_id) mirrorMsgId = mSent.result.message_id;
@@ -342,6 +391,7 @@ export async function handleExpenseMessage(
 
       const tasks: Promise<unknown>[] = [
         refreshPinnedDashboard(env, tg, ws),
+        refreshEventPinnedDashboards(env, tg, ws, targetEvent!.id),
         checkAndAlertCategoryBudget({
           env,
           tg,
@@ -404,11 +454,34 @@ export async function handleEventGroupAddCommand(params: {
     });
   }
 
-  const parsed = parseExpenseString(body, { strictChatFilter: false });
+  const trimmedBody = body.trim();
+  const bareAmountPaise = trimmedBody ? parseBareAmountOnly(trimmedBody) : null;
+
+  // Bare "/add" or "/add 450" launches the unified guided wizard directly in the Event Group
+  if (!trimmedBody || bareAmountPaise !== null) {
+    const events = new EventsRepo(env.DB);
+    const event = await events.getById(mirror.event_id);
+    if (!event) return new Response("OK");
+    await startTransactionDraft({
+      env,
+      tg,
+      chatId: msg.chat.id,
+      threadId: msg.message_thread_id,
+      actorTelegramId: msg.from.id,
+      scope: "EVENT",
+      eventId: event.id,
+      scopeLabel: event.tag,
+      initialAmountPaise: bareAmountPaise,
+      isEventGroup: true,
+    });
+    return new Response("OK");
+  }
+
+  const parsed = parseExpenseString(trimmedBody, { strictChatFilter: false });
   if (!parsed.isExpenseCandidate || parsed.isAmbiguous) {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
-      text: `Syntax: <code>/add 1200 dinner</code> or <code>/add 500 fuel @jo @viz</code>`,
+      text: `Syntax: <code>/add</code> (guided), <code>/add 1200 dinner</code>, or <code>/add 500 fuel @jo @viz</code>`,
     });
   }
 
@@ -487,7 +560,12 @@ export async function handleEventGroupAddCommand(params: {
         hasReceipt: false,
         forEventGroup: true,
       }),
-      reply_markup: tripSlipMirrorKeyboard({ txId, hasReceipt: false }),
+      reply_markup: tripSlipMirrorKeyboard({
+        txId,
+        hasReceipt: false,
+        paymentSource: parsed.paymentSource,
+        paymentMethod: effectiveMethod,
+      }),
       silent: true,
     });
 
@@ -518,7 +596,10 @@ export async function handleEventGroupAddCommand(params: {
     ctx.waitUntil(
       (async () => {
         await ledger.setTransactionMessages(txId, privSent.result?.message_id ?? null, mirrorSent.result?.message_id ?? null);
-        await refreshPinnedDashboard(env, tg, ws);
+        await Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          refreshEventPinnedDashboards(env, tg, ws, event.id),
+        ]);
         await logAuditEvent({
           env,
           tg,
@@ -546,7 +627,7 @@ export async function handleEventGroupAddCommand(params: {
     return new Response("OK");
   }
 
-  // Friend Collab Submission -> Pending Ack in Event Group + Sounded Verification Card (M40) in Private #Event Topic
+  // Friend Collab Submission -> Pending Ack in Event Group (with Split Details + Undo own) + Sounded Verification Card (M40) in Private #Event Topic
   const ackSent = await tg.sendMessage({
     chat_id: msg.chat.id,
     text: renderCollabPendingAck({
@@ -554,6 +635,11 @@ export async function handleEventGroupAddCommand(params: {
       amountPaise: parsed.amountPaise,
       description: parsed.description,
       submitterLabel: actorParticipant.display_name,
+    }),
+    reply_markup: tripSlipMirrorKeyboard({
+      txId,
+      hasReceipt: false,
+      pendingApproval: true,
     }),
     silent: true,
   });

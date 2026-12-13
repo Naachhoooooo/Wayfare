@@ -1,6 +1,7 @@
 import { CONFIRM_TTL_SECONDS, SHORTFALL_TTL_SECONDS } from "../../config/constants";
 import { formatINR, parseRupeesToPaise } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
+import { refreshEventPinnedDashboards } from "../../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { KittyMethod } from "../../types/domain";
@@ -180,17 +181,20 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
           if (mSent.ok && mSent.result?.message_id) mirrorMsgId = mSent.result.message_id;
         }
         await ledger.setDepositMessages(depId, sent.result?.message_id ?? null, mirrorMsgId);
-        await logAuditEvent({
-          env,
-          tg,
-          ws,
-          action: "DEPOSIT",
-          actorUserId: actor.id,
-          actorLabel,
-          refType: "DEP",
-          refId: depId,
-          details: `recorded ${depId} (${formatINR(amountPaise)} ${method} from ${depositor.display_name} in ${evt.tag})`,
-        });
+        await Promise.all([
+          refreshEventPinnedDashboards(env, tg, ws, evt.id),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "DEPOSIT",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "DEP",
+            refId: depId,
+            details: `recorded ${depId} (${formatINR(amountPaise)} ${method} from ${depositor.display_name} in ${evt.tag})`,
+          }),
+        ]);
       })()
     );
 
@@ -314,17 +318,20 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
             });
           }
 
-          await logAuditEvent({
-            env,
-            tg,
-            ws,
-            action: "POOL_SWAP",
-            actorUserId: actor.id,
-            actorLabel,
-            refType: "SWP",
-            refId: swapId,
-            details: `swapped ${formatINR(amountPaise)} ${fromMethod} -> ${toMethod} in ${evt.tag}`,
-          });
+          await Promise.all([
+            refreshEventPinnedDashboards(env, tg, ws, evt.id),
+            logAuditEvent({
+              env,
+              tg,
+              ws,
+              action: "POOL_SWAP",
+              actorUserId: actor.id,
+              actorLabel,
+              refType: "SWP",
+              refId: swapId,
+              details: `swapped ${formatINR(amountPaise)} ${fromMethod} -> ${toMethod} in ${evt.tag}`,
+            }),
+          ]);
         })()
       );
 

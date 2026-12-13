@@ -53,6 +53,7 @@ export async function buildConfigPanelView(params: {
       chatId,
       topicsReadyCount,
       dashboardPinned: Boolean(ws.dashboard_message_id),
+      dmDashboardPinned: Boolean(ws.dm_dashboard_message_id),
       remindersOn,
       notice,
     }),

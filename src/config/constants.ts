@@ -1,5 +1,6 @@
 export const CONFIRM_TTL_SECONDS = 60;
 export const MIRROR_PAIR_TTL_SECONDS = 120;
+export const DRAFT_TTL_SECONDS = 600;             // 10m
 export const RECEIPT_VERIFY_TTL_SECONDS = 86_400; // 24h
 export const UNDO_TTL_SECONDS = 86_400;           // 24h
 export const SHORTFALL_TTL_SECONDS = 3_600;       // 1h
@@ -181,4 +182,11 @@ export const CB = {
   BAL_METHOD: "bl:mt:",        // bl:mt:BAL-XXXXXXXX (18B)
   BAL_UNDO: "bl:un:",          // bl:un:BAL-XXXXXXXX (18B)
   BAL_RESTORE: "bl:re:",       // bl:re:BAL-XXXXXXXX (18B)
+
+  // Interactive 3-Step Transaction Wizard (Amount -> Purpose -> Payment Method)
+  REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> (7-16B)
+  DFT_CAT: "df:ct:",           // df:ct:DFT-XXXXXXXX:<Category> (23-28B)
+  DFT_SAVE: "df:sv:",          // df:sv:DFT-XXXXXXXX:<PU|PC|PD|KU|KC> (21B)
+  DFT_BACK: "df:bk:",          // df:bk:DFT-XXXXXXXX (18B)
+  DFT_CANCEL: "df:cn:",        // df:cn:DFT-XXXXXXXX (18B)
 } as const;

@@ -1,5 +1,6 @@
 import { computeMinCashFlow } from "../../domain/mincashflow";
 import { buildShareableTripReport } from "../../domain/report";
+import { refreshEventPinnedDashboards } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
 import { EventMirrorRecord, WorkspaceConfig } from "../../types/domain";
@@ -36,6 +37,15 @@ export async function handleEventGroupCommand(params: {
       mirror: activeMirror,
       isOwnerActor: ownerActor,
     });
+  }
+
+  if (cmd === "/dashboard") {
+    await refreshEventPinnedDashboards(env, tg, ws, activeMirror.event_id, {
+      targetSurface: "MIRROR",
+      repostFresh: true,
+      forceRepin: true,
+    });
+    return new Response("OK");
   }
 
   if (cmd === "/pool" || cmd === "/status") {

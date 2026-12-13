@@ -38,6 +38,7 @@ import {
   renderStartCard,
   renderTopicOnboardingCard,
   renderTripExpenseSlip,
+  renderTxDraftCard,
   renderWipeConfirmCard,
   renderWipedEventCard,
 } from "../src/ui/cards";
@@ -45,7 +46,6 @@ import {
   escapeHTML,
   previousYearMonth,
   progressBar,
-  SWISS_TABLE_WIDTH,
   swissCategoryTable,
   swissTable,
 } from "../src/ui/html";
@@ -93,6 +93,9 @@ import {
   tripReportKeyboard,
   tripSlipMirrorKeyboard,
   tripSlipOwnerKeyboard,
+  txDraftAmountKeyboard,
+  txDraftMethodKeyboard,
+  txDraftPurposeKeyboard,
   undoWipeKeyboard,
 } from "../src/ui/keyboards";
 
@@ -107,12 +110,9 @@ function assertAllCallbackDataWithin64Bytes(markup: InlineKeyboardMarkup) {
   }
 }
 
-function assertStrictlyVerticalWhen3Or4(markup: InlineKeyboardMarkup, label: string) {
-  const totalButtons = markup.inline_keyboard.reduce((sum, row) => sum + row.length, 0);
-  if (totalButtons === 3 || totalButtons === 4) {
-    for (const row of markup.inline_keyboard) {
-      expect(row.length, `${label} (${totalButtons} buttons) must stack vertically`).toBe(1);
-    }
+function assertCompactMobileRows(markup: InlineKeyboardMarkup, label: string) {
+  for (const row of markup.inline_keyboard) {
+    expect(row.length, `${label} row must have at most 3 buttons`).toBeLessThanOrEqual(3);
   }
 }
 
@@ -263,13 +263,19 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["configPanelKeyboard(off)", configPanelKeyboard(false)],
       ["configRelinkKeyboard", configRelinkKeyboard()],
       ["configFailedKeyboard", configFailedKeyboard("-1001234567890")],
+      ["tripSlipMirrorKeyboard(unified)", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: true, paymentSource: "PERSONAL", paymentMethod: "UPI" })],
+      ["tripSlipMirrorKeyboard(pending)", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: false, pendingApproval: true })],
+      ["txDraftAmountKeyboard", txDraftAmountKeyboard("DFT-9K2M4P1A")],
+      ["txDraftPurposeKeyboard", txDraftPurposeKeyboard("DFT-9K2M4P1A")],
+      ["txDraftMethodKeyboard(PERSONAL)", txDraftMethodKeyboard("DFT-9K2M4P1A", "PERSONAL")],
+      ["txDraftMethodKeyboard(EVENT)", txDraftMethodKeyboard("DFT-9K2M4P1A", "EVENT")],
       ["balanceAddedKeyboard", balanceAddedKeyboard("BAL-7K9M2P4A", "UPI")],
       ["budgetUndoKeyboard", budgetUndoKeyboard(sampleAct)],
     ];
 
     for (const [name, board] of boards) {
       assertAllCallbackDataWithin64Bytes(board);
-      assertStrictlyVerticalWhen3Or4(board, name);
+      assertCompactMobileRows(board, name);
       for (const label of allButtonLabels(board)) {
         expect(label, `${name} must not have Mute All`).not.toMatch(/mute all/i);
         expect(label, `${name} must not have Send to Event Group`).not.toMatch(/send to event group/i);
@@ -278,11 +284,15 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
     }
   });
 
-  it("keeps 2 short non-destructive pairs horizontal and long/destructive pairs vertical", () => {
+  it("keeps short non-destructive pairs horizontal and long/destructive pairs vertical", () => {
     expect(depositOwnerKeyboard("DEP-48A2C9K1", "UPI").inline_keyboard).toHaveLength(1);
     expect(depositOwnerKeyboard("DEP-48A2C9K1", "UPI").inline_keyboard[0]).toHaveLength(2);
 
-    expect(tripSlipMirrorKeyboard({ txId: "TX-84K2A9P3", hasReceipt: true }).inline_keyboard).toHaveLength(1);
+    expect(tripSlipMirrorKeyboard({ txId: "TX-84K2A9P3", hasReceipt: false }).inline_keyboard).toHaveLength(1);
+    expect(tripSlipMirrorKeyboard({ txId: "TX-84K2A9P3", hasReceipt: false }).inline_keyboard[0].map((b) => b.text)).toEqual([
+      "Split Details",
+      "Undo",
+    ]);
     expect(splitDetailClearedKeyboard({ settlementId: "SET-1", eventId: 1, includeBack: true, isOwnerContext: true }).inline_keyboard).toHaveLength(1);
 
     expect(confirmKeyboard("ACT-1", "Confirm Archive").inline_keyboard).toHaveLength(2);
@@ -451,12 +461,14 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
   });
 
   it("includes Test Connection in /mirror active panel and renders diagnostic card", () => {
-    const labels = allButtonLabels(mirrorActiveKeyboard(9999, "COLLAB"));
+    const kb = mirrorActiveKeyboard(9999, "COLLAB");
+    expect(kb.inline_keyboard).toHaveLength(2);
+    const labels = allButtonLabels(kb);
     expect(labels).toEqual([
       "Mode: Collab ↻",
       "Post Live Summary",
       "Test Connection",
-      "Unlink & Leave Group",
+      "Unlink & Leave",
     ]);
 
     const testCard = renderMirrorTestCard("#Goa2026", {
@@ -486,10 +498,11 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
       ],
       aiAudit: "Food took half your spend.",
     });
-    expect(digest).toMatch(/Food\s+50%\s+₹5,000\.00/);
-    expect(digest).toMatch(/Transport\s+30%\s+₹3,000\.00/);
+    expect(digest).toContain("Food — <b>₹5,000.00</b> <i>(50%)</i>");
+    expect(digest).toContain("Transport — <b>₹3,000.00</b> <i>(30%)</i>");
     expect(digest).toContain("Event Shares");
     expect(digest).not.toMatch(/Trip/i);
+    expect(digest).not.toContain("<pre>");
 
     const dash = renderMonthlyDashboardCard({
       yearMonth: "2026-11",
@@ -507,10 +520,11 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     });
     expect(dash).toContain("Event Shares (2)");
     expect(dash).toContain("2 active events");
-    expect(dash).toMatch(/Food\s+50%\s+₹5,000\.00/);
+    expect(dash).toContain("Food — <b>₹5,000.00</b> <i>(50%)</i>");
     expect(dash).toContain("Food 83% of ₹6,000.00");
-    expect(dash).toMatch(/Transport\s+30%\s+₹3,000\.00/);
-    expect(dash).toContain("━━━━━─────");
+    expect(dash).toContain("Transport — <b>₹3,000.00</b> <i>(30%)</i>");
+    expect(dash).toContain("[#####-----]");
+    expect(dash).not.toContain("<pre>");
     expect(dash).not.toContain("Owed to You");
     expect(dash).not.toMatch(/\b(trip|cap|kitty)\b/i);
 
@@ -659,51 +673,42 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(cards[0]).toContain("/pool");
     expect(cards[0]).toContain("/budget");
     expect(cards[14]).toContain("EVENT SUMMARY — #Goa2026");
+    expect(cards[14]).toContain("[###-------]");
 
-    expect(dashboardKeyboard(2).inline_keyboard[2][0].text).toBe("Active Events (2)");
+    expect(allButtonLabels(dashboardKeyboard(2))).toContain("Active Events (2)");
     expect(undoWipeKeyboard(1).inline_keyboard[0][0].text).toBe("Restore Event");
     expect(tripReportKeyboard(1, true).inline_keyboard[0][0].text).toBe("Export Event CSV");
     expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("Set ₹10k Budget");
   });
 });
 
-describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & Clearance Progress", () => {
-  it("renders architectural hairline progress bars clamped cleanly to [0, 1]", () => {
-    expect(progressBar(0)).toBe("──────────");
-    expect(progressBar(0.5)).toBe("━━━━━─────");
-    expect(progressBar(1.4)).toBe("━━━━━━━━━━");
-    expect(progressBar(-0.2, 8)).toBe("────────");
+describe("Wayfare v3.11 ASCII Progress Bars, Native Zero-<pre> Mobile Cards & Active Events Drill-Down", () => {
+  it("renders pure 7-bit ASCII progress bars clamped cleanly to [0, 1]", () => {
+    expect(progressBar(0)).toBe("[----------]");
+    expect(progressBar(0.5)).toBe("[#####-----]");
+    expect(progressBar(1.4)).toBe("[##########]");
+    expect(progressBar(-0.2, 8)).toBe("[--------]");
+    expect(/^[\x20-\x7E]+$/.test(progressBar(0.63))).toBe(true);
   });
 
-  it("enforces <= 30-char mobile line width and HTML escaping in swissTable and swissCategoryTable", () => {
+  it("renders clean native HTML lines without cluttering <pre> copy boxes in swissTable and swissCategoryTable", () => {
     const tbl = swissTable([
-      { label: "Extremely Long Ledger Row Label That Must Truncate", value: "₹1,25,000.00" },
+      { label: "Topics", value: "5 / 5 Ready" },
       "---",
       { label: "R&D <Budget>", value: "₹5,000.00" },
     ]);
-    expect(tbl.startsWith("<pre>")).toBe(true);
-    expect(tbl.endsWith("</pre>")).toBe(true);
-    expect(tbl).toContain("R&amp;D &lt;Budget&gt;");
-
-    const unescapedLines = tbl
-      .slice(5, -6)
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .split("\n");
-    for (const line of unescapedLines) {
-      expect(line.length).toBeLessThanOrEqual(SWISS_TABLE_WIDTH);
-    }
+    expect(tbl).not.toContain("<pre>");
+    expect(tbl).not.toContain("</pre>");
+    expect(tbl).toContain("Topics: <b>5 / 5 Ready</b>");
+    expect(tbl).toContain("R&amp;D &lt;Budget&gt;: <b>₹5,000.00</b>");
 
     const catTbl = swissCategoryTable([
       { category: "Entertainment", pct: 48, amount: "₹12,450.00" },
       { category: "Food", pct: 52, amount: "₹13,550.00" },
     ]);
-    const catLines = catTbl.slice(5, -6).split("\n");
-    for (const line of catLines) {
-      expect(line.length).toBeLessThanOrEqual(SWISS_TABLE_WIDTH);
-    }
+    expect(catTbl).not.toContain("<pre>");
+    expect(catTbl).toContain("• Entertainment — <b>₹12,450.00</b> <i>(48%)</i>");
+    expect(catTbl).toContain("• Food — <b>₹13,550.00</b> <i>(52%)</i>");
   });
 
   it("renders interactive Active Events card and picker keyboard pointing to CB.NAV_POOL", () => {
@@ -913,7 +918,15 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
       }
     }
 
-    expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).toEqual(["add", "pool", "settle", "report"]);
+    expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).toEqual([
+      "add",
+      "dashboard",
+      "pool",
+      "settle",
+      "report",
+    ]);
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("add");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("dashboard");
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("help");
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("members");
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("pool");
@@ -922,12 +935,13 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("repaid");
   });
 
-  it("renders /config ready, panel, and relink cards with zero purple blockquotes and zero Voice Tone", () => {
+  it("renders /config ready, panel, and relink cards with zero purple blockquotes, zero <pre> boxes, and zero Voice Tone", () => {
     const synced = renderConfigReadyCard("Wayfare Vault", true);
     expect(synced).toContain("Command Menu");
     expect(synced).toContain("Synced");
     expect(synced).not.toContain("Voice Tone");
     expect(synced).not.toContain("<blockquote");
+    expect(synced).not.toContain("<pre>");
 
     const pending = renderConfigReadyCard("Wayfare Vault", false);
     expect(pending).toContain("Pending");
@@ -937,15 +951,18 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
       chatId: "-1001234567890",
       topicsReadyCount: 5,
       dashboardPinned: true,
+      dmDashboardPinned: true,
       remindersOn: true,
       notice: "All 5 topics verified and synced.",
     });
     expect(panel).toContain("Linked Chat Config");
     expect(panel).toContain("5 / 5 Ready");
     expect(panel).toContain("Pinned");
+    expect(panel).toContain("DM Pin: <b>Pinned</b>");
     expect(panel).toContain("ON");
     expect(panel).toContain("All 5 topics verified and synced.");
     expect(panel).not.toContain("<blockquote");
+    expect(panel).not.toContain("<pre>");
 
     const relink = renderConfigRelinkCard("Wayfare Vault", "-1001234567890");
     expect(relink).toContain("Relink Workspace Chat");
@@ -957,29 +974,35 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     const startKb = startActiveKeyboard();
     expect(startKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(startKb)).toEqual([
+      "+ Record Expense",
       "Active Events",
       "This Month Log",
       "Help & Entry Guide",
     ]);
+    expect(startKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}P`);
     expect(startKb.inline_keyboard[2][0].callback_data).toBe(CB.OPEN_HELP);
 
     const ownerPoolKb = poolStatusKeyboard(9999, true);
-    expect(ownerPoolKb.inline_keyboard).toHaveLength(4);
+    expect(ownerPoolKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(ownerPoolKb)).toEqual([
+      "+ Record Expense",
       "Calculate Settlement",
       "Event Members",
       "Shareable Report",
       "Refresh",
     ]);
-    expect(ownerPoolKb.inline_keyboard[1][0].callback_data).toBe(`${CB.NAV_MEMBERS}9999`);
+    expect(ownerPoolKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}E:9999`);
+    expect(ownerPoolKb.inline_keyboard[1][1].callback_data).toBe(`${CB.NAV_MEMBERS}9999`);
 
     const groupPoolKb = poolStatusKeyboard(9999, false);
     expect(groupPoolKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(groupPoolKb)).toEqual([
+      "+ Record Expense",
       "Calculate Settlement",
       "Shareable Report",
       "Refresh",
     ]);
+    expect(groupPoolKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}E:9999`);
 
     const directMembersKb = membersPanelKeyboard(9999, false);
     expect(directMembersKb.inline_keyboard).toHaveLength(1);
@@ -1054,9 +1077,11 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(fullKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
   });
 
-  it("curates a flat 21-command OWNER_BOT_COMMANDS menu (with /addbal & /events, zero /tone, /menu, or /settings)", () => {
+  it("curates a flat 23-command OWNER_BOT_COMMANDS menu (with /add, /dashboard, /addbal & /events) and compact mobile keyboards", () => {
     const ownerCmds = OWNER_BOT_COMMANDS.map((c) => c.command);
     expect(ownerCmds).toEqual([
+      "add",
+      "dashboard",
       "today",
       "month",
       "lent",
@@ -1082,15 +1107,22 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(ownerCmds).not.toContain("tone");
     expect(ownerCmds).not.toContain("menu");
     expect(ownerCmds).not.toContain("settings");
-    expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).toEqual(["add", "pool", "settle", "report"]);
+    expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).toEqual([
+      "add",
+      "dashboard",
+      "pool",
+      "settle",
+      "report",
+    ]);
 
     const dashWithOwed = dashboardKeyboard(2, 3);
     expect(allButtonLabels(dashWithOwed)).toEqual([
-      "Refresh",
+      "+ Record Expense",
       "This Month Log",
       "Active Events (2)",
       "Owed to You (3)",
       "Export CSV",
+      "Refresh",
     ]);
 
     const configKb = configReadyKeyboard();
@@ -1100,12 +1132,12 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(configKb.inline_keyboard[0][1].callback_data).toBe(CB.OPEN_HELP);
 
     const panelKb = configPanelKeyboard(true);
-    expect(panelKb.inline_keyboard).toHaveLength(5);
+    expect(panelKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(panelKb)).toEqual([
-      "Verify & Repair Topics",
-      "Re-pin Dashboard",
+      "Verify Topics",
+      "Re-pin Dashboards",
       "Split Nudges: ON ↻",
-      "Sync Telegram / Menu",
+      "Sync / Menu",
       "Relink / Change Chat",
     ]);
 
@@ -1122,6 +1154,61 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(repayUndoKb.inline_keyboard).toHaveLength(2);
     expect(allButtonLabels(repayUndoKb)).toEqual(["Undo Repayment", "View Owed to You"]);
     expect(repayUndoKb.inline_keyboard[1][0].callback_data).toBe(CB.DASH_OWED);
+  });
+
+  it("renders interactive 3-step guided transaction draft cards with ASCII step progress and unified keyboards", () => {
+    const step1 = renderTxDraftCard({
+      scopeLabel: "Personal",
+      step: "AMOUNT",
+    });
+    expect(step1).toContain("Record Expense");
+    expect(step1).toContain("[###-------]");
+    expect(step1).toContain("Step 1/3 · Amount");
+    expect(step1).not.toContain("<pre>");
+
+    const step2 = renderTxDraftCard({
+      scopeLabel: "#Goa2026",
+      step: "PURPOSE",
+      amountPaise: 45000,
+      isEventGroup: true,
+    });
+    expect(step2).toContain("[#######---]");
+    expect(step2).toContain("Step 2/3 · Purpose");
+    expect(step2).toContain("₹450.00");
+    expect(step2).toContain("reply directly to this card");
+
+    const step3 = renderTxDraftCard({
+      scopeLabel: "Personal",
+      step: "METHOD",
+      amountPaise: 45000,
+      purpose: "Petrol",
+      category: "Travel",
+    });
+    expect(step3).toContain("[##########]");
+    expect(step3).toContain("Step 3/3 · Payment Method");
+    expect(step3).toContain("Petrol");
+    expect(step3).toContain("Travel");
+
+    const personalMethodKb = txDraftMethodKeyboard("DFT-12345678", "PERSONAL");
+    expect(allButtonLabels(personalMethodKb)).toEqual([
+      "UPI",
+      "Cash",
+      "Card",
+      "Skip · Save as UPI",
+      "← Back",
+      "Cancel",
+    ]);
+
+    const eventMethodKb = txDraftMethodKeyboard("DFT-12345678", "EVENT");
+    expect(allButtonLabels(eventMethodKb)).toEqual([
+      "Pocket · UPI",
+      "Pocket · Cash",
+      "Pool · UPI",
+      "Pool · Cash",
+      "Skip · Save Default",
+      "← Back",
+      "Cancel",
+    ]);
   });
 });
 

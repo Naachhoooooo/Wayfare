@@ -5,6 +5,7 @@ import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
 import { EventMirrorRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
+import { handleDraftCallbacks } from "../drafts";
 import { handleBalanceCallbacks } from "./balance";
 import { handleEventCallbacks } from "./event";
 import { handleIouCallbacks } from "./ious";
@@ -36,6 +37,7 @@ export async function handleCallbackQuery(
 
   const shared = { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor, activeMirror };
 
+  if (await handleDraftCallbacks(shared)) return new Response("OK");
   if (await handleTxCallbacks(shared)) return new Response("OK");
   if (await handleBalanceCallbacks(shared)) return new Response("OK");
   if (await handleIouCallbacks(shared)) return new Response("OK");

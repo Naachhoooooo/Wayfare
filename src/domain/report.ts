@@ -1,7 +1,7 @@
 // WhatsApp & Cross-Chat Copy-Paste Shareable Trip Report (M26)
 
 import { ParticipantNet, PoolSummary, SettlementRecord } from "../types/domain";
-import { formatISTDateLabel } from "../ui/html";
+import { formatISTDateLabel, progressBar } from "../ui/html";
 import { formatINR } from "./money";
 
 export function buildShareableTripReport(params: {
@@ -23,6 +23,12 @@ export function buildShareableTripReport(params: {
     `Total Spend: ${formatINR(summary.totalSpent)}`,
     `Per-Person Avg: ${formatINR(avgPaise)}`,
   ];
+
+  if (summary.targetBudget > 0) {
+    const ratio = summary.totalSpent / summary.targetBudget;
+    const pct = (ratio * 100).toFixed(1);
+    lines.push(`Budget: ${progressBar(ratio, 10)} ${pct}% of ${formatINR(summary.targetBudget)}`);
+  }
 
   if (summary.totalDeposited > 0 || summary.kittySpent > 0) {
     lines.push(

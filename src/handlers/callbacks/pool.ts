@@ -3,6 +3,7 @@ import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
+import { refreshEventPinnedDashboards } from "../../services/dashboard";
 import { deleteOrRedactMirroredCard, editMirroredCard } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
@@ -75,6 +76,7 @@ export async function handlePoolCallbacks(params: {
     if (mirror && dep.mirror_message_id) {
       await editMirroredCard({ tg, mirror, mirrorMessageId: dep.mirror_message_id, text: cardText });
     }
+    ctx.waitUntil(refreshEventPinnedDashboards(env, tg, ws, dep.event_id));
     await tg.answerCallbackQuery(cq.id, `Deposit method: ${nextMethod}`);
     return true;
   }
@@ -100,18 +102,21 @@ export async function handlePoolCallbacks(params: {
     }
     await tg.answerCallbackQuery(cq.id, "Deposit removed (Restore in Audit Log)");
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "DEPOSIT_UNDO",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "DEP",
-        refId: dep.id,
-        includeRestore: true,
-        details: `removed ${dep.id} (${formatINR(dep.amount_paise)} ${dep.payment_method}, ${dep.event_tag})`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, dep.event_id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "DEPOSIT_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "DEP",
+          refId: dep.id,
+          includeRestore: true,
+          details: `removed ${dep.id} (${formatINR(dep.amount_paise)} ${dep.payment_method}, ${dep.event_tag})`,
+        }),
+      ])
     );
     return true;
   }
@@ -137,18 +142,21 @@ export async function handlePoolCallbacks(params: {
     }
     await tg.answerCallbackQuery(cq.id, "Swap removed (Restore in Audit Log)");
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "POOL_SWAP_UNDO",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "SWP",
-        refId: swp.id,
-        includeRestore: true,
-        details: `removed ${swp.id} (${formatINR(swp.amount_paise)} ${swp.from_method} -> ${swp.to_method}, ${swp.event_tag})`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, swp.event_id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "POOL_SWAP_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "SWP",
+          refId: swp.id,
+          includeRestore: true,
+          details: `removed ${swp.id} (${formatINR(swp.amount_paise)} ${swp.from_method} -> ${swp.to_method}, ${swp.event_tag})`,
+        }),
+      ])
     );
     return true;
   }
@@ -165,18 +173,21 @@ export async function handlePoolCallbacks(params: {
     await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Reverted · ${escapeHTML(adj.id)}</i>`);
     await tg.answerCallbackQuery(cq.id, "Budget change reverted (Restore in Audit Log)");
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "BUDGET_UNDO",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "ADJ",
-        refId: adj.id,
-        includeRestore: true,
-        details: `reverted ${adj.id} (${formatINR(adj.actual_delta_paise)}, ${adj.event_tag})`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, adj.event_id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "BUDGET_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "ADJ",
+          refId: adj.id,
+          includeRestore: true,
+          details: `reverted ${adj.id} (${formatINR(adj.actual_delta_paise)}, ${adj.event_tag})`,
+        }),
+      ])
     );
     return true;
   }

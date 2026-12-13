@@ -1,4 +1,5 @@
 import { logAuditEvent } from "../../services/audit";
+import { refreshEventPinnedDashboards } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
 import { renderCommandSyntaxCard, renderMembersPanelCard, renderRetroSplitPromptCard } from "../../ui/cards";
 import { escapeHTML } from "../../ui/html";
@@ -56,17 +57,20 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
 
     if (added.length > 0) {
       ctx.waitUntil(
-        logAuditEvent({
-          env,
-          tg,
-          ws,
-          action: "MEMBER_ADD",
-          actorUserId: actor.id,
-          actorLabel,
-          refType: "EVENT",
-          refId: String(evt.id),
-          details: `added ${added.map((p) => p.display_name).join(", ")} to ${evt.tag}`,
-        })
+        Promise.all([
+          refreshEventPinnedDashboards(env, tg, ws, evt.id),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "MEMBER_ADD",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "EVENT",
+            refId: String(evt.id),
+            details: `added ${added.map((p) => p.display_name).join(", ")} to ${evt.tag}`,
+          }),
+        ])
       );
     }
 
@@ -149,17 +153,20 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
       events.listUnmappedGroupMembers(evt.id),
     ]);
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "MEMBER_REMOVE",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "EVENT",
-        refId: String(evt.id),
-        details: `deactivated ${res.member.display_name} in ${evt.tag}`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, evt.id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "MEMBER_REMOVE",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "EVENT",
+          refId: String(evt.id),
+          details: `deactivated ${res.member.display_name} in ${evt.tag}`,
+        }),
+      ])
     );
 
     return TelegramClient.webhookResponse("sendMessage", {
@@ -213,17 +220,20 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
         : `Linked <code>${escapeHTML(res.sourceLabel)}</code> to <code>${escapeHTML(res.targetMember.display_name)}</code>.`;
 
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "MEMBER_MERGE",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "EVENT",
-        refId: String(evt.id),
-        details: `${res.mode.toLowerCase()} ${res.sourceLabel} -> ${res.targetMember.display_name} in ${evt.tag}`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, evt.id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "MEMBER_MERGE",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "EVENT",
+          refId: String(evt.id),
+          details: `${res.mode.toLowerCase()} ${res.sourceLabel} -> ${res.targetMember.display_name} in ${evt.tag}`,
+        }),
+      ])
     );
 
     return TelegramClient.webhookResponse("sendMessage", {

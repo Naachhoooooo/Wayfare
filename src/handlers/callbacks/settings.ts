@@ -12,7 +12,11 @@ import { WorkspaceRepo } from "../../db/workspace";
 import { buildPersonalCsv } from "../../domain/csv";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
-import { refreshPinnedDashboard } from "../../services/dashboard";
+import {
+  refreshAllEventPinnedDashboards,
+  refreshEventPinnedDashboards,
+  refreshPinnedDashboard,
+} from "../../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
@@ -173,20 +177,25 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
-  // Linked Chat Config Panel — Re-pin Dashboard
+  // Linked Chat Config Panel — Re-pin Dashboards (Supergroup + DM + Active Events)
   if (data === CB.CFG_REPIN) {
     if (!ws.supergroup_id) {
       await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
       return true;
     }
-    const pinned = await refreshPinnedDashboard(env, tg, ws, { forceRepin: true });
+    const [pinned, eventCount] = await Promise.all([
+      refreshPinnedDashboard(env, tg, ws, { forceRepin: true }),
+      refreshAllEventPinnedDashboards(env, tg, ws, { forceRepin: true }),
+    ]);
     const refreshedWs = await wsRepo.get();
     const panel = await buildConfigPanelView({
       tg,
       ws: refreshedWs,
       actor,
       notice: pinned
-        ? "Dashboard refreshed and pinned."
+        ? eventCount > 0
+          ? `Dashboards refreshed & pinned (${eventCount} active event${eventCount === 1 ? "" : "s"}).`
+          : "Dashboards refreshed and pinned."
         : "Could not pin Dashboard — verify Pin Messages permission.",
     });
     await tg.safeEditMessageText({
@@ -195,7 +204,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       text: panel.text,
       reply_markup: panel.replyMarkup,
     });
-    await tg.answerCallbackQuery(cq.id, pinned ? "Dashboard re-pinned" : "Pin failed");
+    await tg.answerCallbackQuery(cq.id, pinned ? "Dashboards re-pinned" : "Pin failed");
     return true;
   }
 
@@ -498,17 +507,20 @@ export async function handleSettingsAndDashboardCallbacks(params: {
             mId = mSent.result?.message_id ?? null;
           }
           await ledger.setAdjustmentMessages(adj.id, msg.message_id, mId);
-          await logAuditEvent({
-            env,
-            tg,
-            ws,
-            action: "BUDGET_CHANGE",
-            actorUserId: actor.id,
-            actorLabel,
-            refType: "ADJ",
-            refId: adj.id,
-            details: `updated ${adj.event_tag} budget to ${formatINR(adj.new_budget_paise)}`,
-          });
+          await Promise.all([
+            refreshEventPinnedDashboards(env, tg, ws, payload.eventId),
+            logAuditEvent({
+              env,
+              tg,
+              ws,
+              action: "BUDGET_CHANGE",
+              actorUserId: actor.id,
+              actorLabel,
+              refType: "ADJ",
+              refId: adj.id,
+              details: `updated ${adj.event_tag} budget to ${formatINR(adj.new_budget_paise)}`,
+            }),
+          ]);
         })()
       );
       return true;
@@ -636,6 +648,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       }),
       reply_markup: topicOnboardingKeyboard(threadId, evt.id),
     });
+    ctx.waitUntil(refreshEventPinnedDashboards(env, tg, ws, evt.id));
     await tg.answerCallbackQuery(cq.id, `Budget set to ${formatINR(adj.new_budget_paise)}`);
     return true;
   }
@@ -707,6 +720,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     ctx.waitUntil(
       Promise.all([
         refreshPinnedDashboard(env, tg, ws),
+        refreshEventPinnedDashboards(env, tg, ws, payload.eventId),
         logAuditEvent({
           env,
           tg,

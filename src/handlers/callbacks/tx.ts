@@ -7,7 +7,11 @@ import { LedgerRepo, TxRecord } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
-import { checkAndAlertCategoryBudget, refreshPinnedDashboard } from "../../services/dashboard";
+import {
+  checkAndAlertCategoryBudget,
+  refreshEventPinnedDashboards,
+  refreshPinnedDashboard,
+} from "../../services/dashboard";
 import { deleteOrRedactMirroredCard, editMirroredCard, sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
@@ -81,65 +85,93 @@ export async function renderAndSyncTxCard(params: {
   const payerLabel = tx.payer_label || "Owner";
   const isPending = tx.approval_status === "PENDING";
 
+  const ownerText = renderTripExpenseSlip({
+    txId: tx.id,
+    amountPaise: tx.amount_paise,
+    category: tx.category,
+    description: tx.description,
+    payerLabel,
+    eventTag: tx.event_tag || "#Event",
+    paymentSource: tx.payment_source,
+    paymentMethod: tx.payment_method,
+    splitAmountsPaise: splitAmts,
+    hasReceipt: Boolean(tx.receipt_file_id),
+    pendingSubmitter: isPending ? tx.creator_first_name : undefined,
+  });
+  const ownerMarkup = tripSlipOwnerKeyboard({
+    txId: tx.id,
+    payerLabel,
+    paymentSource: tx.payment_source,
+    paymentMethod: tx.payment_method,
+    receiptUrl: ownerReceiptUrl,
+    pendingApproval: isPending,
+  });
+
+  const mirrors = new MirrorsRepo(env.DB);
+  const mirror = tx.event_id ? await mirrors.getByEventId(tx.event_id) : null;
+  const mirrorReceiptUrl =
+    mirror && tx.mirror_receipt_msg_id && mirror.mirror_chat_id.startsWith("-100")
+      ? buildMessageLink(mirror.mirror_chat_id, tx.mirror_receipt_msg_id)
+      : null;
+
+  const mirrorText = renderTripExpenseSlip({
+    txId: tx.id,
+    amountPaise: tx.amount_paise,
+    category: tx.category,
+    description: tx.description,
+    payerLabel,
+    eventTag: tx.event_tag || "#Event",
+    paymentSource: tx.payment_source,
+    paymentMethod: tx.payment_method,
+    splitAmountsPaise: splitAmts,
+    hasReceipt: Boolean(tx.receipt_file_id),
+    forEventGroup: true,
+  });
+  const mirrorMarkup = tripSlipMirrorKeyboard({
+    txId: tx.id,
+    hasReceipt: Boolean(tx.receipt_file_id),
+    mirrorReceiptUrl,
+    paymentSource: tx.payment_source,
+    paymentMethod: tx.payment_method,
+  });
+
+  const editedInEventGroup = Boolean(mirror && String(chatId) === mirror.mirror_chat_id);
+
+  if (editedInEventGroup) {
+    // Owner edited slip directly inside Event Group -> update Event Group card & sync private #Event topic slip
+    await tg.safeEditMessageText({
+      chat_id: chatId,
+      message_id: messageId,
+      text: mirrorText,
+      reply_markup: mirrorMarkup,
+    });
+    if (tx.source_chat_id && tx.source_message_id) {
+      await tg.safeEditMessageText({
+        chat_id: tx.source_chat_id,
+        message_id: tx.source_message_id,
+        text: ownerText,
+        reply_markup: ownerMarkup,
+      });
+    }
+    return;
+  }
+
+  // Owner edited slip in Vault #Event topic -> update Vault card & sync Event Group mirror if APPROVED
   await tg.safeEditMessageText({
     chat_id: chatId,
     message_id: messageId,
-    text: renderTripExpenseSlip({
-      txId: tx.id,
-      amountPaise: tx.amount_paise,
-      category: tx.category,
-      description: tx.description,
-      payerLabel,
-      eventTag: tx.event_tag || "#Event",
-      paymentSource: tx.payment_source,
-      paymentMethod: tx.payment_method,
-      splitAmountsPaise: splitAmts,
-      hasReceipt: Boolean(tx.receipt_file_id),
-      pendingSubmitter: isPending ? tx.creator_first_name : undefined,
-    }),
-    reply_markup: tripSlipOwnerKeyboard({
-      txId: tx.id,
-      payerLabel,
-      paymentSource: tx.payment_source,
-      paymentMethod: tx.payment_method,
-      receiptUrl: ownerReceiptUrl,
-      pendingApproval: isPending,
-    }),
+    text: ownerText,
+    reply_markup: ownerMarkup,
   });
 
-  // Sync mirrored card in Event Group if already APPROVED
-  if (!isPending && tx.event_id && tx.mirror_message_id) {
-    const mirrors = new MirrorsRepo(env.DB);
-    const mirror = await mirrors.getByEventId(tx.event_id);
-    if (mirror) {
-      const mirrorReceiptUrl =
-        tx.mirror_receipt_msg_id && mirror.mirror_chat_id.startsWith("-100")
-          ? buildMessageLink(mirror.mirror_chat_id, tx.mirror_receipt_msg_id)
-          : null;
-      await editMirroredCard({
-        tg,
-        mirror,
-        mirrorMessageId: tx.mirror_message_id,
-        text: renderTripExpenseSlip({
-          txId: tx.id,
-          amountPaise: tx.amount_paise,
-          category: tx.category,
-          description: tx.description,
-          payerLabel,
-          eventTag: tx.event_tag || "#Event",
-          paymentSource: tx.payment_source,
-          paymentMethod: tx.payment_method,
-          splitAmountsPaise: splitAmts,
-          hasReceipt: Boolean(tx.receipt_file_id),
-          forEventGroup: true,
-        }),
-        replyMarkup: tripSlipMirrorKeyboard({
-          txId: tx.id,
-          hasReceipt: Boolean(tx.receipt_file_id),
-          mirrorReceiptUrl,
-        }),
-      });
-    }
+  if (!isPending && mirror && tx.mirror_message_id) {
+    await editMirroredCard({
+      tg,
+      mirror,
+      mirrorMessageId: tx.mirror_message_id,
+      text: mirrorText,
+      replyMarkup: mirrorMarkup,
+    });
   }
 }
 
@@ -236,7 +268,12 @@ export async function restoreEntityById(params: {
               hasReceipt: Boolean(tx.receipt_file_id),
               forEventGroup: true,
             }),
-            replyMarkup: tripSlipMirrorKeyboard({ txId: tx.id, hasReceipt: Boolean(tx.receipt_file_id) }),
+            replyMarkup: tripSlipMirrorKeyboard({
+              txId: tx.id,
+              hasReceipt: Boolean(tx.receipt_file_id),
+              paymentSource: tx.payment_source,
+              paymentMethod: tx.payment_method,
+            }),
             silent: true,
           });
           mirrorMsgId = mSent.result?.message_id ?? null;
@@ -245,7 +282,10 @@ export async function restoreEntityById(params: {
       }
     }
 
-    await refreshPinnedDashboard(env, tg, ws);
+    await Promise.all([
+      refreshPinnedDashboard(env, tg, ws),
+      tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
+    ]);
     await logAuditEvent({
       env,
       tg,
@@ -291,6 +331,7 @@ export async function restoreEntityById(params: {
         mId = mSent.result?.message_id ?? null;
       }
       await ledger.setDepositMessages(dep.id, sent.result?.message_id ?? null, mId);
+      await refreshEventPinnedDashboards(env, tg, ws, evt.id);
     }
     await logAuditEvent({
       env,
@@ -336,6 +377,7 @@ export async function restoreEntityById(params: {
         mId = mSent.result?.message_id ?? null;
       }
       await ledger.setSwapMessages(swp.id, sent.result?.message_id ?? null, mId);
+      await refreshEventPinnedDashboards(env, tg, ws, evt.id);
     }
     await logAuditEvent({
       env,
@@ -372,6 +414,7 @@ export async function restoreEntityById(params: {
         silent: true,
       });
       await ledger.setAdjustmentMessages(adj.id, sent.result?.message_id ?? null);
+      await refreshEventPinnedDashboards(env, tg, ws, evt.id);
     }
     await logAuditEvent({
       env,
@@ -505,7 +548,74 @@ export async function handleTxCallbacks(params: {
     return true;
   }
 
-  // All mutating TX buttons below are strictly OWNER ONLY
+  // Undo Transaction — Owner can undo any entry; Event Members can undo their own entries
+  if (data.startsWith(CB.TX_UNDO)) {
+    if (!msg) return true;
+    const txId = data.slice(CB.TX_UNDO.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || tx.is_active === 0) {
+      await tg.answerCallbackQuery(cq.id, "Already removed.", true);
+      return true;
+    }
+
+    const canMemberUndoOwn =
+      Boolean(activeMirror && tx.event_id === activeMirror.event_id && tx.created_by_user_id === actor.id);
+    if (!ownerActor && !canMemberUndoOwn) {
+      await tg.answerCallbackQuery(cq.id, "You can only undo your own entries.", true);
+      return true;
+    }
+
+    await ledger.setTransactionActive(tx.id, tx.event_id, false);
+    await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Removed · ${escapeHTML(tx.id)}</i>`);
+
+    if (tx.event_id) {
+      const mirror = await mirrors.getByEventId(tx.event_id);
+      const triggeredInMirror = Boolean(mirror && String(msg.chat.id) === mirror.mirror_chat_id);
+
+      if (triggeredInMirror) {
+        if (tx.source_chat_id && tx.source_message_id) {
+          await tg.deleteOrRedact(
+            tx.source_chat_id,
+            tx.source_message_id,
+            `<i>Removed · ${escapeHTML(tx.id)}</i>`
+          );
+        }
+      } else if (mirror && tx.mirror_message_id) {
+        await deleteOrRedactMirroredCard({
+          tg,
+          mirror,
+          mirrorMessageId: tx.mirror_message_id,
+          fallbackHtml: `<i>Removed · ${escapeHTML(tx.id)}</i>`,
+        });
+      }
+    }
+
+    await tg.answerCallbackQuery(
+      cq.id,
+      ownerActor ? "Removed (Restore in Audit Log)" : "Removed your entry"
+    );
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TX",
+          refId: tx.id,
+          includeRestore: tx.approval_status === "APPROVED",
+          details: `removed ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description}, ${tx.event_tag || "Personal"})`,
+        }),
+      ])
+    );
+    return true;
+  }
+
+  // All remaining mutating TX buttons below are strictly OWNER ONLY (allowed from Vault OR Event Group)
   const isTxMutating =
     data.startsWith(CB.TX_CAT_OPEN) ||
     data.startsWith(CB.TX_CAT_SET) ||
@@ -514,7 +624,6 @@ export async function handleTxCallbacks(params: {
     data.startsWith(CB.TX_PAYER_CYC) ||
     data.startsWith(CB.TX_PAYER_SET) ||
     data.startsWith(CB.TX_SOURCE) ||
-    data.startsWith(CB.TX_UNDO) ||
     data.startsWith(CB.TX_RESTORE) ||
     data.startsWith(CB.TX_APPROVE) ||
     data.startsWith(CB.TX_REJECT);
@@ -562,6 +671,7 @@ export async function handleTxCallbacks(params: {
       ctx.waitUntil(
         Promise.all([
           refreshPinnedDashboard(env, tg, ws),
+          tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
           checkAndAlertCategoryBudget({
             env,
             tg,
@@ -647,17 +757,20 @@ export async function handleTxCallbacks(params: {
     }
     await tg.answerCallbackQuery(cq.id, `Paid by: ${nextMember.display_name}`);
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "TX_EDIT",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "TX",
-        refId: tx.id,
-        details: `switched ${tx.id} payer to ${nextMember.display_name}`,
-      })
+      Promise.all([
+        refreshEventPinnedDashboards(env, tg, ws, tx.event_id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_EDIT",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TX",
+          refId: tx.id,
+          details: `switched ${tx.id} payer to ${nextMember.display_name}`,
+        }),
+      ])
     );
     return true;
   }
@@ -675,6 +788,7 @@ export async function handleTxCallbacks(params: {
     const updated = await ledger.getTransaction(tx.id);
     if (updated) {
       await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
+      ctx.waitUntil(refreshEventPinnedDashboards(env, tg, ws, tx.event_id));
     }
     await tg.answerCallbackQuery(cq.id, `Paid by: ${updated?.payer_label || "Updated"}`);
     return true;
@@ -710,22 +824,26 @@ export async function handleTxCallbacks(params: {
     const label = nextSource === "KITTY" ? `Pool (${nextMethod})` : "Out of Pocket";
     await tg.answerCallbackQuery(cq.id, `Source: ${label}`);
 
-    if (nextSource === "KITTY" && tx.approval_status === "APPROVED") {
-      const evt = await events.getById(tx.event_id);
-      if (evt) {
-        ctx.waitUntil(
-          checkAndPromptExpenseShortfall({
-            env,
-            tg,
-            ws,
-            event: evt,
-            txId: tx.id,
-            txAmountPaise: tx.amount_paise,
-            method: nextMethod === "CASH" ? "CASH" : "UPI",
-          })
-        );
-      }
-    }
+    const eventId = tx.event_id;
+    ctx.waitUntil(
+      (async () => {
+        await refreshEventPinnedDashboards(env, tg, ws, eventId);
+        if (nextSource === "KITTY" && tx.approval_status === "APPROVED") {
+          const evt = await events.getById(eventId);
+          if (evt) {
+            await checkAndPromptExpenseShortfall({
+              env,
+              tg,
+              ws,
+              event: evt,
+              txId: tx.id,
+              txAmountPaise: tx.amount_paise,
+              method: nextMethod === "CASH" ? "CASH" : "UPI",
+            });
+          }
+        }
+      })()
+    );
     return true;
   }
 
@@ -749,7 +867,10 @@ export async function handleTxCallbacks(params: {
       const evt = await events.getById(tx.event_id);
       ctx.waitUntil(
         (async () => {
-          await refreshPinnedDashboard(env, tg, ws);
+          await Promise.all([
+            refreshPinnedDashboard(env, tg, ws),
+            refreshEventPinnedDashboards(env, tg, ws, tx.event_id!),
+          ]);
           await logAuditEvent({
             env,
             tg,
@@ -816,51 +937,6 @@ export async function handleTxCallbacks(params: {
         refId: tx.id,
         details: `declined ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description})`,
       })
-    );
-    return true;
-  }
-
-  // Card Deletion on Undo + Sounded Audit Log Restore Button (M43)
-  if (data.startsWith(CB.TX_UNDO)) {
-    const txId = data.slice(CB.TX_UNDO.length);
-    const tx = await ledger.getTransaction(txId);
-    if (!tx || tx.is_active === 0) {
-      await tg.answerCallbackQuery(cq.id, "Already removed.", true);
-      return true;
-    }
-
-    await ledger.setTransactionActive(tx.id, tx.event_id, false);
-    await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Removed · ${escapeHTML(tx.id)}</i>`);
-
-    if (tx.event_id && tx.mirror_message_id) {
-      const mirror = await mirrors.getByEventId(tx.event_id);
-      if (mirror) {
-        await deleteOrRedactMirroredCard({
-          tg,
-          mirror,
-          mirrorMessageId: tx.mirror_message_id,
-          fallbackHtml: `<i>Removed · ${escapeHTML(tx.id)}</i>`,
-        });
-      }
-    }
-
-    await tg.answerCallbackQuery(cq.id, "Removed (Restore in Audit Log)");
-    ctx.waitUntil(
-      Promise.all([
-        refreshPinnedDashboard(env, tg, ws),
-        logAuditEvent({
-          env,
-          tg,
-          ws,
-          action: "TX_UNDO",
-          actorUserId: actor.id,
-          actorLabel,
-          refType: "TX",
-          refId: tx.id,
-          includeRestore: true,
-          details: `removed ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description}, ${tx.event_tag || "Personal"})`,
-        }),
-      ])
     );
     return true;
   }

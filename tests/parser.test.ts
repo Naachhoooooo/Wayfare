@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExpenseString } from "../src/domain/parser";
+import { parseBareAmountOnly, parseExpenseString } from "../src/domain/parser";
 
 const FIXED_NOW = Date.parse("2026-11-24T06:00:00Z"); // 2026-11-24 11:30 IST
 
@@ -95,5 +95,28 @@ describe("parseExpenseString", () => {
 
     const dateOnly = parseExpenseString("20 nov", { strictChatFilter: false });
     expect(dateOnly.isAmbiguous).toBe(true);
+  });
+});
+
+describe("parseBareAmountOnly (guided wizard trigger)", () => {
+  it("detects standalone rupee amounts in all common Indian formats", () => {
+    expect(parseBareAmountOnly("450")).toBe(45000);
+    expect(parseBareAmountOnly("₹450")).toBe(45000);
+    expect(parseBareAmountOnly("rs 1.5k")).toBe(150000);
+    expect(parseBareAmountOnly("Rs. 1,200.50")).toBe(120050);
+    expect(parseBareAmountOnly("500/-")).toBe(50000);
+    expect(parseBareAmountOnly("2k rs")).toBe(200000);
+    expect(parseBareAmountOnly("INR 75")).toBe(7500);
+  });
+
+  it("returns null for instant one-liners, commands, tags, zero, and 10-digit phone numbers", () => {
+    expect(parseBareAmountOnly("450 petrol")).toBeNull();
+    expect(parseBareAmountOnly("dinner 1200")).toBeNull();
+    expect(parseBareAmountOnly("/add 450")).toBeNull();
+    expect(parseBareAmountOnly("450 #Goa2026")).toBeNull();
+    expect(parseBareAmountOnly("450 @jo")).toBeNull();
+    expect(parseBareAmountOnly("0")).toBeNull();
+    expect(parseBareAmountOnly("9876543210")).toBeNull();
+    expect(parseBareAmountOnly("hello world")).toBeNull();
   });
 });
