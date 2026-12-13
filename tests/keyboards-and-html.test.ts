@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { CB } from "../src/config/constants";
 import { buildShareableTripReport } from "../src/domain/report";
-import { ParticipantRecord, SettlementRecord } from "../src/types/domain";
+import { ParticipantRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
   renderCapAppliedCard,
   renderCapConfirmCard,
   renderCollabPendingAck,
   renderDepositCard,
-  renderEventGroupSettlementCard,
   renderHelpCard,
   renderIndividualSettlementCard,
   renderKittySwapCard,
@@ -21,6 +21,7 @@ import {
   renderPoolStatusCard,
   renderRetroSplitPromptCard,
   renderSettlementOverviewCard,
+  renderSettlementsListCard,
   renderSplitReminderCard,
   renderTopicOnboardingCard,
   renderTripExpenseSlip,
@@ -46,6 +47,7 @@ import {
   receiptVerifyKeyboard,
   retroSplitKeyboard,
   settlementOverviewKeyboard,
+  settlementsPickerKeyboard,
   shortfallMemberPickerKeyboard,
   splitDetailClearedKeyboard,
   splitReminderKeyboard,
@@ -138,9 +140,10 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["settlementOverviewKeyboard(0)", settlementOverviewKeyboard(9999, false, true)],
       ["settlementOverviewKeyboard(owner,open)", settlementOverviewKeyboard(9999, true, true)],
       ["settlementOverviewKeyboard(group,open)", settlementOverviewKeyboard(9999, true, false)],
-      ["individualSettlementKeyboard(unmuted)", individualSettlementKeyboard({ settlementId: sampleSet, amountPaise: 240000, isMuted: false })],
-      ["individualSettlementKeyboard(muted)", individualSettlementKeyboard({ settlementId: sampleSet, amountPaise: 240000, isMuted: true })],
-      ["splitDetailClearedKeyboard", splitDetailClearedKeyboard({ settlementId: sampleSet, eventId: 9999, includeBack: true, isOwnerContext: true })],
+      ["settlementsPickerKeyboard(1)", settlementsPickerKeyboard({ eventId: 9999, transfers: [sampleTransfer], page: 1 }).markup],
+      ["individualSettlementKeyboard(unmuted)", individualSettlementKeyboard({ settlementId: sampleSet, eventId: 9999, amountPaise: 240000, isMuted: false, page: 2 })],
+      ["individualSettlementKeyboard(muted)", individualSettlementKeyboard({ settlementId: sampleSet, eventId: 9999, amountPaise: 240000, isMuted: true, page: 1 })],
+      ["splitDetailClearedKeyboard", splitDetailClearedKeyboard({ settlementId: sampleSet, eventId: 9999, includeBack: true, isOwnerContext: true, page: 2 })],
       ["tripReportKeyboard", tripReportKeyboard(9999, true)],
       ["mirrorPairingKeyboard", mirrorPairingKeyboard({ token: sampleMir, mode: "READ_ONLY", botUsername: "wayfare_test_bot" })],
       ["mirrorActiveKeyboard", mirrorActiveKeyboard(9999, "COLLAB")],
@@ -157,6 +160,7 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       assertStrictlyVerticalWhen3Or4(board, name);
       for (const label of allButtonLabels(board)) {
         expect(label, `${name} must not have Mute All`).not.toMatch(/mute all/i);
+        expect(label, `${name} must not have Send to Event Group`).not.toMatch(/send to event group/i);
         expect(label, `${name} must not use Cap/Kitty`).not.toMatch(/\b(cap|kitty)\b/i);
       }
     }
@@ -187,21 +191,49 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
   });
 });
 
-describe("Wayfare v3.2 Cards: Members, Settlements, Mirror Test, Budget & Pool Terminology", () => {
-  it("renders the /members panel with exact roster format, commands block, and single Refresh button", () => {
+describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding Dust, Mirror Test & Terminology", () => {
+  it("renders the /members panel with Active Ledger Members, Unmapped Group Members, commands block, and Refresh button", () => {
+    const unmapped: UnmappedGroupMember[] = [
+      {
+        user_id: 21,
+        telegram_id: 123456789,
+        username: "joseph",
+        first_name: "Joseph",
+        seen_in_current_event: true,
+        seen_in_event_tag: "#Trip2025",
+      },
+      {
+        user_id: 22,
+        telegram_id: 987654321,
+        username: "vismaya",
+        first_name: "Vismaya",
+        seen_in_current_event: true,
+        seen_in_event_tag: null,
+      },
+    ];
+
     const card = renderMembersPanelCard({
       eventTag: "#Goa2026",
-      members: sampleMembers,
+      members: [
+        sampleMembers[0],
+        { ...sampleMembers[1], display_name: "Joseph", alias: "joseph" },
+        { ...sampleMembers[2], display_name: "Vizmaya", alias: "vizmaya" },
+      ],
       eventManagerParticipantId: 1,
+      unmappedMembers: unmapped,
     });
     expect(card).toContain("Event Members</b> · <code>#Goa2026</code>");
-    expect(card).toContain("Active Members (3)");
+    expect(card).toContain("Active Ledger Members (3)");
     expect(card).toContain("@nachoo (Event Manager · Linked)");
-    expect(card).toContain("Jo (Virtual · jo)");
-    expect(card).toContain("Viz (Virtual · viz)");
-    expect(card).toContain("/member add Name1, Name2");
-    expect(card).toContain("/member remove &lt;username/alias&gt;");
-    expect(card).toContain("/member merge &lt;username/alias&gt; &lt;@username/telegram-id&gt;");
+    expect(card).toContain("Joseph (Virtual Member)");
+    expect(card).toContain("Vizmaya (Virtual Member)");
+    expect(card).toContain("Unmapped Group Members (2)");
+    expect(card).toContain("@joseph - <code>123456789</code> - seen in <code>#Trip2025</code>");
+    expect(card).toContain("@vismaya - <code>987654321</code>");
+    expect(card).toContain("/member add name</code> (virtual member)");
+    expect(card).toContain("/member add @username/telegram-id");
+    expect(card).toContain("/member remove &lt;username/virtual alias&gt;");
+    expect(card).toContain("/member merge &lt;virtual alias&gt; &lt;@username/telegram-id&gt;");
 
     const kb = membersPanelKeyboard(9999);
     expect(kb.inline_keyboard).toHaveLength(1);
@@ -222,7 +254,7 @@ describe("Wayfare v3.2 Cards: Members, Settlements, Mirror Test, Budget & Pool T
     expect(prompt).toContain("Custom partial splits");
   });
 
-  it("renders redesigned Settlement Summary, individual per-transfer card, and Event Group card", () => {
+  it("renders Settlement Summary with Rounding Dust, paginated Settlements picker, and streamlined Individual Card", () => {
     const summary = renderSettlementOverviewCard({
       eventTag: "#Goa2026",
       totalSpendPaise: 100000,
@@ -234,16 +266,59 @@ describe("Wayfare v3.2 Cards: Members, Settlements, Mirror Test, Budget & Pool T
     });
     expect(summary).toContain("Pending Transfers");
     expect(summary).toContain("Viz</code> → <code>@nachoo");
-    expect(summary).toContain("₹0.01 (Rounding Allowed)");
-    expect(summary).toContain("Send Settlement Cards");
+    expect(summary).toContain("Rounding Dust:</b> <code>₹0.01 (Within ₹1.00 parity)</code>");
+    expect(summary).toContain("Tap Settlements");
 
     const overviewKb = settlementOverviewKeyboard(9999, true, true);
     expect(allButtonLabels(overviewKb)).toEqual([
-      "Send Settlement Cards",
+      "Settlements",
       "Shareable Report",
       "Refresh",
-      "← Back",
     ]);
+
+    const emptyOverviewKb = settlementOverviewKeyboard(9999, false, true);
+    expect(allButtonLabels(emptyOverviewKb)).toEqual([
+      "Shareable Report",
+      "Refresh",
+    ]);
+
+    // Paginated picker: 12 pending transfers across 3 pages (5 per page)
+    const manyTransfers: SettlementRecord[] = Array.from({ length: 12 }, (_, idx) => ({
+      ...sampleTransfer,
+      id: `SET-000000${String(idx + 1).padStart(2, "0")}`,
+      from_label: `Member${idx + 1}`,
+      amount_paise: (idx + 1) * 10000,
+    }));
+
+    const p1 = settlementsPickerKeyboard({ eventId: 9999, transfers: manyTransfers, page: 1 });
+    expect(p1.page).toBe(1);
+    expect(p1.totalPages).toBe(3);
+    assertAllCallbackDataWithin64Bytes(p1.markup);
+    expect(p1.markup.inline_keyboard).toHaveLength(7); // 5 items + pager + Summary
+    expect(p1.markup.inline_keyboard[5].map((b) => b.text)).toEqual(["Page 1 / 3", "Next →"]);
+    expect(p1.markup.inline_keyboard[5][0].callback_data).toBe(CB.SET_PAGE_NOOP);
+
+    const p2 = settlementsPickerKeyboard({ eventId: 9999, transfers: manyTransfers, page: 2 });
+    expect(p2.markup.inline_keyboard[5].map((b) => b.text)).toEqual(["← Prev", "Page 2 / 3", "Next →"]);
+
+    const p3 = settlementsPickerKeyboard({ eventId: 9999, transfers: manyTransfers, page: 3 });
+    expect(p3.markup.inline_keyboard).toHaveLength(4); // 2 items + pager + Summary
+    expect(p3.markup.inline_keyboard[2].map((b) => b.text)).toEqual(["← Prev", "Page 3 / 3"]);
+
+    // Short list (<= 5): omits pagination controls completely
+    const shortPicker = settlementsPickerKeyboard({ eventId: 9999, transfers: manyTransfers.slice(0, 3), page: 1 });
+    expect(shortPicker.totalPages).toBe(1);
+    expect(shortPicker.markup.inline_keyboard).toHaveLength(4); // 3 items + Summary
+    expect(allButtonLabels(shortPicker.markup)).not.toContain("Page 1 / 1");
+
+    const listCard = renderSettlementsListCard({
+      eventTag: "#Goa2026",
+      totalCount: 12,
+      page: 2,
+      totalPages: 3,
+    });
+    expect(listCard).toContain("Pending Settlements</b> · <code>#Goa2026</code>");
+    expect(listCard).toContain("Page:</b> 2 of 3");
 
     const indivCard = renderIndividualSettlementCard(sampleTransfer);
     expect(indivCard).toContain("Settlement</b> · <code>SET-77B2D4M9</code>");
@@ -251,19 +326,16 @@ describe("Wayfare v3.2 Cards: Members, Settlements, Mirror Test, Budget & Pool T
 
     const indivKb = individualSettlementKeyboard({
       settlementId: sampleTransfer.id,
+      eventId: sampleTransfer.event_id,
       amountPaise: sampleTransfer.amount_paise,
       isMuted: false,
+      page: 2,
     });
     expect(allButtonLabels(indivKb)).toEqual([
       "Mark Paid · ₹2,400.00",
-      "Send to Event Group",
       "Mute",
+      "← Settlements",
     ]);
-
-    const groupCard = renderEventGroupSettlementCard(sampleTransfer);
-    expect(groupCard).toContain("Settlement Due</b> · <code>#Goa2026</code>");
-    expect(groupCard).toContain("owes");
-    expect(groupCard).toContain("Event Manager");
   });
 
   it("includes Test Connection in /mirror active panel and renders diagnostic card", () => {

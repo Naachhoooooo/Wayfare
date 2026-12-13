@@ -4,10 +4,10 @@
 Every keyboard builder in `src/ui/keyboards.ts` MUST obey these mobile-first ergonomics rules:
 
 1. **1 button**: Single full-width row.
-2. **2 short non-destructive buttons** (each label `<= 16` characters): Side-by-side horizontal pair (e.g., `Method: UPI ↻ | Undo`, `Split Details | View Receipt`, `Undo | ← Back`).
+2. **2 short non-destructive buttons** (each label `<= 16` characters): Side-by-side horizontal pair (e.g., `Method: UPI ↻ | Undo`, `Split Details | View Receipt`, `Undo | ← Settlements`, `Shareable Report | Refresh`).
 3. **2 long (`> 16` chars) or destructive/confirmation buttons**: Always stack vertically (`Confirm Archive` above `Cancel`, `Permanently Purge` above `Cancel`, `Approve & Archive` above `Reject`, `Include in Previous Expenses` above `New Expenses Only`).
 4. **3 or 4 buttons**: **ALWAYS stack vertically** (1 button per row). Never pack 3–4 buttons into horizontal rows.
-5. **5+ buttons**: Group cleanly by text length and priority — dynamic toggles full-width, short secondary controls paired, primary/destructive/back actions full-width. Pickers (e.g. members) fall back to 1-column if any label exceeds 16 chars; category picker uses a 3×3 grid + full-width `← Back`.
+5. **5+ buttons & paginated pickers**: Group cleanly by text length and priority — dynamic toggles full-width, short secondary controls paired, primary/destructive/back actions full-width. Paginated settlement pickers render 5 full-width transfer buttons per page, a compact horizontal pagination row (`← Prev` | non-responsive `Page X / Y` | `Next →`) only when multi-page, and a full-width `← Summary` row.
 6. **Telegram 64-byte limit**: Every `callback_data` string MUST be strictly `<= 64` UTF-8 bytes (enforced by `tests/keyboards-and-html.test.ts`).
 
 ## Official User-Facing Terminology
@@ -30,7 +30,11 @@ Use consistent **Event**, **Budget**, and **Pool** terminology everywhere in Tel
 - **HTML safety**: Always escape every dynamic string with `escapeHTML()` before interpolation; parse mode is `HTML`.
 - **Data vs. Voice separation**: Keep financial slips, dashboards, settlement math, and reports strictly tone-free. Apply `/tone` (`MINIMAL`, `BOLD`, `GENZ`) only to conversational micro-copy (`src/ui/tones.ts`).
 - **Top Categories percentages**: Always include spend percentage share (`Math.round((part / total) * 100)`) alongside amounts in both the Monthly Digest and live Monthly Dashboard, safely handling `total <= 0`.
-- **Members panel (`/members`)**: Displays `Active Members (N)` with `(Event Manager · Linked)`, `(Linked · alias)`, or `(Virtual · alias)`, followed by the `Commands` reference (`add`, `remove`, `merge`), and a single `[ Refresh ]` button.
-- **Settlement Summary & Individual Cards**: Settlement Summary lists all open transfers inline with a `[ Send Settlement Cards ]` button. Tapping it posts one dedicated card per open transfer with 3 vertical buttons: `[ Mark Paid · ₹... ]`, `[ Send to Event Group ]`, and `[ Mute ]` / `[ Unmute ]`. Never include a "Mute All" button anywhere.
+- **Members panel (`/members`)**: Displays `Active Ledger Members (N)` (`Event Manager · Linked`, `Linked`, `Virtual Member`), `Unmapped Group Members (M)` (`@user - telegram_id` with optional `- seen in #EventTag`), the `Commands` block (`add`, `remove`, `merge`), and a single `[ Refresh ]` button.
+- **Settlement Summary, Paginated Picker & Individual Cards**:
+  - Settlement Summary shows **Rounding Dust**, inline pending transfers, and **no `← Back` (back to Pool) button**. In Event Manager context with pending transfers it stacks 3 vertical buttons: `[ Settlements ]`, `[ Shareable Report ]`, `[ Refresh ]`.
+  - Tapping `[ Settlements ]` replaces the summary in place with a paginated pending transfer list (`5` per page, `← Prev` / non-responsive `Page X / Y` / `Next →` when multi-page, plus `← Summary`).
+  - Tapping any transfer button replaces the picker in place with that transfer's Individual Settlement Card featuring 3 vertical buttons: `[ Mark Paid · ₹... ]`, `[ Mute ]` / `[ Unmute ]`, and `[ ← Settlements ]`. Never include `[ Send to Event Group ]` or `"Mute All"` buttons.
+- **Shareable Report (`/report` / `[ Shareable Report ]`)**: Posts a clean tap-to-copy `<pre>` monospace Event Summary (with `[ Export Event CSV ]` in the Owner Vault).
 - **Mirror panel (`/mirror`)**: When connected, displays 4 vertical buttons: `Mode ↻`, `Post Live Summary`, `Test Connection`, and `Unlink & Leave Group`.
 - **Wipe confirmations**: Soft Archive (`/wipe`) and Permanent Purge (`/hardwipe`) must list affected record counts (`Expense Records`, `Deposits`, `Swaps`, `Settlements`), total volume, recovery status, expiry countdown (`Expires in 60 Seconds`), and vertical `[ Confirm ... ]` / `[ Cancel ]` buttons.

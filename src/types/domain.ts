@@ -74,6 +74,15 @@ export interface ParticipantRecord {
   is_active: number;
 }
 
+export interface UnmappedGroupMember {
+  user_id: number;
+  telegram_id: number;
+  username: string | null;
+  first_name: string;
+  seen_in_current_event: boolean;
+  seen_in_event_tag: string | null;
+}
+
 export interface EventMirrorRecord {
   id: number;
   event_id: number;

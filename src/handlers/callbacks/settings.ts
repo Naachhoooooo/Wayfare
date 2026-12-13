@@ -330,7 +330,10 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
       return true;
     }
-    const all = await events.listActiveParticipants(evt.id);
+    const [all, unmapped] = await Promise.all([
+      events.listActiveParticipants(evt.id),
+      events.listUnmappedGroupMembers(evt.id),
+    ]);
     const res = await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
@@ -338,6 +341,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         eventTag: evt.tag,
         members: all,
         eventManagerParticipantId: evt.custodian_participant_id,
+        unmappedMembers: unmapped,
       }),
       reply_markup: membersPanelKeyboard(evt.id),
     });

@@ -1,4 +1,4 @@
-// Wayfare v3.2 Inline Keyboard Builders
+// Wayfare v3.3 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
 // Layout Policy (mobile-first ergonomics):
@@ -9,7 +9,7 @@
 // - 5+ buttons: smart grouped rows considering button text length + full-width primary/back rows.
 
 import { CATEGORIES } from "../config/categories";
-import { CB } from "../config/constants";
+import { CB, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
 import { formatINR } from "../domain/money";
 import {
   KittyMethod,
@@ -17,6 +17,7 @@ import {
   ParticipantRecord,
   PaymentMethod,
   PaymentSource,
+  SettlementRecord,
   Tone,
 } from "../types/domain";
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
@@ -332,51 +333,118 @@ export function poolStatusKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// Settlement Summary -> 3 or 4 buttons -> strictly vertical
+// Settlement Summary -> 3 vertical buttons (with Settlements) or 2 short horizontal buttons (no Back to Pool)
 export function settlementOverviewKeyboard(
   eventId: number,
   hasTransfers: boolean,
   isOwnerContext = true
 ): InlineKeyboardMarkup {
-  const rows: InlineKeyboardButton[][] = [];
+  const reportBtn: InlineKeyboardButton = {
+    text: "Shareable Report",
+    callback_data: `${CB.TRIP_REPORT}${eventId}`,
+  };
+  const refreshBtn: InlineKeyboardButton = {
+    text: "Refresh",
+    callback_data: `${CB.REF_SETTLE}${eventId}`,
+  };
+
   if (hasTransfers && isOwnerContext) {
-    rows.push([{ text: "Send Settlement Cards", callback_data: `${CB.SET_CARDS}${eventId}` }]);
+    return {
+      inline_keyboard: [
+        [{ text: "Settlements", callback_data: `${CB.SET_LIST}${eventId}:1` }],
+        [reportBtn],
+        [refreshBtn],
+      ],
+    };
   }
-  rows.push([{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }]);
-  rows.push([{ text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` }]);
-  rows.push([{ text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` }]);
-  return { inline_keyboard: rows };
+
+  return { inline_keyboard: layoutTwoButtons(reportBtn, refreshBtn) };
 }
 
-// Individual Settlement Card -> 3 buttons -> strictly vertical (per-settlement Mute only)
+// Paginated Pending Settlements Picker (5 per page, Prev / Page X / Y (noop) / Next only when multi-page)
+export function settlementsPickerKeyboard(params: {
+  eventId: number;
+  transfers: SettlementRecord[];
+  page: number;
+  pageSize?: number;
+}): { markup: InlineKeyboardMarkup; page: number; totalPages: number } {
+  const pageSize = Math.max(1, params.pageSize ?? SETTLEMENTS_PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(params.transfers.length / pageSize));
+  const safePage = Math.min(Math.max(1, Math.trunc(params.page || 1)), totalPages);
+  const start = (safePage - 1) * pageSize;
+  const slice = params.transfers.slice(start, start + pageSize);
+
+  const rows: InlineKeyboardButton[][] = slice.map((t) => [
+    {
+      text: `${t.from_label} → ${t.to_label} · ${formatINR(t.amount_paise)}${t.is_muted ? " (Muted)" : ""}`,
+      callback_data: `${CB.SET_VIEW}${t.id}:${safePage}`,
+    },
+  ]);
+
+  if (totalPages > 1) {
+    const pagerRow: InlineKeyboardButton[] = [];
+    if (safePage > 1) {
+      pagerRow.push({
+        text: "← Prev",
+        callback_data: `${CB.SET_LIST}${params.eventId}:${safePage - 1}`,
+      });
+    }
+    pagerRow.push({
+      text: `Page ${safePage} / ${totalPages}`,
+      callback_data: CB.SET_PAGE_NOOP,
+    });
+    if (safePage < totalPages) {
+      pagerRow.push({
+        text: "Next →",
+        callback_data: `${CB.SET_LIST}${params.eventId}:${safePage + 1}`,
+      });
+    }
+    rows.push(pagerRow);
+  }
+
+  rows.push([{ text: "← Summary", callback_data: `${CB.NAV_SETTLE}${params.eventId}` }]);
+
+  return {
+    markup: { inline_keyboard: rows },
+    page: safePage,
+    totalPages,
+  };
+}
+
+// Individual Settlement Card -> 3 vertical buttons (Mark Paid, Mute/Unmute, ← Settlements; NO Send to Event Group)
 export function individualSettlementKeyboard(params: {
   settlementId: string;
+  eventId: number;
   amountPaise: number;
   isMuted: boolean;
+  page?: number;
 }): InlineKeyboardMarkup {
+  const page = Math.max(1, params.page ?? 1);
   return {
     inline_keyboard: [
-      [{ text: `Mark Paid · ${formatINR(params.amountPaise)}`, callback_data: `${CB.PAY}${params.settlementId}` }],
-      [{ text: "Send to Event Group", callback_data: `${CB.SET_SEND}${params.settlementId}` }],
-      [{ text: params.isMuted ? "Unmute" : "Mute", callback_data: `${CB.SET_MUTE}${params.settlementId}` }],
+      [{ text: `Mark Paid · ${formatINR(params.amountPaise)}`, callback_data: `${CB.PAY}${params.settlementId}:${page}` }],
+      [{ text: params.isMuted ? "Unmute" : "Mute", callback_data: `${CB.SET_MUTE}${params.settlementId}:${page}` }],
+      [{ text: "← Settlements", callback_data: `${CB.SET_LIST}${params.eventId}:${page}` }],
     ],
   };
 }
 
-// Legacy detail helper retained for cleared cards: 1 button or 2 short buttons side-by-side
+// Cleared Settlement Card -> Undo + ← Settlements (2 short buttons side-by-side)
 export function splitDetailClearedKeyboard(params: {
   settlementId: string;
   eventId: number;
   includeBack: boolean;
   isOwnerContext: boolean;
+  page?: number;
 }): InlineKeyboardMarkup {
+  const page = Math.max(1, params.page ?? 1);
   const undoBtn: InlineKeyboardButton = {
     text: "Undo",
-    callback_data: `${CB.UNDO_SET}${params.settlementId}`,
+    callback_data: `${CB.UNDO_SET}${params.settlementId}:${page}`,
   };
   const backBtn: InlineKeyboardButton = {
-    text: "← Back",
-    callback_data: `${CB.NAV_SETTLE}${params.eventId}`,
+    text: "← Settlements",
+    callback_data: `${CB.SET_LIST}${params.eventId}:${page}`,
   };
   if (params.isOwnerContext && params.includeBack) {
     return { inline_keyboard: layoutTwoButtons(undoBtn, backBtn) };

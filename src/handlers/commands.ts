@@ -614,7 +614,10 @@ export async function handleCommand(
       }
 
       const { added, newlyActivated } = await events.addMembersSmart(evt.id, rawList, users);
-      const all = await events.listActiveParticipants(evt.id);
+      const [all, unmapped] = await Promise.all([
+        events.listActiveParticipants(evt.id),
+        events.listUnmappedGroupMembers(evt.id),
+      ]);
 
       if (added.length > 0) {
         ctx.waitUntil(
@@ -636,6 +639,7 @@ export async function handleCommand(
         eventTag: evt.tag,
         members: all,
         eventManagerParticipantId: evt.custodian_participant_id,
+        unmappedMembers: unmapped,
       });
 
       if (newlyActivated.length > 0) {
@@ -686,7 +690,7 @@ export async function handleCommand(
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `Syntax: <code>/member remove &lt;username/alias&gt;</code>`,
+          text: `Syntax: <code>/member remove &lt;username/virtual alias&gt;</code>`,
         });
       }
 
@@ -699,7 +703,10 @@ export async function handleCommand(
         });
       }
 
-      const all = await events.listActiveParticipants(evt.id);
+      const [all, unmapped] = await Promise.all([
+        events.listActiveParticipants(evt.id),
+        events.listUnmappedGroupMembers(evt.id),
+      ]);
       ctx.waitUntil(
         logAuditEvent({
           env,
@@ -724,6 +731,7 @@ export async function handleCommand(
             eventTag: evt.tag,
             members: all,
             eventManagerParticipantId: evt.custodian_participant_id,
+            unmappedMembers: unmapped,
           }),
         ].join("\n"),
         reply_markup: membersPanelKeyboard(evt.id),
@@ -735,7 +743,7 @@ export async function handleCommand(
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `Syntax: <code>/member merge &lt;username/alias&gt; &lt;@username/telegram-id&gt;</code>`,
+          text: `Syntax: <code>/member merge &lt;virtual alias&gt; &lt;@username/telegram-id&gt;</code>`,
         });
       }
 
@@ -748,7 +756,10 @@ export async function handleCommand(
         });
       }
 
-      const all = await events.listActiveParticipants(evt.id);
+      const [all, unmapped] = await Promise.all([
+        events.listActiveParticipants(evt.id),
+        events.listUnmappedGroupMembers(evt.id),
+      ]);
       const summaryLine =
         res.mode === "MERGED"
           ? `Merged <code>${escapeHTML(res.sourceLabel)}</code> into <code>${escapeHTML(res.targetMember.display_name)}</code>.`
@@ -778,13 +789,17 @@ export async function handleCommand(
             eventTag: evt.tag,
             members: all,
             eventManagerParticipantId: evt.custodian_participant_id,
+            unmappedMembers: unmapped,
           }),
         ].join("\n"),
         reply_markup: membersPanelKeyboard(evt.id),
       });
     }
 
-    const all = await events.listActiveParticipants(evt.id);
+    const [all, unmapped] = await Promise.all([
+      events.listActiveParticipants(evt.id),
+      events.listUnmappedGroupMembers(evt.id),
+    ]);
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
@@ -792,6 +807,7 @@ export async function handleCommand(
         eventTag: evt.tag,
         members: all,
         eventManagerParticipantId: evt.custodian_participant_id,
+        unmappedMembers: unmapped,
       }),
       reply_markup: membersPanelKeyboard(evt.id),
     });

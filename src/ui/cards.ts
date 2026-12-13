@@ -1,7 +1,7 @@
-// Wayfare v3.2 Telegram HTML Card Catalog
+// Wayfare v3.3 Telegram HTML Card Catalog
 // Data & Ledger Layer stays strictly tone-free; Voice Layer applies only to conversational subtitles.
 
-import { formatINR } from "../domain/money";
+import { displayHandle, formatINR } from "../domain/money";
 import {
   EventMirrorRecord,
   EventStats,
@@ -14,6 +14,7 @@ import {
   PoolSummary,
   SettlementRecord,
   Tone,
+  UnmappedGroupMember,
 } from "../types/domain";
 import {
   daysSince,
@@ -376,7 +377,10 @@ export function renderMembersPanelCard(params: {
   eventTag: string;
   members: ParticipantRecord[];
   eventManagerParticipantId: number | null;
+  unmappedMembers?: UnmappedGroupMember[];
 }): string {
+  const unmapped = params.unmappedMembers ?? [];
+
   const memberLines =
     params.members.length > 0
       ? params.members.map((m) => {
@@ -386,22 +390,44 @@ export function renderMembersPanelCard(params: {
             return `• ${escapeHTML(m.display_name)} (Event Manager · Linked)`;
           }
           if (m.kind === "USER") {
-            return `• ${escapeHTML(m.display_name)} (Linked · ${escapeHTML(m.alias)})`;
+            return `• ${escapeHTML(m.display_name)} (Linked)`;
           }
-          return `• ${escapeHTML(m.display_name)} (Virtual · ${escapeHTML(m.alias)})`;
+          return `• ${escapeHTML(m.display_name)} (Virtual Member)`;
         })
       : ["• No active members yet."];
+
+  const unmappedSection: string[] = [
+    ``,
+    `<b>Unmapped Group Members (${unmapped.length})</b>`,
+  ];
+
+  if (unmapped.length > 0) {
+    const unmappedLines = unmapped.map((u) => {
+      const label = displayHandle(u.username, u.first_name);
+      const seenSuffix = u.seen_in_event_tag
+        ? ` - seen in <code>${escapeHTML(u.seen_in_event_tag)}</code>`
+        : "";
+      return `• ${escapeHTML(label)} - <code>${u.telegram_id}</code>${seenSuffix}`;
+    });
+    unmappedSection.push(`<blockquote>${unmappedLines.join("\n")}</blockquote>`);
+  } else {
+    unmappedSection.push(
+      `<i>No unmapped users seen yet. Members appear here once they use a bot command or button in the Event Group.</i>`
+    );
+  }
 
   return [
     `<b>Event Members</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
-    `<b>Active Members (${params.members.length})</b>`,
+    `<b>Active Ledger Members (${params.members.length})</b>`,
     `<blockquote>${memberLines.join("\n")}</blockquote>`,
+    ...unmappedSection,
     ``,
     `<b>Commands</b>`,
-    `• <code>/member add Name1, Name2</code>`,
-    `• <code>/member remove &lt;username/alias&gt;</code>`,
-    `• <code>/member merge &lt;username/alias&gt; &lt;@username/telegram-id&gt;</code>`,
+    `• <code>/member add name</code> (virtual member)`,
+    `• <code>/member add @username/telegram-id</code>`,
+    `• <code>/member remove &lt;username/virtual alias&gt;</code>`,
+    `• <code>/member merge &lt;virtual alias&gt; &lt;@username/telegram-id&gt;</code>`,
   ].join("\n");
 }
 
@@ -562,11 +588,11 @@ export function renderSettlementOverviewCard(params: {
   tone: Tone;
 }): string {
   const parityAllowed = params.parityAllowed ?? Math.abs(params.parityDeltaPaise) <= 100;
-  const parityText =
+  const dustText =
     params.parityDeltaPaise === 0
       ? `${formatINR(0)} (Exact)`
       : parityAllowed
-        ? `${formatINR(Math.abs(params.parityDeltaPaise))} (Rounding Allowed)`
+        ? `${formatINR(Math.abs(params.parityDeltaPaise))} (Within ₹1.00 parity)`
         : `${formatINR(params.parityDeltaPaise)} (Check Ledger)`;
 
   const transferSection =
@@ -586,14 +612,38 @@ export function renderSettlementOverviewCard(params: {
   const footer =
     params.transfers.length === 0
       ? `<i>${voiceLine(params.tone, "settled_clean")}</i>`
-      : `<i>Tap Send Settlement Cards to manage each transfer individually.</i>`;
+      : `<i>Tap Settlements to open and clear each pending transfer.</i>`;
 
   return [
     `<b>Settlement Summary</b> · <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Event Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Rounding Parity:</b> <code>${escapeHTML(parityText)}</code></blockquote>`,
+    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Event Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Rounding Dust:</b> <code>${escapeHTML(dustText)}</code></blockquote>`,
     ...transferSection,
     footer,
     `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
+  ].join("\n");
+}
+
+export function renderSettlementsListCard(params: {
+  eventTag: string;
+  totalCount: number;
+  page: number;
+  totalPages: number;
+}): string {
+  if (params.totalCount === 0) {
+    return [
+      `<b>Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+      ``,
+      `<i>All settled — no transfers pending.</i>`,
+    ].join("\n");
+  }
+
+  const pageLine =
+    params.totalPages > 1 ? `\n<b>Page:</b> ${params.page} of ${params.totalPages}` : "";
+
+  return [
+    `<b>Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    `<blockquote><b>Pending Transfers:</b> ${params.totalCount}${pageLine}</blockquote>`,
+    `<i>Select a transfer below to view details, mark paid, or mute.</i>`,
   ].join("\n");
 }
 
@@ -620,29 +670,6 @@ export function renderIndividualSettlementCard(
     ``,
     `<code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code> · <b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
     `<blockquote>${details}</blockquote>`,
-  ].join("\n");
-}
-
-export function renderEventGroupSettlementCard(
-  settlement: SettlementRecord,
-  debtorNet?: ParticipantNet
-): string {
-  const details = debtorNet
-    ? [
-        `<b>Paid Out of Pocket:</b> <code>${escapeHTML(formatINR(debtorNet.paidOutOfPocket))}</code>`,
-        `<b>Pool Deposited:</b> <code>${escapeHTML(formatINR(debtorNet.kittyDeposited))}</code>`,
-        `<b>Total Event Share:</b> <code>-${escapeHTML(formatINR(debtorNet.totalShare))}</code>`,
-        `<b>Net Balance:</b> <code>${escapeHTML(formatINR(debtorNet.balance))}</code>`,
-        `<b>Ref:</b> <code>${escapeHTML(settlement.id)}</code>`,
-      ].join("\n")
-    : `<b>Ref:</b> <code>${escapeHTML(settlement.id)}</code>`;
-
-  return [
-    `<b>Settlement Due</b> · <code>${escapeHTML(settlement.event_tag)}</code>`,
-    ``,
-    `<code>${escapeHTML(settlement.from_label)}</code> owes <code>${escapeHTML(settlement.to_label)}</code> <b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
-    `<blockquote>${details}</blockquote>`,
-    `<i>Once paid, let the Event Manager know so it can be marked cleared.</i>`,
   ].join("\n");
 }
 

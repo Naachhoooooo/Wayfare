@@ -8,6 +8,7 @@ export const LOW_KITTY_BURN_THRESHOLD = 0.8;
 export const PROCESSED_UPDATE_RETENTION_HOURS = 48;
 export const AUDIT_LOG_RETENTION_DAYS = 90;
 export const DEFAULT_ALLOWED_PARITY_PAISE = 100; // ₹1.00 small rounding parity tolerance
+export const SETTLEMENTS_PAGE_SIZE = 5;
 
 // Telegram createForumTopic fixed allowed RGB icon colors
 export const TOPIC_COLORS = {
@@ -102,11 +103,12 @@ export const CB = {
   REF_SETTLE: "rf:st:",        // rf:st:<eventId>
   TRIP_REPORT: "tr:rp:",       // tr:rp:<eventId>
   TRIP_CSV: "tr:csv:",         // tr:csv:<eventId>
-  SET_CARDS: "st:cd:",         // st:cd:<eventId> (throw 1 card per transfer)
-  SET_SEND: "st:sn:",          // st:sn:SET-XXXXXXXX (send transfer card to Event Group)
-  SET_MUTE: "st:mt:",          // st:mt:SET-XXXXXXXX (toggle per-settlement mute)
-  PAY: "st:py:",               // st:py:SET-XXXXXXXX (OWNER ONLY)
-  UNDO_SET: "st:un:",          // st:un:SET-XXXXXXXX (OWNER ONLY)
+  SET_LIST: "st:ls:",          // st:ls:<eventId>:<page> (paginated pending settlements)
+  SET_VIEW: "st:vw:",          // st:vw:SET-XXXXXXXX:<page> (open settlement card in place)
+  SET_PAGE_NOOP: "st:pg",      // non-responsive page number indicator button
+  SET_MUTE: "st:mt:",          // st:mt:SET-XXXXXXXX[:<page>] (toggle per-settlement mute)
+  PAY: "st:py:",               // st:py:SET-XXXXXXXX[:<page>] (OWNER ONLY)
+  UNDO_SET: "st:un:",          // st:un:SET-XXXXXXXX[:<page>] (OWNER ONLY)
   REMIND_SET: "st:rm:",        // st:rm:SET-XXXXXXXX
 
   // Members panel & retroactive split prompt

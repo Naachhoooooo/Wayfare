@@ -4,6 +4,22 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-12-13
+
+### Added
+- **Unmapped Group Members discovery in `/members`**: Tracks Telegram users who interact with bot commands, inline buttons, or receipt replies in linked Event Groups (`event_seen_users`, with 0 D1 writes on plain group banter) plus unmapped users from past events, displaying `@username - telegram_id` (with `- seen in #EventTag` provenance) directly inside `/members` for effortless manual `/member merge` linking.
+- **Paginated `[ Settlements ]` drill-down picker**: Replaces multi-card dumps with an in-place paginated list of pending settlements (`5` per page) featuring `[ ← Prev ]`, a non-responsive `[ Page X / Y ]` indicator, `[ Next → ]` when multi-page, and `[ ← Summary ]`. Selecting any settlement replaces the picker in place with its Individual Settlement Card.
+- **Explicit Rounding Dust display**: Surfaces non-zero equal-floor split remainders explicitly as **Rounding Dust** (`₹0.00 (Exact)` or `₹0.01 (Within ₹1.00 parity)`) on Settlement Summary cards and Shareable Reports.
+- **Dual-synced Google Antigravity rules**: Mirrors project rules identically in both `.agent/rules/` and `.agents/rules/` alongside `AGENTS.md`.
+
+### Changed
+- **Cleaner Settlement Summary & Individual Cards**: Settlement Summary now opens the paginated `[ Settlements ]` picker without a `[ ← Back ]` (back to Pool) button; individual settlement cards keep 3 clean vertical actions (`[ Mark Paid · ₹... ]`, `[ Mute ]` / `[ Unmute ]`, `[ ← Settlements ]`) and restore the exact picker page after muting, clearing, or undoing.
+- **Refined `/members` roster layout**: Displays `Active Ledger Members (N)`, `Unmapped Group Members (M)`, explicit virtual/linked command syntax hints, and `[ Refresh ]`.
+- Updated Worker healthcheck response to `Wayfare v3.3 Online`.
+
+### Removed
+- Removed `[ Send to Event Group ]` button from individual settlement cards and `[ ← Back ]` from Settlement Summary.
+
 ## [3.2.0] - 2026-12-13
 
 ### Added

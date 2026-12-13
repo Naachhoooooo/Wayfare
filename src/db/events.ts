@@ -1,4 +1,11 @@
-import { EventRecord, EventStats, EventStatus, ParticipantRecord, UserRecord } from "../types/domain";
+import {
+  EventRecord,
+  EventStats,
+  EventStatus,
+  ParticipantRecord,
+  UnmappedGroupMember,
+  UserRecord,
+} from "../types/domain";
 import { displayHandle } from "../domain/money";
 import { escapeHTML } from "../ui/html";
 import { UsersRepo } from "./users";
@@ -470,6 +477,137 @@ export class EventsRepo {
     return results;
   }
 
+  async recordSeenUser(eventId: number, userId: number): Promise<void> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO event_seen_users (event_id, user_id, last_seen_at)
+           VALUES (?, ?, CURRENT_TIMESTAMP)
+           ON CONFLICT(event_id, user_id) DO UPDATE SET
+             last_seen_at = CURRENT_TIMESTAMP`
+        )
+        .bind(eventId, userId)
+        .run();
+    } catch (err) {
+      // Gracefully tolerate pre-migration DBs until event_seen_users table is created
+      console.warn("recordSeenUser skipped:", err);
+    }
+  }
+
+  async listUnmappedGroupMembers(eventId: number, limit = 20): Promise<UnmappedGroupMember[]> {
+    try {
+      const { results } = await this.db
+        .prepare(
+          `SELECT
+             u.id AS user_id,
+             u.telegram_id,
+             u.username,
+             u.first_name,
+             CASE WHEN cur.user_id IS NOT NULL THEN 1 ELSE 0 END AS seen_current,
+             (
+               SELECT tag FROM (
+                 SELECT e.tag AS tag, esu.last_seen_at AS ts
+                 FROM event_seen_users esu
+                 JOIN events e ON e.id = esu.event_id
+                 WHERE esu.user_id = u.id AND esu.event_id != ?
+                 UNION ALL
+                 SELECT e.tag AS tag, ep.joined_at AS ts
+                 FROM event_participants ep
+                 JOIN events e ON e.id = ep.event_id
+                 WHERE ep.user_id = u.id AND ep.event_id != ?
+               )
+               ORDER BY ts DESC
+               LIMIT 1
+             ) AS seen_in_event_tag,
+             COALESCE(
+               cur.last_seen_at,
+               (SELECT MAX(esu2.last_seen_at) FROM event_seen_users esu2 WHERE esu2.user_id = u.id),
+               (SELECT MAX(ep2.joined_at) FROM event_participants ep2 WHERE ep2.user_id = u.id),
+               u.created_at
+             ) AS last_activity
+           FROM users u
+           LEFT JOIN event_seen_users cur
+             ON cur.user_id = u.id AND cur.event_id = ?
+           WHERE u.id NOT IN (
+             SELECT user_id FROM event_participants
+             WHERE event_id = ? AND is_active = 1 AND user_id IS NOT NULL
+           )
+           AND (
+             cur.user_id IS NOT NULL
+             OR EXISTS (SELECT 1 FROM event_seen_users esu3 WHERE esu3.user_id = u.id AND esu3.event_id != ?)
+             OR EXISTS (SELECT 1 FROM event_participants ep3 WHERE ep3.user_id = u.id AND ep3.event_id != ?)
+           )
+           ORDER BY seen_current DESC, last_activity DESC, u.id ASC
+           LIMIT ?`
+        )
+        .bind(eventId, eventId, eventId, eventId, eventId, eventId, limit)
+        .all<{
+          user_id: number;
+          telegram_id: number;
+          username: string | null;
+          first_name: string;
+          seen_current: number;
+          seen_in_event_tag: string | null;
+        }>();
+
+      return results.map((r) => ({
+        user_id: r.user_id,
+        telegram_id: r.telegram_id,
+        username: r.username,
+        first_name: r.first_name,
+        seen_in_current_event: r.seen_current === 1,
+        seen_in_event_tag: r.seen_in_event_tag,
+      }));
+    } catch (err) {
+      // Fallback if event_seen_users table hasn't been created yet: list unmapped users from past event_participants
+      console.warn("listUnmappedGroupMembers falling back to event_participants:", err);
+      const { results } = await this.db
+        .prepare(
+          `SELECT
+             u.id AS user_id,
+             u.telegram_id,
+             u.username,
+             u.first_name,
+             (
+               SELECT e.tag
+               FROM event_participants ep
+               JOIN events e ON e.id = ep.event_id
+               WHERE ep.user_id = u.id AND ep.event_id != ?
+               ORDER BY ep.joined_at DESC
+               LIMIT 1
+             ) AS seen_in_event_tag
+           FROM users u
+           WHERE u.id NOT IN (
+             SELECT user_id FROM event_participants
+             WHERE event_id = ? AND is_active = 1 AND user_id IS NOT NULL
+           )
+           AND EXISTS (
+             SELECT 1 FROM event_participants ep2
+             WHERE ep2.user_id = u.id AND ep2.event_id != ?
+           )
+           ORDER BY u.id ASC
+           LIMIT ?`
+        )
+        .bind(eventId, eventId, eventId, limit)
+        .all<{
+          user_id: number;
+          telegram_id: number;
+          username: string | null;
+          first_name: string;
+          seen_in_event_tag: string | null;
+        }>();
+
+      return results.map((r) => ({
+        user_id: r.user_id,
+        telegram_id: r.telegram_id,
+        username: r.username,
+        first_name: r.first_name,
+        seen_in_current_event: false,
+        seen_in_event_tag: r.seen_in_event_tag,
+      }));
+    }
+  }
+
   async findParticipantByAliasOrName(eventId: number, query: string): Promise<ParticipantRecord | null> {
     return this.findParticipantFlexible(eventId, query, false);
   }
@@ -546,6 +684,7 @@ export class EventsRepo {
         .bind(eventId),
       this.db.prepare("DELETE FROM transactions WHERE event_id = ?").bind(eventId),
       this.db.prepare("DELETE FROM event_mirrors WHERE event_id = ?").bind(eventId),
+      this.db.prepare("DELETE FROM event_seen_users WHERE event_id = ?").bind(eventId),
       this.db.prepare("DELETE FROM event_participants WHERE event_id = ?").bind(eventId),
       this.db.prepare("DELETE FROM events WHERE id = ?").bind(eventId),
     ]);

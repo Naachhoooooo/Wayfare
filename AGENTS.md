@@ -24,7 +24,7 @@ Wayfare is a single-owner personal expense ledger and live-mirrored **Event** ac
 
 ## Workspace Rules (Auto-Loaded)
 
-Detailed invariants live in `.agents/rules/`:
-- `.agents/rules/architecture-and-workers.md` — Workers/D1 architecture, integer paise math, rounding parity, retroactive full-group splitting, and zone routing.
-- `.agents/rules/telegram-ui-and-terminology.md` — Inline keyboard layout policy (vertical stacking for 3–4 buttons), HTML escaping, per-settlement mute, and official **Event / Event Manager / Budget / Pool** terminology.
-- `.agents/rules/security-and-releases.md` — Zero-secret Git rules, auth/replay protections, and SemVer release checklist.
+Detailed invariants are kept strictly in sync across both `.agent/rules/` and `.agents/rules/`:
+- `architecture-and-workers.md` — Workers/D1 architecture, integer paise math, Rounding Dust parity, unmapped Event Group sighting rules, retroactive full-group splitting, and zone routing.
+- `telegram-ui-and-terminology.md` — Inline keyboard layout policy (vertical stacking for 3–4 buttons), paginated Settlements picker, HTML escaping, per-settlement mute, and official **Event / Event Manager / Budget / Pool** terminology.
+- `security-and-releases.md` — Zero-secret Git rules, auth/replay protections, and SemVer release checklist.

@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS event_participants (
     UNIQUE (event_id, alias)
 );
 
+CREATE TABLE IF NOT EXISTS event_seen_users (
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (event_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS event_mirrors (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id INTEGER UNIQUE NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -215,6 +222,7 @@ CREATE INDEX IF NOT EXISTS idx_events_status ON events(status);
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(LOWER(username));
 CREATE INDEX IF NOT EXISTS idx_ep_event_active ON event_participants(event_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_ep_user ON event_participants(user_id);
+CREATE INDEX IF NOT EXISTS idx_seen_users_user ON event_seen_users(user_id, last_seen_at);
 CREATE INDEX IF NOT EXISTS idx_mirrors_chat_active ON event_mirrors(mirror_chat_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_tx_personal_date ON transactions(is_personal, is_active, approval_status, expense_date);
 CREATE INDEX IF NOT EXISTS idx_tx_event_active ON transactions(event_id, is_active, approval_status);

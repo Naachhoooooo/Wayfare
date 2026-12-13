@@ -18,10 +18,10 @@ import { EventMirrorRecord, KittyMethod, UserRecord, WorkspaceConfig } from "../
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderDepositCard,
-  renderEventGroupSettlementCard,
   renderIndividualSettlementCard,
   renderPoolStatusCard,
   renderSettlementOverviewCard,
+  renderSettlementsListCard,
   renderSplitDetailClearedCard,
   renderSplitReminderCard,
   renderTripExpenseSlip,
@@ -32,6 +32,7 @@ import {
   individualSettlementKeyboard,
   poolStatusKeyboard,
   settlementOverviewKeyboard,
+  settlementsPickerKeyboard,
   shortfallMemberPickerKeyboard,
   splitDetailClearedKeyboard,
   splitReminderKeyboard,
@@ -94,6 +95,35 @@ export async function handleTripCallbacks(params: {
     await tg.answerCallbackQuery(cq.id, res.unchanged ? toastOnUnchanged || "Already up to date" : undefined);
   }
 
+  async function editToSettlementsPicker(eventId: number, requestedPage = 1, toastOnUnchanged?: string) {
+    const event = await events.getById(eventId);
+    if (!event) {
+      await tg.answerCallbackQuery(cq.id, "Event is archived or unavailable.", true);
+      return;
+    }
+    const { members, ledgerVersion } = await ledger.calculateEventNetBalances(event.id);
+    const { transfers } = computeMinCashFlow(members);
+    const openRows = await settlements.syncOpenTransfers(event.id, event.tag, transfers, ledgerVersion);
+    const { markup, page, totalPages } = settlementsPickerKeyboard({
+      eventId: event.id,
+      transfers: openRows,
+      page: requestedPage,
+    });
+
+    const res = await tg.safeEditMessageText({
+      chat_id: msg!.chat.id,
+      message_id: msg!.message_id,
+      text: renderSettlementsListCard({
+        eventTag: event.tag,
+        totalCount: openRows.length,
+        page,
+        totalPages,
+      }),
+      reply_markup: markup,
+    });
+    await tg.answerCallbackQuery(cq.id, res.unchanged ? toastOnUnchanged : undefined);
+  }
+
   // Level 1: Pool Status
   if (data.startsWith(CB.NAV_POOL) || data.startsWith(CB.REF_POOL)) {
     const eventId = Number.parseInt(data.split(":")[2], 10);
@@ -127,85 +157,79 @@ export async function handleTripCallbacks(params: {
     return true;
   }
 
-  // Send Individual Per-Transfer Settlement Cards (Owner Only)
-  if (data.startsWith(CB.SET_CARDS)) {
-    if (!isOwnerContext) {
-      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can manage settlement cards.", true);
-      return true;
-    }
-    const eventId = Number.parseInt(data.slice(CB.SET_CARDS.length), 10);
-    const event = Number.isInteger(eventId) ? await events.getById(eventId) : null;
-    if (!event) {
-      await tg.answerCallbackQuery(cq.id, "Event is archived or unavailable.", true);
-      return true;
-    }
-
-    const { members, ledgerVersion } = await ledger.calculateEventNetBalances(event.id);
-    const { transfers } = computeMinCashFlow(members);
-    const openRows = await settlements.syncOpenTransfers(event.id, event.tag, transfers, ledgerVersion);
-
-    if (openRows.length === 0) {
-      await tg.answerCallbackQuery(cq.id, "All settled — no pending transfers.", true);
-      return true;
-    }
-
-    for (const s of openRows) {
-      const debtorNet = members.find((m) => m.participantId === s.from_participant_id);
-      await tg.sendMessage({
-        chat_id: msg.chat.id,
-        message_thread_id: msg.message_thread_id,
-        text: renderIndividualSettlementCard(s, debtorNet),
-        reply_markup: individualSettlementKeyboard({
-          settlementId: s.id,
-          amountPaise: s.amount_paise,
-          isMuted: s.is_muted === 1,
-        }),
-        silent: true,
-      });
-    }
-
-    await tg.answerCallbackQuery(
-      cq.id,
-      `Sent ${openRows.length} settlement card${openRows.length === 1 ? "" : "s"}`
-    );
+  // Non-responsive Page Number Indicator Button
+  if (data === CB.SET_PAGE_NOOP) {
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
-  // Send Individual Settlement Card to Linked Event Group (Owner Only)
-  if (data.startsWith(CB.SET_SEND)) {
-    if (!ownerActor) {
-      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can send cards to the Event Group.", true);
+  // Paginated Pending Settlements Picker (Owner Only)
+  if (data.startsWith(CB.SET_LIST)) {
+    if (!isOwnerContext) {
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can manage settlements.", true);
       return true;
     }
-    const settlementId = data.slice(CB.SET_SEND.length);
-    const s = await settlements.getById(settlementId);
-    if (!s || s.status !== "OPEN") {
-      await tg.answerCallbackQuery(cq.id, "Transfer is no longer open.", true);
+    const [eventIdStr, pageStr] = data.slice(CB.SET_LIST.length).split(":");
+    const eventId = Number.parseInt(eventIdStr, 10);
+    const page = Math.max(1, Number.parseInt(pageStr || "1", 10) || 1);
+    if (!Number.isInteger(eventId)) {
+      await tg.answerCallbackQuery(cq.id, "Unavailable.", true);
       return true;
     }
+    await editToSettlementsPicker(eventId, page);
+    return true;
+  }
 
-    const mirror = await mirrors.getByEventId(s.event_id);
-    if (!mirror) {
-      await tg.answerCallbackQuery(cq.id, "No Event Group connected. Run /mirror to link one.", true);
+  // Open Individual Settlement Card In Place from Picker (Owner Only)
+  if (data.startsWith(CB.SET_VIEW)) {
+    if (!isOwnerContext) {
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can manage settlements.", true);
+      return true;
+    }
+    const [settlementId, pageStr] = data.slice(CB.SET_VIEW.length).split(":");
+    const page = Math.max(1, Number.parseInt(pageStr || "1", 10) || 1);
+    const s = await settlements.getById(settlementId);
+    if (!s) {
+      await tg.answerCallbackQuery(cq.id, "Transfer not found.", true);
+      return true;
+    }
+    if (s.status === "SUPERSEDED") {
+      await tg.answerCallbackQuery(cq.id, "Balances changed. Refreshing...", true);
+      await editToSettlementsPicker(s.event_id, page);
+      return true;
+    }
+    if (s.status === "SETTLED") {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderSplitDetailClearedCard(s, actorLabel),
+        reply_markup: splitDetailClearedKeyboard({
+          settlementId: s.id,
+          eventId: s.event_id,
+          includeBack: !inRemindersTopic,
+          isOwnerContext: true,
+          page,
+        }),
+      });
+      await tg.answerCallbackQuery(cq.id);
       return true;
     }
 
     const { members } = await ledger.calculateEventNetBalances(s.event_id);
     const debtorNet = members.find((m) => m.participantId === s.from_participant_id);
-    const sent = await sendToEventGroupWithRecovery({
-      env,
-      tg,
-      ws,
-      mirror,
-      text: renderEventGroupSettlementCard(s, debtorNet),
-      silent: false,
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderIndividualSettlementCard(s, debtorNet),
+      reply_markup: individualSettlementKeyboard({
+        settlementId: s.id,
+        eventId: s.event_id,
+        amountPaise: s.amount_paise,
+        isMuted: s.is_muted === 1,
+        page,
+      }),
     });
-
-    await tg.answerCallbackQuery(
-      cq.id,
-      sent.ok ? "Sent to Event Group" : "Could not deliver to Event Group.",
-      !sent.ok
-    );
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
@@ -215,7 +239,8 @@ export async function handleTripCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Only the Event Manager can mute settlements.", true);
       return true;
     }
-    const settlementId = data.slice(CB.SET_MUTE.length);
+    const [settlementId, pageStr] = data.slice(CB.SET_MUTE.length).split(":");
+    const page = Math.max(1, Number.parseInt(pageStr || "1", 10) || 1);
     const isMuted = await settlements.toggleMute(settlementId);
     if (isMuted === null) {
       await tg.answerCallbackQuery(cq.id, "Settlement not found.", true);
@@ -249,8 +274,10 @@ export async function handleTripCallbacks(params: {
           text: renderIndividualSettlementCard(s, debtorNet),
           reply_markup: individualSettlementKeyboard({
             settlementId: s.id,
+            eventId: s.event_id,
             amountPaise: s.amount_paise,
             isMuted,
+            page,
           }),
         });
       }
@@ -283,6 +310,7 @@ export async function handleTripCallbacks(params: {
           eventId: s.event_id,
           includeBack: !inRemindersTopic,
           isOwnerContext,
+          page: 1,
         }),
       });
       await tg.answerCallbackQuery(cq.id);
@@ -294,14 +322,16 @@ export async function handleTripCallbacks(params: {
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
-      text: isOwnerContext ? renderIndividualSettlementCard(s, debtorNet) : renderEventGroupSettlementCard(s, debtorNet),
+      text: renderIndividualSettlementCard(s, debtorNet),
       reply_markup: isOwnerContext
         ? individualSettlementKeyboard({
             settlementId: s.id,
+            eventId: s.event_id,
             amountPaise: s.amount_paise,
             isMuted: s.is_muted === 1,
+            page: 1,
           })
-        : { inline_keyboard: [[{ text: "← Back", callback_data: `${CB.NAV_SETTLE}${s.event_id}` }]] },
+        : { inline_keyboard: [[{ text: "← Summary", callback_data: `${CB.NAV_SETTLE}${s.event_id}` }]] },
     });
     await tg.answerCallbackQuery(cq.id);
     return true;
@@ -377,7 +407,8 @@ export async function handleTripCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Only the Event Manager can mark settlements paid.", true);
       return true;
     }
-    const settlementId = data.slice(CB.PAY.length);
+    const [settlementId, pageStr] = data.slice(CB.PAY.length).split(":");
+    const page = Math.max(1, Number.parseInt(pageStr || "1", 10) || 1);
     const s = await settlements.getById(settlementId);
     if (!s) {
       await tg.answerCallbackQuery(cq.id, "Settlement not found.", true);
@@ -411,6 +442,7 @@ export async function handleTripCallbacks(params: {
         eventId: s.event_id,
         includeBack: !inRemindersTopic,
         isOwnerContext: true,
+        page,
       }),
     });
     await tg.answerCallbackQuery(cq.id, "Marked paid");
@@ -443,7 +475,8 @@ export async function handleTripCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Only the Event Manager can undo settlements.", true);
       return true;
     }
-    const settlementId = data.slice(CB.UNDO_SET.length);
+    const [settlementId, pageStr] = data.slice(CB.UNDO_SET.length).split(":");
+    const page = Math.max(1, Number.parseInt(pageStr || "1", 10) || 1);
     const s = await settlements.getById(settlementId);
     if (!s || s.status !== "SETTLED") {
       await tg.answerCallbackQuery(cq.id, "Transfer is already open.", true);
@@ -477,8 +510,10 @@ export async function handleTripCallbacks(params: {
         text: renderIndividualSettlementCard(s, debtorNet),
         reply_markup: individualSettlementKeyboard({
           settlementId: s.id,
+          eventId: s.event_id,
           amountPaise: s.amount_paise,
           isMuted: s.is_muted === 1,
+          page,
         }),
       });
     }

@@ -60,10 +60,10 @@ export function buildShareableTripReport(params: {
   lines.push(
     ``,
     parityDeltaPaise === 0
-      ? `Verified with ₹0.00 ledger parity.`
+      ? `Rounding Dust: ₹0.00 (Exact)`
       : parityAllowed
-        ? `Settled with ${formatINR(Math.abs(parityDeltaPaise))} rounding parity (allowed).`
-        : `Ledger parity warning: ${formatINR(parityDeltaPaise)}.`
+        ? `Rounding Dust: ${formatINR(Math.abs(parityDeltaPaise))} (Within ₹1.00 parity)`
+        : `Rounding Dust warning: ${formatINR(parityDeltaPaise)} (Check Ledger)`
   );
 
   return lines.join("\n");

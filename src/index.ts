@@ -1,8 +1,10 @@
-// Wayfare v3.2 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v3.3 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Optional Live-Mirrored Event Group Chats
 
 import { claimUpdateId } from "./db/client";
+import { EventsRepo } from "./db/events";
 import { MirrorsRepo } from "./db/mirrors";
+import { UsersRepo } from "./db/users";
 import { WorkspaceRepo } from "./db/workspace";
 import { handleCallbackQuery } from "./handlers/callbacks";
 import { handleCommand } from "./handlers/commands";
@@ -20,7 +22,7 @@ import { TelegramUpdate } from "./types/telegram";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.2 Online", { status: 200 });
+      return new Response("Wayfare v3.3 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -96,6 +98,19 @@ export default {
       if (typeof update.update_id === "number") {
         const fresh = await claimUpdateId(env.DB, update.update_id);
         if (!fresh) return new Response("OK");
+      }
+
+      // 5b. Record Event Group member sightings for /members manual mapping (0 writes on plain banter)
+      if (activeMirror) {
+        const seenTgUser = update.callback_query?.from ?? update.message?.from;
+        if (seenTgUser && !seenTgUser.is_bot) {
+          ctx.waitUntil(
+            (async () => {
+              const synced = await new UsersRepo(env.DB).syncUser(seenTgUser);
+              await new EventsRepo(env.DB).recordSeenUser(activeMirror.event_id, synced.id);
+            })().catch((e) => console.warn("Event Group sighting sync failed:", e))
+          );
+        }
       }
 
       if (update.callback_query) {

@@ -6,7 +6,7 @@
 
 Log daily spends in plain English. Manage group events, shared pools, and live Event Groups. Settle up with the fewest possible transfers.
 
-[![Version](https://img.shields.io/badge/version-3.2.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.3.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -42,13 +42,13 @@ For shared occasions—trips, dinners, concerts, or group outings—create any `
 
 ### 🗓️ Events, Event Members & Dual-Bucket Pool
 - Create any `#Event` forum topic (e.g., `#Goa2026`, `#FridayDinner`) to spin up an isolated event ledger automatically.
-- **Event Manager & Event Members (`/members`)**: Clean live member roster with `[ Refresh ]`, supporting names, `@usernames`, and numeric Telegram IDs across `/member add`, `/member remove` (soft-deactivates while preserving past ledger math), and `/member merge`.
+- **Event Manager, Active Ledger Members & Unmapped Group Members (`/members`)**: Live member roster with `[ Refresh ]` that surfaces unmapped Telegram users seen in the linked Event Group or past events (`@user - telegram_id - seen in #Event`) for fast manual linking via `/member add`, `/member remove` (soft-deactivates while preserving past ledger math), and `/member merge`.
 - **Retroactive full-group splitting**: When adding a new member to an event with existing expenses, Wayfare asks whether they should bear previous **full-group** expenses while keeping custom partial splits (`@mentions` / `only:`) untouched.
 - **Flexible splits**: `by:jo` or `@jo paid` (who paid), `@jo @viz` (partial split), `only:@jo @viz` (exclude payer).
 - **Dual-bucket Event Pool**: separate **UPI Pool** and **Cash in Hand** tracking with `/deposit`, `/pool`, `/pool swap`, `/pool atm`, and `/pool bank`, plus `/budget <amount>` / `/budget +<delta>` / `/budget -<delta>` for the event budget.
 - **Context-aware shortfall resolution**: if a pool spend overdraws a bucket, Wayfare splits it atomically into the remaining pool balance plus an out-of-pocket shortfall slip.
-- **Equal-floor splitting & Settlement Cards**: Equal floor shares (`₹1,000 / 3 → ₹333.33` each) with small rounding parities allowed cleanly. Tap **`[ Send Settlement Cards ]`** on the Settlement Summary to spawn one dedicated card per open transfer with **`[ Mark Paid ]`**, **`[ Send to Event Group ]`**, and per-settlement **`[ Mute ]`** / **`[ Unmute ]`** (no global Mute All clutter).
-- `/report` outputs a WhatsApp-ready `<pre>` Event Summary; `/export` inside an event exports event CSV.
+- **Equal-floor splitting, Rounding Dust & Paginated Settlements**: Equal floor shares (`₹1,000 / 3 → ₹333.33` each) with explicit **Rounding Dust** (`<= ₹1.00` allowed parity). Tap **`[ Settlements ]`** on the Settlement Summary to browse pending transfers (`5` per page with `← Prev`, `Page X / Y`, and `Next →`), tap any transfer to open its card in place, and clear it with **`[ Mark Paid ]`** or per-settlement **`[ Mute ]`** / **`[ Unmute ]`** (no global Mute All clutter).
+- `/report` outputs a WhatsApp-ready tap-to-copy `<pre>` Event Summary; `/export` inside an event exports event CSV.
 
 ### 👥 Live-Mirrored Event Groups (`/mirror`)
 - Link any regular group or supergroup to an event via Telegram's native `[ Select Event Group ]` picker.
@@ -151,7 +151,7 @@ Connect this repository directly to **Cloudflare Workers Builds** so every push 
    > Because `wrangler.toml` sets `keep_vars = true` and `workers_dev = true`, future GitHub pushes preserve your dashboard secrets and keep your URL live.
 
 ### Step 5: Verify Health & Register the Telegram Webhook
-1. Open `https://wayfare.<your-subdomain>.workers.dev` — you should see `Wayfare v3.2 Online`.
+1. Open `https://wayfare.<your-subdomain>.workers.dev` — you should see `Wayfare v3.3 Online`.
 2. Register the webhook with Telegram:
 
 ```bash
@@ -170,12 +170,12 @@ curl -F "url=https://wayfare.<your-subdomain>.workers.dev" \
 
 ## 🤖 Local Development & Continuing in Google Antigravity
 
-Wayfare ships with native **Google Antigravity** project rules so you can open the repository directly in Antigravity and keep iterating with strict guardrails automatically loaded:
+Wayfare ships with native **Google Antigravity** project rules mirrored across both `.agent/rules/` and `.agents/rules/` so Antigravity loads strict project guardrails automatically:
 
 - [`AGENTS.md`](AGENTS.md) — Root quick-start guide, commands, and verification checklist.
-- [`.agents/rules/architecture-and-workers.md`](.agents/rules/architecture-and-workers.md) — Cloudflare Workers, D1, integer-paise math, rounding parity, and command invariants.
-- [`.agents/rules/telegram-ui-and-terminology.md`](.agents/rules/telegram-ui-and-terminology.md) — Mobile-first inline button layout rules (3–4 vertical stacking) and Event / Event Manager / Budget / Pool glossary.
-- [`.agents/rules/security-and-releases.md`](.agents/rules/security-and-releases.md) — Zero-secret Git rules and SemVer release checklist.
+- [`.agent/rules/architecture-and-workers.md`](.agent/rules/architecture-and-workers.md) *(mirrored in `.agents/rules/`)* — Cloudflare Workers, D1, integer-paise math, Rounding Dust parity, unmapped sightings, and command invariants.
+- [`.agent/rules/telegram-ui-and-terminology.md`](.agent/rules/telegram-ui-and-terminology.md) *(mirrored in `.agents/rules/`)* — Mobile-first inline button layout rules (3–4 vertical stacking), paginated Settlements picker, and Event / Event Manager / Budget / Pool glossary.
+- [`.agent/rules/security-and-releases.md`](.agent/rules/security-and-releases.md) *(mirrored in `.agents/rules/`)* — Zero-secret Git rules and SemVer release checklist.
 
 ```bash
 npm install
@@ -205,8 +205,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 npm run typecheck && npm test && npm run build
 
 # 2. Tag and publish a GitHub release after pushing main
-git tag -a v3.2.0 -m "Wayfare v3.2.0"
-git push origin v3.2.0
+git tag -a v3.3.0 -m "Wayfare v3.3.0"
+git push origin v3.3.0
 ```
 
 Every push to `main` automatically deploys to Cloudflare Workers via Workers Builds; tagged releases provide clean version snapshots on GitHub.
@@ -233,14 +233,14 @@ yesterday 300 cab               → backdated by 1 day
 | `/pocket 25000` | Owner Vault | Set monthly pocket / income |
 | `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget |
 | `/today` · `/month` · `/recent` · `/export` | Owner Vault | Personal summaries and RFC-4180 CSV export |
-| `/members` | `#Event` Topic | View active Event Members with `[ Refresh ]` |
+| `/members` | `#Event` Topic | View Active Ledger Members & Unmapped Group Members with `[ Refresh ]` |
 | `/member add Jo, @viz, 123456789` | `#Event` Topic | Add Event Members (prompts to re-split past full-group expenses) |
-| `/member remove <username/alias>` | `#Event` Topic | Soft-deactivate member while keeping past ledger math intact |
-| `/member merge <alias> <@user/id>` | `#Event` Topic | Merge duplicate members or link a virtual member to a Telegram user |
+| `/member remove <username/virtual alias>` | `#Event` Topic | Soft-deactivate member while keeping past ledger math intact |
+| `/member merge <virtual alias> <@user/id>` | `#Event` Topic | Merge duplicate members or link a virtual member to a Telegram user |
 | `/deposit Jo 5000 [cash\|upi]` | `#Event` Topic | Record pool deposit into UPI or Cash bucket |
 | `/pool` · `/pool atm 3000` · `/pool bank 2000` · `/pool swap 3000 upi cash` | `#Event` Topic | View Event Pool status or rebalance UPI ↔ Cash buckets |
 | `/budget 20000` · `/budget +5000` · `/budget -2000` | `#Event` Topic | Set or adjust the event target budget |
-| `/settle` · `/report` | `#Event` / Event Group | Settlement Summary (`Send Settlement Cards` for per-transfer cards) & WhatsApp-ready Event Summary |
+| `/settle` · `/report` | `#Event` / Event Group | Settlement Summary (with paginated `Settlements` picker & Rounding Dust) and tap-to-copy Event Summary |
 | `/mirror [collab]` | `#Event` Topic | Link Event Group, toggle mode, post summary, or run `Test Connection` |
 | `/add 1200 dinner` | Collab Event Group | Event Member expense submission (verified by Event Manager) |
 | `/remind 850 dinner` · `/reminders on\|off` | Owner Vault | Manual nudges and global reminder toggle (mute individual transfers on each settlement card) |
@@ -259,10 +259,10 @@ yesterday 300 cab               → backdated by 1 day
 - [x] Unified **Event / Event Group / Event Member / Event Manager / Budget / Pool** terminology
 - [x] Top Category spend share percentages in Monthly Digest and live Dashboard
 - [x] Structured Soft Archive & Permanent Purge confirmation cards
-- [x] Upgraded `/members` panel (`add`, `remove`, `merge` with usernames/IDs) & retroactive full-group expense splitting
-- [x] Equal-floor splitting with allowed small rounding parity & per-transfer settlement cards (`Mark Paid`, `Send to Event Group`, per-settlement `Mute`)
+- [x] Upgraded `/members` panel with **Unmapped Group Members** discovery (`add`, `remove`, `merge`) & retroactive full-group splitting
+- [x] Equal-floor splitting with **Rounding Dust** & paginated **`Settlements`** picker (`5`/page, in-place settlement cards with `Mark Paid` and per-settlement `Mute`)
 - [x] `/mirror` live **`Test Connection`** diagnostic button
-- [x] Google Antigravity project rules (`AGENTS.md` + `.agents/rules/`) & open-source release kit
+- [x] Dual-synced Google Antigravity project rules (`AGENTS.md` + `.agent/rules/` + `.agents/rules/`) & open-source release kit
 - [ ] Custom (unequal) split ratios
 - [ ] Multi-currency events
 
