@@ -5,10 +5,10 @@ import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
 import { EventMirrorRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
-import { handleKittyCallbacks } from "./kitty";
+import { handleEventCallbacks } from "./event";
 import { handleMirrorAndReceiptCallbacks } from "./mirror";
+import { handlePoolCallbacks } from "./pool";
 import { handleSettingsAndDashboardCallbacks } from "./settings";
-import { handleTripCallbacks } from "./trip";
 import { handleTxCallbacks } from "./tx";
 
 export async function handleCallbackQuery(
@@ -35,9 +35,9 @@ export async function handleCallbackQuery(
   const shared = { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor, activeMirror };
 
   if (await handleTxCallbacks(shared)) return new Response("OK");
-  if (await handleTripCallbacks(shared)) return new Response("OK");
+  if (await handleEventCallbacks(shared)) return new Response("OK");
   if (await handleMirrorAndReceiptCallbacks(shared)) return new Response("OK");
-  if (await handleKittyCallbacks(shared)) return new Response("OK");
+  if (await handlePoolCallbacks(shared)) return new Response("OK");
   if (await handleSettingsAndDashboardCallbacks(shared)) return new Response("OK");
 
   await tg.answerCallbackQuery(cq.id);

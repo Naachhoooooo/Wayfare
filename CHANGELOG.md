@@ -4,6 +4,23 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] - 2026-12-13
+
+### Added
+- **Native Telegram `/` command autocomplete menu (`src/config/commands.ts`, `TelegramClient.setMyCommands`)**: `/config` automatically registers scoped Telegram slash menus—the full Event Manager command menu for private DM & your private Forum Supergroup, and the streamlined 4-command Event Group menu (`/add`, `/pool`, `/settle`, `/report`) for linked Event Groups—and displays `Command Menu: Synced` on the setup ready card.
+- **Quick navigation between Start, Pool, and Members**:
+  - Configured `/start` now attaches `startActiveKeyboard()` with 3 ergonomic vertical actions (`Active Events`, `This Month Log`, `Command Reference`).
+  - `Event Status` / `/pool` in Event Manager context now includes `[ Event Members ]` (`CB.NAV_MEMBERS`) to inspect Active Ledger & Unmapped Group Members in place with `[ ← Event Status | Refresh ]`, while direct `/members` preserves its clean single `[ Refresh ]` button and linked Event Groups never see the Event Manager-only `Event Members` button.
+- **GitHub Actions CI (`.github/workflows/ci.yml`)**: Automated zero-secret pipeline running `npm run typecheck`, `npm test`, and `npm run build` on pushes to `main` and pull requests.
+- **Flagship GitHub showcase README (`README.md`)**: Added GitHub Actions CI badge, zero-runtime-deps badge, Swiss Telegram card preview mockups (**See Wayfare in Action**), and a **Clean Modular Architecture** tree.
+
+### Changed
+- **Modularized Telegram UI cards (`src/ui/cards/`)**: Split the 1,233-line `src/ui/cards.ts` monolith into focused domain modules (`onboarding.ts`, `dashboard.ts`, `slips.ts`, `members.ts`, `pool.ts`, `settlements.ts`, `mirror.ts`, `system.ts`, `helpers.ts`, and `index.ts`).
+- **Modularized slash commands (`src/handlers/commands/`)**: Split the 1,305-line `src/handlers/commands.ts` monolith into focused domain modules (`context.ts`, `personal.ts`, `members.ts`, `pool.ts`, `events.ts`, `event-group.ts`, `mirror-link.ts`, and `index.ts`).
+- **Renamed legacy handler & test files**: Replaced `src/handlers/callbacks/trip.ts` → `event.ts`, `src/handlers/callbacks/kitty.ts` → `pool.ts`, and `tests/kitty-liquidity.test.ts` → `tests/pool-liquidity.test.ts` (zero runtime dependencies, zero D1 schema changes).
+- **Complete private `/help` & blockquote cleanup**: Rebuilt `/help` into a single complete Event Manager command reference covering every active command and removed all standard purple `<blockquote>` boxes while preserving `<blockquote expandable>` strictly for long lists (`> 8` period entries or `> 6` pending transfers).
+- Updated Worker healthcheck response to `Wayfare v3.5 Online`.
+
 ## [3.4.0] - 2026-12-13
 
 ### Added

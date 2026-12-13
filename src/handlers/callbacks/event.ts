@@ -17,8 +17,10 @@ import { Env } from "../../types/env";
 import { EventMirrorRecord, KittyMethod, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
+  renderCsvExportCaption,
   renderDepositCard,
   renderIndividualSettlementCard,
+  renderMembersPanelCard,
   renderPoolStatusCard,
   renderSettlementOverviewCard,
   renderSettlementsListCard,
@@ -30,6 +32,7 @@ import { escapeHTML } from "../../ui/html";
 import {
   depositOwnerKeyboard,
   individualSettlementKeyboard,
+  membersPanelKeyboard,
   poolStatusKeyboard,
   settlementOverviewKeyboard,
   settlementsPickerKeyboard,
@@ -42,7 +45,7 @@ import {
 } from "../../ui/keyboards";
 import { renderAndSyncTxCard } from "./tx";
 
-export async function handleTripCallbacks(params: {
+export async function handleEventCallbacks(params: {
   cq: TelegramCallbackQuery;
   data: string;
   env: Env;
@@ -124,7 +127,7 @@ export async function handleTripCallbacks(params: {
     await tg.answerCallbackQuery(cq.id, res.unchanged ? toastOnUnchanged : undefined);
   }
 
-  // Level 1: Pool Status
+  // Level 1: Event Status / Pool
   if (data.startsWith(CB.NAV_POOL) || data.startsWith(CB.REF_POOL)) {
     const eventId = Number.parseInt(data.split(":")[2], 10);
     if (!Number.isInteger(eventId) || (activeMirror && activeMirror.event_id !== eventId)) {
@@ -140,9 +143,40 @@ export async function handleTripCallbacks(params: {
       chat_id: msg.chat.id,
       message_id: msg.message_id,
       text: renderPoolStatusCard(summary),
-      reply_markup: poolStatusKeyboard(eventId),
+      reply_markup: poolStatusKeyboard(eventId, isOwnerContext),
     });
     await tg.answerCallbackQuery(cq.id, res.unchanged ? "Already up to date" : undefined);
+    return true;
+  }
+
+  // Level 1b: Event Members drill-down from Event Status (Owner Only, with ← Event Status back button)
+  if (data.startsWith(CB.NAV_MEMBERS)) {
+    if (!isOwnerContext) {
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can manage members.", true);
+      return true;
+    }
+    const eventId = Number.parseInt(data.slice(CB.NAV_MEMBERS.length), 10);
+    const evt = Number.isInteger(eventId) ? await events.getById(eventId) : null;
+    if (!evt) {
+      await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
+      return true;
+    }
+    const [all, unmapped] = await Promise.all([
+      events.listActiveParticipants(evt.id),
+      events.listUnmappedGroupMembers(evt.id),
+    ]);
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderMembersPanelCard({
+        eventTag: evt.tag,
+        members: all,
+        eventManagerParticipantId: evt.custodian_participant_id,
+        unmappedMembers: unmapped,
+      }),
+      reply_markup: membersPanelKeyboard(evt.id, true),
+    });
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
@@ -377,7 +411,7 @@ export async function handleTripCallbacks(params: {
     return true;
   }
 
-  // Export Trip CSV (Owner only)
+  // Export Event CSV (Owner only)
   if (data.startsWith(CB.TRIP_CSV)) {
     if (!ownerActor) {
       await tg.answerCallbackQuery(cq.id, "Owner only.", true);
@@ -396,7 +430,12 @@ export async function handleTripCallbacks(params: {
       message_thread_id: msg.message_thread_id,
       filename: `wayfare-${evt.tag.replace(/^#/, "").toLowerCase()}.csv`,
       content: buildTripCsv(rows),
-      caption: `<b>Export Ready</b> · <code>${escapeHTML(evt.tag)}</code>\n<blockquote><b>Rows:</b> <code>${rows.length}</code> expenses · <b>Total:</b> <code>${escapeHTML(formatINR(total))}</code></blockquote>`,
+      caption: renderCsvExportCaption({
+        label: evt.tag,
+        rowCount: rows.length,
+        rowUnit: "expenses",
+        totalPaise: total,
+      }),
       silent: true,
     });
     await tg.answerCallbackQuery(cq.id, "CSV exported");
@@ -571,7 +610,7 @@ export async function handleTripCallbacks(params: {
           isMuted: s.is_muted === 1,
         }),
         reply_markup: splitReminderKeyboard(s.id, s.amount_paise, s.is_muted === 1),
-        silent: false, // Sounded reminder
+        silent: false,
       });
     }
     await reminders.markParticipantsRemindedBatch([s.from_participant_id]);
@@ -579,9 +618,7 @@ export async function handleTripCallbacks(params: {
     return true;
   }
 
-  // ==========================================
-  // Context-Aware Kitty Shortfall Card (M36) — Owner Only
-  // ==========================================
+  // Context-Aware Pool Shortfall Resolution — Owner Only
   if (data.startsWith(CB.SF_KEEP)) {
     if (!ownerActor) return true;
     const token = data.slice(CB.SF_KEEP.length);
@@ -645,7 +682,6 @@ export async function handleTripCallbacks(params: {
       splitParticipantIds: splitIds,
     });
 
-    // Update original slip in place
     const updatedOrig = await ledger.getTransaction(origTx.id);
     if (updatedOrig && updatedOrig.source_chat_id && updatedOrig.source_message_id) {
       await renderAndSyncTxCard({
@@ -658,7 +694,6 @@ export async function handleTripCallbacks(params: {
       });
     }
 
-    // If a companion out-of-pocket tx was created, post its slip & mirror it
     if (kittyUpdated) {
       const comp = await ledger.getTransaction(companionTxId);
       if (comp && ws.supergroup_id && comp.event_id) {

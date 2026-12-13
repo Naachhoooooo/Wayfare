@@ -16,10 +16,10 @@
 - **Parameterized SQL**: Never interpolate untrusted input into D1 SQL strings; always use `.bind(...)`.
 
 ## Versioning & Release Checklist (SemVer)
-When cutting a new release (e.g., `v3.4.0`):
+When cutting a new release (e.g., `v3.5.0`):
 1. Bump `"version"` in `package.json` and the healthcheck banner in `src/index.ts`.
 2. Add a dated release section to `CHANGELOG.md` (Added / Changed / Fixed / Removed).
 3. Keep `.agent/rules/` and `.agents/rules/` strictly in sync alongside `AGENTS.md`.
 4. Ensure `README.md` commands, architecture, and deploy steps match current behavior.
-5. Run `npm run typecheck && npm test && npm run build`.
+5. Run `npm run typecheck && npm test && npm run build` (mirrored automatically by `.github/workflows/ci.yml`).
 6. Commit with a clear conventional message (`feat:`, `fix:`, `docs:`, `chore:`), push to `main` (auto-deploys via Cloudflare Workers Builds), and create an annotated Git tag + GitHub Release (`git tag -a vX.Y.Z -m "Wayfare vX.Y.Z" && git push origin vX.Y.Z`).

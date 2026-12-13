@@ -62,6 +62,18 @@ export class TelegramClient {
     return this.call<boolean>("leaveChat", { chat_id });
   }
 
+  async setMyCommands(
+    commands: { command: string; description: string }[],
+    scope?:
+      | { type: "default" | "all_private_chats" | "all_group_chats" | "all_chat_administrators" }
+      | { type: "chat"; chat_id: string | number }
+  ) {
+    return this.call<boolean>("setMyCommands", {
+      commands,
+      ...(scope ? { scope } : {}),
+    });
+  }
+
   async createForumTopic(chat_id: string | number, name: string, icon_color: number) {
     return this.call<{ message_thread_id: number; name: string }>("createForumTopic", {
       chat_id,

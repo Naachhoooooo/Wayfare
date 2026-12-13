@@ -33,9 +33,11 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "KITTY_SWAP_UNDO",
   "KITTY_SWAP_RESTORE",
   "POOL_SWAP",
+  "POOL_SWAP_UNDO",
   "CAP_CHANGE",
   "BUDGET_CHANGE",
   "CAP_UNDO",
+  "BUDGET_UNDO",
   "CAP_RESTORE",
   "MEMBER_REMOVE",
   "MEMBER_MERGE",
@@ -62,6 +64,7 @@ export const CB = {
   DASH_CSV: "d:csv",
   VIEW_WEEK: "v:wk",
   VIEW_MONTH: "v:mo",
+  OPEN_HELP: "nv:hlp",
 
   // Transaction inline controls (Owner private vault)
   TX_CAT_OPEN: "tx:co:",       // tx:co:TX-XXXXXXXX (17B)
@@ -97,6 +100,7 @@ export const CB = {
 
   // 3-Level Event Navigation & Per-Transfer Settlement Cards
   NAV_POOL: "nv:pl:",          // nv:pl:<eventId>
+  NAV_MEMBERS: "nv:mb:",       // nv:mb:<eventId>
   NAV_SETTLE: "nv:st:",        // nv:st:<eventId>
   NAV_SPLIT: "nv:dt:",         // nv:dt:SET-XXXXXXXX
   REF_POOL: "rf:pl:",          // rf:pl:<eventId>

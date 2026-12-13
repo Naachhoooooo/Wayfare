@@ -1,4 +1,4 @@
-// Wayfare v3.4 Inline Keyboard Builders
+// Wayfare v3.5 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
 // Layout Policy (mobile-first ergonomics):
@@ -81,6 +81,17 @@ export function activeEventsKeyboard(events: EventRecord[]): InlineKeyboardMarku
         callback_data: `${CB.NAV_POOL}${e.id}`,
       },
     ]),
+  };
+}
+
+// Configured /start launchpad -> 3 buttons -> strictly vertical
+export function startActiveKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Active Events", callback_data: CB.DASH_TRIPS }],
+      [{ text: "This Month Log", callback_data: CB.DASH_MONTH }],
+      [{ text: "Command Reference", callback_data: CB.OPEN_HELP }],
+    ],
   };
 }
 
@@ -220,11 +231,24 @@ export function payerPickerKeyboard(txId: string, participants: ParticipantRecor
   };
 }
 
-// Members panel: clean single Refresh button
-export function membersPanelKeyboard(eventId: number): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [[{ text: "Refresh", callback_data: `${CB.MEM_REF}${eventId}` }]],
+// Members panel: single Refresh button directly from /members, or 2 short buttons side-by-side when opened from Event Status
+export function membersPanelKeyboard(
+  eventId: number,
+  includeBackToPool = false
+): InlineKeyboardMarkup {
+  const refreshBtn: InlineKeyboardButton = {
+    text: "Refresh",
+    callback_data: includeBackToPool ? `${CB.MEM_REF}${eventId}:back` : `${CB.MEM_REF}${eventId}`,
   };
+  if (includeBackToPool) {
+    return {
+      inline_keyboard: layoutTwoButtons(
+        { text: "← Event Status", callback_data: `${CB.NAV_POOL}${eventId}` },
+        refreshBtn
+      ),
+    };
+  }
+  return { inline_keyboard: [[refreshBtn]] };
 }
 
 // Retroactive full-group expense prompt -> 2 long confirmation buttons stacked vertically
@@ -335,15 +359,19 @@ export function undoWipeKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// Event Status / Pool -> 3 buttons -> strictly vertical
-export function poolStatusKeyboard(eventId: number): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [
-      [{ text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
-      [{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
-      [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }],
-    ],
-  };
+// Event Status / Pool -> 4 vertical buttons in Owner Vault (includes Event Members), 3 vertical buttons in Event Groups
+export function poolStatusKeyboard(eventId: number, isOwnerContext = true): InlineKeyboardMarkup {
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
+  ];
+  if (isOwnerContext) {
+    rows.push([{ text: "Event Members", callback_data: `${CB.NAV_MEMBERS}${eventId}` }]);
+  }
+  rows.push(
+    [{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
+    [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }]
+  );
+  return { inline_keyboard: rows };
 }
 
 // Settlement Summary -> 3 vertical buttons (with Settlements) or 2 short horizontal buttons (no Back to Pool)

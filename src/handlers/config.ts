@@ -1,3 +1,4 @@
+import { syncTelegramCommandMenu } from "../config/commands";
 import { TOPIC_COLORS } from "../config/constants";
 import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
@@ -105,12 +106,15 @@ export async function handleConfigCommand(
     });
 
     const refreshedWs = await wsRepo.get();
-    await refreshPinnedDashboard(env, tg, refreshedWs);
+    const [, commandsSynced] = await Promise.all([
+      refreshPinnedDashboard(env, tg, refreshedWs),
+      syncTelegramCommandMenu(tg, targetChatId).catch(() => false),
+    ]);
 
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: msg.message_thread_id,
-      text: renderConfigReadyCard(chatTitle, refreshedWs.tone),
+      text: renderConfigReadyCard(chatTitle, refreshedWs.tone, commandsSynced),
     });
   } catch (err) {
     console.error("/config provisioning failed:", err);

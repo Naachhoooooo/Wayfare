@@ -13,7 +13,7 @@ import { escapeHTML } from "../../ui/html";
 import { depositOwnerKeyboard } from "../../ui/keyboards";
 import { restoreEntityById } from "./tx";
 
-export async function handleKittyCallbacks(params: {
+export async function handlePoolCallbacks(params: {
   cq: TelegramCallbackQuery;
   data: string;
   env: Env;
@@ -26,7 +26,7 @@ export async function handleKittyCallbacks(params: {
 }): Promise<boolean> {
   const { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor } = params;
   const msg = cq.message;
-  const isKittyAction =
+  const isPoolAction =
     data.startsWith(CB.DEP_METHOD) ||
     data.startsWith(CB.DEP_UNDO) ||
     data.startsWith(CB.DEP_RESTORE) ||
@@ -35,7 +35,7 @@ export async function handleKittyCallbacks(params: {
     data.startsWith(CB.ADJ_UNDO) ||
     data.startsWith(CB.ADJ_RESTORE);
 
-  if (!isKittyAction) return false;
+  if (!isPoolAction) return false;
   if (!ownerActor || !msg) {
     await tg.answerCallbackQuery(cq.id, "Owner only.", true);
     return true;
@@ -116,7 +116,7 @@ export async function handleKittyCallbacks(params: {
     return true;
   }
 
-  // Kitty Swap Undo (Card Delete + Audit Log Restore)
+  // Pool Swap Undo (Card Delete + Audit Log Restore)
   if (data.startsWith(CB.SWP_UNDO)) {
     const swpId = data.slice(CB.SWP_UNDO.length);
     const swp = await ledger.getKittySwap(swpId);
@@ -141,7 +141,7 @@ export async function handleKittyCallbacks(params: {
         env,
         tg,
         ws,
-        action: "KITTY_SWAP_UNDO",
+        action: "POOL_SWAP_UNDO",
         actorUserId: actor.id,
         actorLabel,
         refType: "SWP",
@@ -169,7 +169,7 @@ export async function handleKittyCallbacks(params: {
         env,
         tg,
         ws,
-        action: "CAP_UNDO",
+        action: "BUDGET_UNDO",
         actorUserId: actor.id,
         actorLabel,
         refType: "ADJ",
@@ -181,7 +181,7 @@ export async function handleKittyCallbacks(params: {
     return true;
   }
 
-  // Restore DEP / SWP / ADJ from Audit Log card (M43)
+  // Restore DEP / SWP / ADJ from Audit Log card
   if (data.startsWith(CB.DEP_RESTORE) || data.startsWith(CB.SWP_RESTORE) || data.startsWith(CB.ADJ_RESTORE)) {
     const refId = data.slice(6); // 'dp:re:' | 'sw:re:' | 'aj:re:' are all 6 chars
     const ok = await restoreEntityById({ env, tg, ws, actor, actorLabel, refId });

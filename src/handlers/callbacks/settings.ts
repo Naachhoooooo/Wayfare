@@ -18,6 +18,8 @@ import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderActiveEventsCard,
   renderCapAppliedCard,
+  renderCsvExportCaption,
+  renderHelpCard,
   renderMembersPanelCard,
   renderPeriodSummaryCard,
   renderToneSettingsCard,
@@ -111,6 +113,17 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
+  if (data === CB.OPEN_HELP) {
+    await tg.answerCallbackQuery(cq.id);
+    await tg.sendMessage({
+      chat_id: msg.chat.id,
+      message_thread_id: msg.message_thread_id,
+      text: renderHelpCard(),
+      silent: true,
+    });
+    return true;
+  }
+
   if (data === CB.DASH_CSV) {
     const ym = istYearMonth();
     const rows = await ledger.exportPersonalMonthRows(actor.id, ym);
@@ -120,7 +133,13 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       message_thread_id: ws.topic_personal ?? msg.message_thread_id,
       filename: `wayfare-personal-${ym}.csv`,
       content: buildPersonalCsv(rows),
-      caption: `<b>Export Ready</b> · <code>${escapeHTML(formatYearMonthShort(ym))}</code>\n<blockquote><b>Rows:</b> <code>${rows.length}</code> · <b>Total:</b> <code>${escapeHTML(formatINR(total))}</code></blockquote>`,
+      caption: renderCsvExportCaption({
+        label: formatYearMonthShort(ym),
+        scope: "Personal + Events",
+        rowCount: rows.length,
+        rowUnit: "tx",
+        totalPaise: total,
+      }),
       silent: true,
     });
     await tg.answerCallbackQuery(cq.id, "CSV sent");
@@ -321,9 +340,11 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
-  // Event Members Panel Refresh
+  // Event Members Panel Refresh (preserves optional back-to-Event-Status button)
   if (data.startsWith(CB.MEM_REF)) {
-    const eventId = Number.parseInt(data.slice(CB.MEM_REF.length), 10);
+    const [eventIdStr, modeFlag] = data.slice(CB.MEM_REF.length).split(":");
+    const eventId = Number.parseInt(eventIdStr, 10);
+    const includeBackToPool = modeFlag === "back";
     const evt = Number.isInteger(eventId) ? await events.getById(eventId) : null;
     if (!evt) {
       await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
@@ -342,7 +363,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         eventManagerParticipantId: evt.custodian_participant_id,
         unmappedMembers: unmapped,
       }),
-      reply_markup: membersPanelKeyboard(evt.id),
+      reply_markup: membersPanelKeyboard(evt.id, includeBackToPool),
     });
     await tg.answerCallbackQuery(cq.id, res.unchanged ? "Already up to date" : "Members refreshed");
     return true;

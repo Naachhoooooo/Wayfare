@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EVENT_GROUP_BOT_COMMANDS, OWNER_BOT_COMMANDS } from "../src/config/commands";
 import { CB } from "../src/config/constants";
 import { buildShareableTripReport } from "../src/domain/report";
 import { EventRecord, ParticipantRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
@@ -8,6 +9,8 @@ import {
   renderCapAppliedCard,
   renderCapConfirmCard,
   renderCollabPendingAck,
+  renderConfigReadyCard,
+  renderCsvExportCaption,
   renderDepositCard,
   renderHelpCard,
   renderIndividualSettlementCard,
@@ -19,12 +22,14 @@ import {
   renderMirrorTestCard,
   renderMonthlyDashboardCard,
   renderMonthlyDigestCard,
+  renderPeriodSummaryCard,
   renderPoolStatusCard,
   renderRetroSplitPromptCard,
   renderSettlementOverviewCard,
   renderSettlementsListCard,
   renderSplitDetailClearedCard,
   renderSplitReminderCard,
+  renderStartCard,
   renderTopicOnboardingCard,
   renderTripExpenseSlip,
   renderWipeConfirmCard,
@@ -61,6 +66,7 @@ import {
   shortfallMemberPickerKeyboard,
   splitDetailClearedKeyboard,
   splitReminderKeyboard,
+  startActiveKeyboard,
   swapOwnerKeyboard,
   swapShortfallKeyboard,
   toneSelectorKeyboard,
@@ -132,6 +138,7 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
     ];
 
     const boards: [string, InlineKeyboardMarkup][] = [
+      ["startActiveKeyboard", startActiveKeyboard()],
       ["dashboardKeyboard", dashboardKeyboard(3)],
       ["activeEventsKeyboard(3)", activeEventsKeyboard(sampleEvents)],
       ["periodSummaryKeyboard", periodSummaryKeyboard()],
@@ -143,7 +150,8 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["tripSlipMirrorKeyboard", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: true })],
       ["categoryPickerKeyboard", categoryPickerKeyboard(sampleTx)],
       ["payerPickerKeyboard(3)", payerPickerKeyboard(sampleTx, sampleMembers)],
-      ["membersPanelKeyboard", membersPanelKeyboard(9999)],
+      ["membersPanelKeyboard(direct)", membersPanelKeyboard(9999, false)],
+      ["membersPanelKeyboard(fromPool)", membersPanelKeyboard(9999, true)],
       ["retroSplitKeyboard", retroSplitKeyboard(sampleAct)],
       ["shortfallMemberPickerKeyboard(3)", shortfallMemberPickerKeyboard(sampleAct, sampleMembers, false)],
       ["depositOwnerKeyboard", depositOwnerKeyboard("DEP-48A2C9K1", "UPI")],
@@ -153,7 +161,8 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["swapShortfallKeyboard", swapShortfallKeyboard(sampleAct, 50000, "UPI")],
       ["confirmKeyboard", confirmKeyboard(sampleAct, "Confirm Archive")],
       ["undoWipeKeyboard", undoWipeKeyboard(9999)],
-      ["poolStatusKeyboard", poolStatusKeyboard(9999)],
+      ["poolStatusKeyboard(owner)", poolStatusKeyboard(9999, true)],
+      ["poolStatusKeyboard(group)", poolStatusKeyboard(9999, false)],
       ["settlementOverviewKeyboard(0)", settlementOverviewKeyboard(9999, false, true)],
       ["settlementOverviewKeyboard(owner,open)", settlementOverviewKeyboard(9999, true, true)],
       ["settlementOverviewKeyboard(group,open)", settlementOverviewKeyboard(9999, true, false)],
@@ -642,4 +651,216 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
     });
     expect(longOverview).toContain("<blockquote expandable>");
   });
+
+  it("includes every active Wayfare command in /help under Telegram's 4096-char limit", () => {
+    const help = renderHelpCard();
+    expect(help.length).toBeLessThan(4096);
+    expect(help).not.toContain("<blockquote>");
+
+    const requiredCommands = [
+      "/start",
+      "/help",
+      "/config",
+      "/pocket",
+      "/budget",
+      "/today",
+      "/month",
+      "/recent",
+      "/export",
+      "/members",
+      "/member add",
+      "/member remove",
+      "/member merge",
+      "/deposit",
+      "/pool",
+      "/status",
+      "/pool atm",
+      "/pool bank",
+      "/pool swap",
+      "/settle",
+      "/report",
+      "/mirror",
+      "/add",
+      "/tone",
+      "/remind",
+      "/reminders",
+      "/restore",
+      "/wipe",
+      "/hardwipe",
+    ];
+    for (const cmd of requiredCommands) {
+      expect(help, `/help missing ${cmd}`).toContain(cmd);
+    }
+    expect(help).not.toMatch(/\/cap|\/inflate|\/kitty|#kitty/i);
+  });
+
+  it("omits standard purple <blockquote> on routine cards while keeping <blockquote expandable> for long lists only", () => {
+    const shortEntries = Array.from({ length: 4 }, (_, i) => ({
+      expense_date: `2026-11-0${i + 1}`,
+      category: "Food",
+      description: `Meal ${i + 1}`,
+      amount_paise: 25000,
+      payment_method: "UPI",
+    }));
+    const longEntries = Array.from({ length: 10 }, (_, i) => ({
+      expense_date: `2026-11-${String(i + 1).padStart(2, "0")}`,
+      category: "Food",
+      description: `Meal ${i + 1}`,
+      amount_paise: 25000,
+      payment_method: "UPI",
+    }));
+
+    const routineCards = [
+      renderStartCard(true),
+      renderStartCard(false),
+      renderHelpCard(),
+      renderMembersPanelCard({
+        eventTag: "#Goa2026",
+        members: sampleMembers,
+        eventManagerParticipantId: 1,
+        unmappedMembers: [
+          {
+            user_id: 21,
+            telegram_id: 123456789,
+            username: "joseph",
+            first_name: "Joseph",
+            seen_in_current_event: true,
+            seen_in_event_tag: null,
+          },
+        ],
+      }),
+      renderWipeConfirmCard(
+        "#Goa2026",
+        { txCount: 5, txTotalPaise: 100000, depositCount: 1, swapCount: 0, settlementCount: 1 },
+        false
+      ),
+      renderWipeConfirmCard(
+        "#Goa2026",
+        { txCount: 5, txTotalPaise: 100000, depositCount: 1, swapCount: 1, settlementCount: 1 },
+        true
+      ),
+      renderMonthlyDigestCard({
+        yearMonth: "2026-11",
+        pocketPaise: 3000000,
+        personalPaise: 800000,
+        eventSharePaise: 200000,
+        txCount: 10,
+        categories: [{ category: "Food", total_paise: 500000, tx_count: 5 }],
+        aiAudit: "Steady month overall.",
+      }),
+      renderCsvExportCaption({
+        label: "Nov 2026",
+        scope: "Personal + Events",
+        rowCount: 12,
+        rowUnit: "tx",
+        totalPaise: 800000,
+      }),
+      renderPeriodSummaryCard({
+        title: "Today's Spend",
+        subtitle: "04 Nov",
+        totalPaise: 100000,
+        entries: shortEntries,
+      }),
+      renderSettlementOverviewCard({
+        eventTag: "#Goa2026",
+        totalSpendPaise: 240000,
+        memberLabels: ["@nachoo", "Viz"],
+        transfers: [sampleTransfer],
+        parityDeltaPaise: 0,
+        parityAllowed: true,
+        tone: "MINIMAL",
+      }),
+    ];
+
+    for (const card of routineCards) {
+      expect(card).not.toContain("<blockquote");
+    }
+
+    const longPeriod = renderPeriodSummaryCard({
+      title: "Monthly Personal Spend",
+      subtitle: "Nov 2026",
+      totalPaise: 250000,
+      entries: longEntries,
+    });
+    expect(longPeriod).toContain("<blockquote expandable>");
+  });
 });
+
+describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
+  it("validates Telegram setMyCommands specs for both Owner and Event Group menus", () => {
+    for (const [label, specs] of [
+      ["OWNER_BOT_COMMANDS", OWNER_BOT_COMMANDS],
+      ["EVENT_GROUP_BOT_COMMANDS", EVENT_GROUP_BOT_COMMANDS],
+    ] as const) {
+      expect(specs.length, `${label} must be non-empty`).toBeGreaterThan(0);
+      const seen = new Set<string>();
+      for (const item of specs) {
+        expect(item.command, `${label} invalid command "${item.command}"`).toMatch(/^[a-z0-9_]{1,32}$/);
+        expect(item.description.length).toBeGreaterThan(0);
+        expect(item.description.length).toBeLessThanOrEqual(256);
+        expect(seen.has(item.command), `${label} duplicate command "${item.command}"`).toBe(false);
+        expect(item.command).not.toMatch(/^(cap|inflate|kitty)$/);
+        seen.add(item.command);
+      }
+    }
+
+    expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).toEqual(["add", "pool", "settle", "report"]);
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("help");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("members");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("pool");
+  });
+
+  it("renders /config ready card with Command Menu sync status and zero purple blockquotes", () => {
+    const synced = renderConfigReadyCard("Wayfare Vault", "MINIMAL", true);
+    expect(synced).toContain("Command Menu");
+    expect(synced).toContain("Synced");
+    expect(synced).not.toContain("<blockquote");
+
+    const pending = renderConfigReadyCard("Wayfare Vault", "BOLD", false);
+    expect(pending).toContain("Pending");
+  });
+
+  it("wires quick navigation across Start, Event Status/Pool (owner vs. group), and Members", () => {
+    const startKb = startActiveKeyboard();
+    expect(startKb.inline_keyboard).toHaveLength(3);
+    expect(allButtonLabels(startKb)).toEqual([
+      "Active Events",
+      "This Month Log",
+      "Command Reference",
+    ]);
+    expect(startKb.inline_keyboard[2][0].callback_data).toBe(CB.OPEN_HELP);
+
+    const ownerPoolKb = poolStatusKeyboard(9999, true);
+    expect(ownerPoolKb.inline_keyboard).toHaveLength(4);
+    expect(allButtonLabels(ownerPoolKb)).toEqual([
+      "Calculate Settlement",
+      "Event Members",
+      "Shareable Report",
+      "Refresh",
+    ]);
+    expect(ownerPoolKb.inline_keyboard[1][0].callback_data).toBe(`${CB.NAV_MEMBERS}9999`);
+
+    const groupPoolKb = poolStatusKeyboard(9999, false);
+    expect(groupPoolKb.inline_keyboard).toHaveLength(3);
+    expect(allButtonLabels(groupPoolKb)).toEqual([
+      "Calculate Settlement",
+      "Shareable Report",
+      "Refresh",
+    ]);
+
+    const directMembersKb = membersPanelKeyboard(9999, false);
+    expect(directMembersKb.inline_keyboard).toHaveLength(1);
+    expect(directMembersKb.inline_keyboard[0]).toHaveLength(1);
+    expect(directMembersKb.inline_keyboard[0][0].callback_data).toBe(`${CB.MEM_REF}9999`);
+
+    const fromPoolMembersKb = membersPanelKeyboard(9999, true);
+    expect(fromPoolMembersKb.inline_keyboard).toHaveLength(1);
+    expect(fromPoolMembersKb.inline_keyboard[0].map((b) => b.text)).toEqual([
+      "← Event Status",
+      "Refresh",
+    ]);
+    expect(fromPoolMembersKb.inline_keyboard[0][0].callback_data).toBe(`${CB.NAV_POOL}9999`);
+    expect(fromPoolMembersKb.inline_keyboard[0][1].callback_data).toBe(`${CB.MEM_REF}9999:back`);
+  });
+});
+

@@ -18,8 +18,9 @@
 - **Unmapped Group Member sightings (`event_seen_users`)**: Only actionable Event Group updates (commands, inline callbacks, receipt replies) upsert `users` and `event_seen_users` (`0` writes on plain banter). `/members` surfaces unmapped users seen in the current Event Group plus past events so the Event Manager can link them cleanly despite Telegram Bot Privacy Mode.
 - **Foreign chats**: Drop silently with 0 D1 writes; auto-leave unauthorized groups via `leaveChat`.
 
-## Commands & Schema Hygiene
-- **Canonical command set**: `/config`, `/pocket`, `/budget` (personal & `#Event`), `/member` / `/members` (`add`, `remove`, `merge`), `/deposit`, `/pool` (`swap`, `atm`, `bank`), `/status`, `/settle`, `/report`, `/mirror`, `/add`, `/wipe`, `/hardwipe`, `/restore`, `/tone`, `/reminders`, `/remind`, `/export`.
+## Commands, Modularity & Schema Hygiene
+- **Modular domain layout**: Keep Telegram cards domain-split in `src/ui/cards/`, slash commands in `src/handlers/commands/`, callback routers in `src/handlers/callbacks/` (`event.ts`, `pool.ts`, `settlements.ts`, `mirror.ts`, `receipts.ts`, `settings.ts`, `tx.ts`), and native Telegram slash-command menus in `src/config/commands.ts`.
+- **Canonical command set**: `/start`, `/help`, `/config`, `/pocket`, `/budget` (personal & `#Event`), `/member` / `/members` (`add`, `remove`, `merge`), `/deposit`, `/pool` (`swap`, `atm`, `bank`), `/status`, `/settle`, `/report`, `/mirror`, `/add`, `/wipe`, `/hardwipe`, `/restore`, `/tone`, `/reminders`, `/remind`, `/export`.
 - **Removed legacy aliases**: Do NOT re-introduce `/cap`, `/inflate`, `/kitty`, or `#kitty`. Use `/budget` and `/pool` (`pool` / `from pool` in natural text).
 - **Per-settlement mute**: Muting is strictly per settlement row (`settlements.is_muted`)—never add a "Mute All" button.
 - **Dual-synced Antigravity rules**: Always keep `.agent/rules/` and `.agents/rules/` strictly identical alongside `AGENTS.md`.

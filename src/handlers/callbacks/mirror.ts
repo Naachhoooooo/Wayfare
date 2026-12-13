@@ -257,7 +257,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       ws,
       mirror,
       text: renderPoolStatusCard(summary),
-      replyMarkup: poolStatusKeyboard(eventId),
+      replyMarkup: poolStatusKeyboard(eventId, false),
       silent: true,
     });
     await tg.answerCallbackQuery(cq.id, "Posted live summary to Event Group");
