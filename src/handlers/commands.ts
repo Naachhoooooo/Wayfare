@@ -28,10 +28,12 @@ import {
   renderHelpCard,
   renderKittySwapCard,
   renderManualReminderCard,
+  renderMembersPanelCard,
   renderMirrorActiveCard,
   renderMirrorPairingCard,
   renderPeriodSummaryCard,
   renderPoolStatusCard,
+  renderRetroSplitPromptCard,
   renderSettlementOverviewCard,
   renderStartCard,
   renderSwapShortfallCard,
@@ -43,11 +45,13 @@ import {
   confirmKeyboard,
   depositOwnerKeyboard,
   manualReminderKeyboard,
+  membersPanelKeyboard,
   mirrorActiveKeyboard,
   mirrorPairingKeyboard,
   optInRestoreKeyboard,
   periodSummaryKeyboard,
   poolStatusKeyboard,
+  retroSplitKeyboard,
   settlementOverviewKeyboard,
   swapOwnerKeyboard,
   swapShortfallKeyboard,
@@ -233,7 +237,7 @@ export async function handleCommand(
       const event = await events.getById(activeMirror.event_id);
       if (!event) return new Response("OK");
       const { members, totalSpendPaise, ledgerVersion } = await ledger.calculateEventNetBalances(event.id);
-      const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+      const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
       const openRows = await settlements.syncOpenTransfers(event.id, event.tag, transfers, ledgerVersion);
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
@@ -243,9 +247,10 @@ export async function handleCommand(
           memberLabels: members.map((m) => m.label),
           transfers: openRows,
           parityDeltaPaise,
+          parityAllowed,
           tone: ws.tone,
         }),
-        reply_markup: settlementOverviewKeyboard(event.id, openRows),
+        reply_markup: settlementOverviewKeyboard(event.id, openRows.length > 0, false),
       });
     }
 
@@ -256,7 +261,7 @@ export async function handleCommand(
         ledger.calculateEventNetBalances(activeMirror.event_id),
         ledger.getEventCategoryBreakdown(activeMirror.event_id),
       ]);
-      const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+      const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
       const openRows = await settlements.syncOpenTransfers(activeMirror.event_id, summary.tag, transfers, ledgerVersion);
       const report = buildShareableTripReport({
         summary,
@@ -264,6 +269,7 @@ export async function handleCommand(
         members,
         transfers: openRows,
         parityDeltaPaise,
+        parityAllowed,
       });
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
@@ -327,19 +333,56 @@ export async function handleCommand(
     });
   }
 
-  // /budget <amount> OR /budget <category> <amount>
+  // /budget: Inside #Event topic -> set/adjust event budget (/budget 20000 | /budget +5000 | /budget -2000)
+  // Outside #Event topic -> personal monthly spend budget or category budget (/budget 18000 | /budget food 6000)
   if (cmd === "/budget") {
+    const activeEvt = threadId ? await events.getByThreadId(threadId) : null;
+    if (activeEvt) {
+      const raw = (args[0] || "").trim();
+      const isPlus = raw.startsWith("+");
+      const isMinus = raw.startsWith("-");
+      const magnitude = parseRupeesToPaise(isPlus || isMinus ? raw.slice(1) : raw);
+      if (args.length !== 1 || magnitude <= 0) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `Syntax: <code>/budget 20000</code>, <code>/budget +5000</code>, or <code>/budget -2000</code>`,
+        });
+      }
+
+      const targetBudget = isPlus
+        ? activeEvt.target_budget_paise + magnitude
+        : isMinus
+          ? Math.max(0, activeEvt.target_budget_paise - magnitude)
+          : magnitude;
+
+      const token = await actions.stagePendingAction({
+        prefix: "ACT",
+        actionType: "CAP",
+        actorTelegramId: msg.from.id,
+        ttlSeconds: CONFIRM_TTL_SECONDS,
+        payload: { eventId: activeEvt.id, eventTag: activeEvt.tag, targetCap: targetBudget },
+      });
+
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: renderCapConfirmCard(activeEvt.tag, activeEvt.target_budget_paise, targetBudget),
+        reply_markup: confirmKeyboard(token, "Confirm Budget Change"),
+      });
+    }
+
     const ym = istYearMonth();
     if (args.length === 1) {
-      const cap = parseRupeesToPaise(args[0]);
-      if (cap <= 0) {
+      const budgetAmt = parseRupeesToPaise(args[0]);
+      if (budgetAmt <= 0) {
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
           text: `Syntax: <code>/budget 18000</code> or <code>/budget food 6000</code>`,
         });
       }
-      const updated = await budgets.setSpendCap(ym, cap);
+      const updated = await budgets.setSpendCap(ym, budgetAmt);
       ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
@@ -354,15 +397,15 @@ export async function handleCommand(
 
     if (args.length >= 2) {
       const cat = normalizeCategory(args[0]);
-      const cap = parseRupeesToPaise(args[1]);
-      if (!cat || cap <= 0) {
+      const budgetAmt = parseRupeesToPaise(args[1]);
+      if (!cat || budgetAmt <= 0) {
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
           text: `Syntax: <code>/budget food 6000</code> (Categories: Food, Travel, Groceries, Stay, Bills, Health, Shopping, Leisure, General)`,
         });
       }
-      await budgets.setCategoryCap(ym, cat, cap);
+      await budgets.setCategoryCap(ym, cat, budgetAmt);
       const monthly = await budgets.getMonthlyBudget(ym);
       ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
       return TelegramClient.webhookResponse("sendMessage", {
@@ -372,7 +415,7 @@ export async function handleCommand(
           yearMonth: ym,
           pocketPaise: monthly.pocket_paise,
           spendCapPaise: monthly.spend_cap_paise,
-          categoryUpdate: { category: cat, capPaise: cap },
+          categoryUpdate: { category: cat, capPaise: budgetAmt },
         }),
       });
     }
@@ -490,7 +533,7 @@ export async function handleCommand(
     });
   }
 
-  // /reminders on | off | mute
+  // /reminders on | off
   if (cmd === "/reminders") {
     const mode = (args[0] || "").toLowerCase();
     if (mode === "off") {
@@ -504,36 +547,16 @@ export async function handleCommand(
     }
     if (mode === "on") {
       await users.setGlobalReminderOptIn(actor.id, true);
-      if (threadId) {
-        const evt = await events.getByThreadId(threadId);
-        if (evt) await events.setEventMuteReminders(evt.id, actor.id, false);
-      }
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: `<b>Reminder Preferences</b>\nAutomated split nudges are now <b>ON</b>.`,
       });
     }
-    if (mode === "mute") {
-      const evt = threadId ? await events.getByThreadId(threadId) : null;
-      if (!evt) {
-        return TelegramClient.webhookResponse("sendMessage", {
-          chat_id: msg.chat.id,
-          message_thread_id: threadId,
-          text: `Use <code>/reminders mute</code> inside an active <code>#Event</code> topic, or <code>/reminders off</code> globally.`,
-        });
-      }
-      await events.setEventMuteReminders(evt.id, actor.id, true);
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `Muted split nudges for <code>${escapeHTML(evt.tag)}</code>.`,
-      });
-    }
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `<b>Reminder Preferences</b>\nGlobal split nudges: <b>${actor.reminder_opt_in === 1 ? "ON" : "OFF"}</b>\nUse <code>/reminders on</code>, <code>/reminders off</code>, or <code>/reminders mute</code>.`,
+      text: `<b>Reminder Preferences</b>\nGlobal split nudges: <b>${actor.reminder_opt_in === 1 ? "ON" : "OFF"}</b>\nUse <code>/reminders on</code> or <code>/reminders off</code>. To mute an individual transfer, tap <b>Mute</b> on its settlement card.`,
     });
   }
 
@@ -562,7 +585,7 @@ export async function handleCommand(
   }
 
   // ==========================================
-  // D. Trip-Scoped Owner Commands (inside #Event topic)
+  // D. Event-Scoped Owner Commands (inside #Event topic)
   // ==========================================
   if (cmd === "/member" || cmd === "/members") {
     const evt = threadId ? await events.getByThreadId(threadId) : null;
@@ -570,7 +593,7 @@ export async function handleCommand(
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Use <code>/member add Jo, Viz</code> inside an active <code>#Event</code> topic.`,
+        text: `Use <code>/members</code> or <code>/member add Jo, Viz</code> inside an active <code>#Event</code> topic.`,
       });
     }
 
@@ -586,24 +609,108 @@ export async function handleCommand(
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `Syntax: <code>/member add Jo, Viz, Prince</code>`,
+          text: `Syntax: <code>/member add Name1, Name2</code> (supports names, @usernames, and Telegram IDs)`,
         });
       }
 
-      const added = await events.addVirtualMembers(evt.id, rawList);
+      const { added, newlyActivated } = await events.addMembersSmart(evt.id, rawList, users);
       const all = await events.listActiveParticipants(evt.id);
 
+      if (added.length > 0) {
+        ctx.waitUntil(
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "MEMBER_ADD",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "EVENT",
+            refId: String(evt.id),
+            details: `added ${added.map((p) => p.display_name).join(", ")} to ${evt.tag}`,
+          })
+        );
+      }
+
+      const panelText = renderMembersPanelCard({
+        eventTag: evt.tag,
+        members: all,
+        eventManagerParticipantId: evt.custodian_participant_id,
+      });
+
+      if (newlyActivated.length > 0) {
+        const stats = await ledger.getFullGroupExpenseStats(evt.id);
+        if (stats.count > 0) {
+          await tg.sendMessage({
+            chat_id: msg.chat.id,
+            message_thread_id: threadId,
+            text: panelText,
+            reply_markup: membersPanelKeyboard(evt.id),
+            silent: true,
+          });
+
+          const addedNames = newlyActivated.map((p) => p.display_name);
+          const token = await actions.stagePendingAction({
+            prefix: "ACT",
+            actionType: "ADD_RETRO",
+            actorTelegramId: msg.from.id,
+            ttlSeconds: 300,
+            payload: { eventId: evt.id, eventTag: evt.tag, addedNames },
+          });
+
+          return TelegramClient.webhookResponse("sendMessage", {
+            chat_id: msg.chat.id,
+            message_thread_id: threadId,
+            text: renderRetroSplitPromptCard({
+              eventTag: evt.tag,
+              addedNames,
+              expenseCount: stats.count,
+              expenseTotalPaise: stats.totalPaise,
+            }),
+            reply_markup: retroSplitKeyboard(token),
+          });
+        }
+      }
+
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: panelText,
+        reply_markup: membersPanelKeyboard(evt.id),
+      });
+    }
+
+    if (sub === "remove") {
+      const targetQuery = args.slice(1).join(" ").trim();
+      if (!targetQuery) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `Syntax: <code>/member remove &lt;username/alias&gt;</code>`,
+        });
+      }
+
+      const res = await events.removeMember(evt.id, targetQuery, evt.custodian_participant_id);
+      if (!res.ok) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: res.reason,
+        });
+      }
+
+      const all = await events.listActiveParticipants(evt.id);
       ctx.waitUntil(
         logAuditEvent({
           env,
           tg,
           ws,
-          action: "MEMBER_ADD",
+          action: "MEMBER_REMOVE",
           actorUserId: actor.id,
           actorLabel,
           refType: "EVENT",
           refId: String(evt.id),
-          details: `added ${added.map((p) => p.display_name).join(", ")} to ${evt.tag}`,
+          details: `deactivated ${res.member.display_name} in ${evt.tag}`,
         })
       );
 
@@ -611,29 +718,69 @@ export async function handleCommand(
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: [
-          `<b>Event Members Updated</b> · <code>${escapeHTML(evt.tag)}</code>`,
-          `<blockquote><b>Added:</b> ${added.map((p) => `${escapeHTML(p.display_name)} <i>(alias <code>${escapeHTML(p.alias)}</code>)</i>`).join(", ")}\n<b>Total Event Members (${all.length}):</b> ${escapeHTML(all.map((m) => m.display_name).join(", "))}</blockquote>`,
-          `<i>Log on their behalf with <code>by:${escapeHTML(added[0]?.alias || "jo")} 1200 dinner</code> or tap Payer ↻ on any slip.</i>`,
+          `<i>Removed <code>${escapeHTML(res.member.display_name)}</code> from active members. Past expenses and ledger balances stay intact.</i>`,
+          ``,
+          renderMembersPanelCard({
+            eventTag: evt.tag,
+            members: all,
+            eventManagerParticipantId: evt.custodian_participant_id,
+          }),
         ].join("\n"),
+        reply_markup: membersPanelKeyboard(evt.id),
       });
     }
 
-    if (sub === "link" && args.length >= 3) {
-      const targetUser = await users.findByUsername(args[2]);
-      if (!targetUser) {
+    if (sub === "merge") {
+      if (args.length < 3) {
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `User <code>${escapeHTML(args[2])}</code> hasn't interacted with Wayfare yet.`,
+          text: `Syntax: <code>/member merge &lt;username/alias&gt; &lt;@username/telegram-id&gt;</code>`,
         });
       }
-      const linked = await events.linkVirtualToUser(evt.id, args[1], targetUser);
+
+      const res = await events.mergeMember(evt.id, args[1], args[2], users);
+      if (!res.ok) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: res.reason,
+        });
+      }
+
+      const all = await events.listActiveParticipants(evt.id);
+      const summaryLine =
+        res.mode === "MERGED"
+          ? `Merged <code>${escapeHTML(res.sourceLabel)}</code> into <code>${escapeHTML(res.targetMember.display_name)}</code>.`
+          : `Linked <code>${escapeHTML(res.sourceLabel)}</code> to <code>${escapeHTML(res.targetMember.display_name)}</code>.`;
+
+      ctx.waitUntil(
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "MEMBER_MERGE",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "EVENT",
+          refId: String(evt.id),
+          details: `${res.mode.toLowerCase()} ${res.sourceLabel} -> ${res.targetMember.display_name} in ${evt.tag}`,
+        })
+      );
+
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: linked
-          ? `Linked virtual member <code>${escapeHTML(args[1])}</code> to <code>${escapeHTML(linked.display_name)}</code>.`
-          : `No member matched alias <code>${escapeHTML(args[1])}</code>.`,
+        text: [
+          `<i>${summaryLine}</i>`,
+          ``,
+          renderMembersPanelCard({
+            eventTag: evt.tag,
+            members: all,
+            eventManagerParticipantId: evt.custodian_participant_id,
+          }),
+        ].join("\n"),
+        reply_markup: membersPanelKeyboard(evt.id),
       });
     }
 
@@ -641,11 +788,12 @@ export async function handleCommand(
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: [
-        `<b>Event Members</b> · <code>${escapeHTML(evt.tag)}</code> (${all.length})`,
-        `<blockquote>${all.map((m) => `• ${escapeHTML(m.display_name)} <i>(<code>${escapeHTML(m.alias)}</code> · ${m.kind === "VIRTUAL" ? "Virtual" : "User"})</i>`).join("\n")}</blockquote>`,
-        `<i>Add more with <code>/member add Name1, Name2</code>.</i>`,
-      ].join("\n"),
+      text: renderMembersPanelCard({
+        eventTag: evt.tag,
+        members: all,
+        eventManagerParticipantId: evt.custodian_participant_id,
+      }),
+      reply_markup: membersPanelKeyboard(evt.id),
     });
   }
 
@@ -763,179 +911,134 @@ export async function handleCommand(
     return new Response("OK");
   }
 
-  // /kitty swap <amt> <from> <to> | /kitty atm <amt> | /kitty bank <amt>
-  if (cmd === "/kitty") {
-    const evt = threadId ? await events.getByThreadId(threadId) : null;
-    if (!evt) {
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `Use <code>/kitty swap 3000 upi cash</code> or <code>/kitty atm 3000</code> inside an active <code>#Event</code> topic.`,
-      });
-    }
-
-    const sub = (args[0] || "").toLowerCase();
-    let fromMethod: KittyMethod | null = null;
-    let toMethod: KittyMethod | null = null;
-    let amountPaise = 0;
-
-    if (sub === "atm") {
-      fromMethod = "UPI";
-      toMethod = "CASH";
-      amountPaise = args[1] ? parseRupeesToPaise(args[1]) : 0;
-    } else if (sub === "bank") {
-      fromMethod = "CASH";
-      toMethod = "UPI";
-      amountPaise = args[1] ? parseRupeesToPaise(args[1]) : 0;
-    } else if (sub === "swap" && args.length >= 4) {
-      amountPaise = parseRupeesToPaise(args[1]);
-      const f = args[2].toUpperCase();
-      const t = args[3].toUpperCase();
-      if ((f === "UPI" || f === "CASH") && (t === "UPI" || t === "CASH") && f !== t) {
-        fromMethod = f;
-        toMethod = t;
-      }
-    }
-
-    if (!fromMethod || !toMethod || amountPaise <= 0) {
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: [
-          `<b>Kitty Bucket Swap</b>`,
-          `• <code>/kitty atm 3000</code> — Move ₹3,000 from UPI → Cash`,
-          `• <code>/kitty bank 2000</code> — Move ₹2,000 from Cash → UPI`,
-          `• <code>/kitty swap 3000 upi cash</code>`,
-        ].join("\n"),
-      });
-    }
-
-    const swapId = await ledger.recordKittySwap(evt.id, fromMethod, toMethod, amountPaise);
-    const summary = await ledger.getPoolSummary(evt.id);
-    const upiLeft = summary?.upiLeft ?? 0;
-    const cashLeft = summary?.cashLeft ?? 0;
-
-    const cardText = renderKittySwapCard({
-      swapId,
-      eventTag: evt.tag,
-      fromMethod,
-      toMethod,
-      amountPaise,
-      upiLeft,
-      cashLeft,
-    });
-
-    const sent = await tg.sendMessage({
-      chat_id: msg.chat.id,
-      message_thread_id: threadId,
-      text: cardText,
-      reply_markup: swapOwnerKeyboard(swapId),
-      silent: true,
-    });
-
-    const mirror = await mirrors.getByEventId(evt.id);
-    ctx.waitUntil(
-      (async () => {
-        let mirrorMsgId: number | null = null;
-        if (mirror) {
-          const mSent = await sendToEventGroupWithRecovery({ env, tg, ws, mirror, text: cardText, silent: true });
-          if (mSent.ok && mSent.result?.message_id) mirrorMsgId = mSent.result.message_id;
-        }
-        await ledger.setSwapMessages(swapId, sent.result?.message_id ?? null, mirrorMsgId);
-
-        // Context-aware shortfall card (M36) if source bucket dropped negative
-        const bucketAfter = fromMethod === "UPI" ? upiLeft : cashLeft;
-        if (bucketAfter < 0 && ws.supergroup_id) {
-          const deficitPaise = Math.abs(bucketAfter);
-          const sfToken = await actions.stagePendingAction({
-            prefix: "ACT",
-            actionType: "SHORTFALL",
-            actorTelegramId: msg.from!.id,
-            ttlSeconds: SHORTFALL_TTL_SECONDS,
-            payload: {
-              kind: "SWAP",
-              eventId: evt.id,
-              method: fromMethod,
-              deficitPaise,
-            },
-          });
-          await tg.sendMessage({
-            chat_id: ws.supergroup_id,
-            message_thread_id: evt.thread_id,
-            text: renderSwapShortfallCard({
-              fromMethod: fromMethod!,
-              toMethod: toMethod!,
-              amountPaise,
-              deficitPaise,
-            }),
-            reply_markup: swapShortfallKeyboard(sfToken, deficitPaise, fromMethod!),
-            silent: false,
-          });
-        }
-
-        await logAuditEvent({
-          env,
-          tg,
-          ws,
-          action: "KITTY_SWAP",
-          actorUserId: actor.id,
-          actorLabel,
-          refType: "SWP",
-          refId: swapId,
-          details: `swapped ${formatINR(amountPaise)} ${fromMethod} -> ${toMethod} in ${evt.tag}`,
-        });
-      })()
-    );
-
-    return new Response("OK");
-  }
-
-  // /cap <amount> OR /inflate <delta>
-  if (cmd === "/cap" || cmd === "/inflate") {
-    const evt = threadId ? await events.getByThreadId(threadId) : null;
-    if (!evt) {
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `Use <code>/cap 20000</code> inside an active <code>#Event</code> topic.`,
-      });
-    }
-    const val = args[0] ? parseRupeesToPaise(args[0]) : 0;
-    if (val <= 0) {
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `Syntax: <code>/cap 20000</code> (sets total cap) or <code>/inflate 5000</code> (adds to cap)`,
-      });
-    }
-
-    const targetCap = cmd === "/inflate" ? evt.target_budget_paise + val : val;
-    const token = await actions.stagePendingAction({
-      prefix: "ACT",
-      actionType: "CAP",
-      actorTelegramId: msg.from.id,
-      ttlSeconds: CONFIRM_TTL_SECONDS,
-      payload: { eventId: evt.id, eventTag: evt.tag, targetCap },
-    });
-
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: threadId,
-      text: renderCapConfirmCard(evt.tag, evt.target_budget_paise, targetCap),
-      reply_markup: confirmKeyboard(token, "Confirm Cap Change"),
-    });
-  }
-
-  // /pool or /status
+  // /pool (status OR /pool swap|atm|bank) and /status
   if (cmd === "/pool" || cmd === "/status") {
     const evt = threadId ? await events.getByThreadId(threadId) : null;
     if (!evt) {
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Use <code>/pool</code> inside an active <code>#Event</code> topic.`,
+        text: `Use <code>/pool</code>, <code>/pool swap 3000 upi cash</code>, or <code>/pool atm 3000</code> inside an active <code>#Event</code> topic.`,
       });
     }
+
+    if (cmd === "/pool" && args.length > 0) {
+      const sub = args[0].toLowerCase();
+      let fromMethod: KittyMethod | null = null;
+      let toMethod: KittyMethod | null = null;
+      let amountPaise = 0;
+
+      if (sub === "atm") {
+        fromMethod = "UPI";
+        toMethod = "CASH";
+        amountPaise = args[1] ? parseRupeesToPaise(args[1]) : 0;
+      } else if (sub === "bank") {
+        fromMethod = "CASH";
+        toMethod = "UPI";
+        amountPaise = args[1] ? parseRupeesToPaise(args[1]) : 0;
+      } else if (sub === "swap" && args.length >= 4) {
+        amountPaise = parseRupeesToPaise(args[1]);
+        const f = args[2].toUpperCase();
+        const t = args[3].toUpperCase();
+        if ((f === "UPI" || f === "CASH") && (t === "UPI" || t === "CASH") && f !== t) {
+          fromMethod = f;
+          toMethod = t;
+        }
+      }
+
+      if (!fromMethod || !toMethod || amountPaise <= 0) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: [
+            `<b>Pool Bucket Swap</b>`,
+            `• <code>/pool atm 3000</code> — Move ₹3,000 from UPI → Cash`,
+            `• <code>/pool bank 2000</code> — Move ₹2,000 from Cash → UPI`,
+            `• <code>/pool swap 3000 upi cash</code>`,
+          ].join("\n"),
+        });
+      }
+
+      const swapId = await ledger.recordKittySwap(evt.id, fromMethod, toMethod, amountPaise);
+      const summary = await ledger.getPoolSummary(evt.id);
+      const upiLeft = summary?.upiLeft ?? 0;
+      const cashLeft = summary?.cashLeft ?? 0;
+
+      const cardText = renderKittySwapCard({
+        swapId,
+        eventTag: evt.tag,
+        fromMethod,
+        toMethod,
+        amountPaise,
+        upiLeft,
+        cashLeft,
+      });
+
+      const sent = await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: cardText,
+        reply_markup: swapOwnerKeyboard(swapId),
+        silent: true,
+      });
+
+      const mirror = await mirrors.getByEventId(evt.id);
+      ctx.waitUntil(
+        (async () => {
+          let mirrorMsgId: number | null = null;
+          if (mirror) {
+            const mSent = await sendToEventGroupWithRecovery({ env, tg, ws, mirror, text: cardText, silent: true });
+            if (mSent.ok && mSent.result?.message_id) mirrorMsgId = mSent.result.message_id;
+          }
+          await ledger.setSwapMessages(swapId, sent.result?.message_id ?? null, mirrorMsgId);
+
+          // Context-aware shortfall card if source bucket dropped negative
+          const bucketAfter = fromMethod === "UPI" ? upiLeft : cashLeft;
+          if (bucketAfter < 0 && ws.supergroup_id) {
+            const deficitPaise = Math.abs(bucketAfter);
+            const sfToken = await actions.stagePendingAction({
+              prefix: "ACT",
+              actionType: "SHORTFALL",
+              actorTelegramId: msg.from!.id,
+              ttlSeconds: SHORTFALL_TTL_SECONDS,
+              payload: {
+                kind: "SWAP",
+                eventId: evt.id,
+                method: fromMethod,
+                deficitPaise,
+              },
+            });
+            await tg.sendMessage({
+              chat_id: ws.supergroup_id,
+              message_thread_id: evt.thread_id,
+              text: renderSwapShortfallCard({
+                fromMethod: fromMethod!,
+                toMethod: toMethod!,
+                amountPaise,
+                deficitPaise,
+              }),
+              reply_markup: swapShortfallKeyboard(sfToken, deficitPaise, fromMethod!),
+              silent: false,
+            });
+          }
+
+          await logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "POOL_SWAP",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "SWP",
+            refId: swapId,
+            details: `swapped ${formatINR(amountPaise)} ${fromMethod} -> ${toMethod} in ${evt.tag}`,
+          });
+        })()
+      );
+
+      return new Response("OK");
+    }
+
     const summary = await ledger.getPoolSummary(evt.id);
     if (!summary) return new Response("OK");
     return TelegramClient.webhookResponse("sendMessage", {
@@ -957,7 +1060,7 @@ export async function handleCommand(
       });
     }
     const { members, totalSpendPaise, ledgerVersion } = await ledger.calculateEventNetBalances(evt.id);
-    const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+    const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
     const openRows = await settlements.syncOpenTransfers(evt.id, evt.tag, transfers, ledgerVersion);
 
     return TelegramClient.webhookResponse("sendMessage", {
@@ -969,9 +1072,10 @@ export async function handleCommand(
         memberLabels: members.map((m) => m.label),
         transfers: openRows,
         parityDeltaPaise,
+        parityAllowed,
         tone: ws.tone,
       }),
-      reply_markup: settlementOverviewKeyboard(evt.id, openRows),
+      reply_markup: settlementOverviewKeyboard(evt.id, openRows.length > 0, true),
     });
   }
 
@@ -991,7 +1095,7 @@ export async function handleCommand(
       ledger.calculateEventNetBalances(evt.id),
       ledger.getEventCategoryBreakdown(evt.id),
     ]);
-    const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+    const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
     const openRows = await settlements.syncOpenTransfers(evt.id, evt.tag, transfers, ledgerVersion);
     const report = buildShareableTripReport({
       summary,
@@ -999,6 +1103,7 @@ export async function handleCommand(
       members,
       transfers: openRows,
       parityDeltaPaise,
+      parityAllowed,
     });
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,

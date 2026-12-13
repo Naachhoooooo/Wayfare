@@ -1,4 +1,4 @@
-// Wayfare v3.1 Inline Keyboard Builders
+// Wayfare v3.2 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
 // Layout Policy (mobile-first ergonomics):
@@ -17,7 +17,6 @@ import {
   ParticipantRecord,
   PaymentMethod,
   PaymentSource,
-  SettlementRecord,
   Tone,
 } from "../types/domain";
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
@@ -44,7 +43,6 @@ function layoutPickerButtons(
   footerButton: InlineKeyboardButton
 ): InlineKeyboardButton[][] {
   const totalCount = items.length + 1;
-  // Rule: 3 or 4 buttons total always stack vertically; also stack vertically if any label is long
   const stackAll =
     totalCount <= 4 || items.some((b) => b.text.length > SHORT_PAIR_MAX_LEN);
 
@@ -100,7 +98,7 @@ export function personalSlipKeyboard(
   return { inline_keyboard: rows };
 }
 
-// 4 buttons (Kitty non-pending without receipt) -> strictly vertical
+// 4 buttons (Pool non-pending without receipt) -> strictly vertical
 // 5+ buttons -> full-width dynamic toggles, compact short secondary pair, clear vertical primary/destructive rows
 export function tripSlipOwnerKeyboard(params: {
   txId: string;
@@ -112,7 +110,7 @@ export function tripSlipOwnerKeyboard(params: {
 }): InlineKeyboardMarkup {
   const { txId, payerLabel, paymentSource, paymentMethod, receiptUrl, pendingApproval } = params;
   const sourceLabel =
-    paymentSource === "KITTY" ? `Kitty (${paymentMethod})` : "Pocket";
+    paymentSource === "KITTY" ? `Pool (${paymentMethod})` : "Pocket";
 
   const hasPayerToggle = paymentSource === "PERSONAL";
   const hasReceipt = Boolean(receiptUrl);
@@ -205,6 +203,23 @@ export function payerPickerKeyboard(txId: string, participants: ParticipantRecor
       text: "← Back",
       callback_data: `${CB.TX_CAT_BACK}${txId}`,
     }),
+  };
+}
+
+// Members panel: clean single Refresh button
+export function membersPanelKeyboard(eventId: number): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "Refresh", callback_data: `${CB.MEM_REF}${eventId}` }]],
+  };
+}
+
+// Retroactive full-group expense prompt -> 2 long confirmation buttons stacked vertically
+export function retroSplitKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Include in Previous Expenses", callback_data: `${CB.MEM_RETRO_YES}${token}` }],
+      [{ text: "New Expenses Only", callback_data: `${CB.MEM_RETRO_NO}${token}` }],
+    ],
   };
 }
 
@@ -306,8 +321,7 @@ export function undoWipeKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// 3-Level Event Navigation (Pool <-> Settlement <-> Transfer Detail)
-// 3 buttons -> strictly vertical
+// Event Status / Pool -> 3 buttons -> strictly vertical
 export function poolStatusKeyboard(eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -318,53 +332,38 @@ export function poolStatusKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// 3-4 buttons total (0 or 1 transfer) -> strictly vertical; 5+ buttons -> short Refresh | Back pair at bottom
+// Settlement Summary -> 3 or 4 buttons -> strictly vertical
 export function settlementOverviewKeyboard(
   eventId: number,
-  transfers: SettlementRecord[]
+  hasTransfers: boolean,
+  isOwnerContext = true
 ): InlineKeyboardMarkup {
-  const visibleTransfers = transfers.slice(0, 12);
-  const rows: InlineKeyboardButton[][] = visibleTransfers.map((t) => [
-    {
-      text: `${t.from_label} → ${t.to_label} · ${formatINR(t.amount_paise)}`,
-      callback_data: `${CB.NAV_SPLIT}${t.id}`,
-    },
-  ]);
-
-  const totalButtons = visibleTransfers.length + 3;
-  rows.push([{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }]);
-
-  if (totalButtons <= 4) {
-    rows.push([{ text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` }]);
-    rows.push([{ text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` }]);
-  } else {
-    rows.push([
-      { text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` },
-      { text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` },
-    ]);
-  }
-  return { inline_keyboard: rows };
-}
-
-// 1 or 3 buttons -> strictly vertical
-export function splitDetailUnpaidKeyboard(params: {
-  settlementId: string;
-  eventId: number;
-  amountPaise: number;
-  isOwnerContext: boolean;
-}): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [];
-  if (params.isOwnerContext) {
-    rows.push([
-      { text: `Mark Paid · ${formatINR(params.amountPaise)}`, callback_data: `${CB.PAY}${params.settlementId}` },
-    ]);
-    rows.push([{ text: "Post Reminder", callback_data: `${CB.REMIND_SET}${params.settlementId}` }]);
+  if (hasTransfers && isOwnerContext) {
+    rows.push([{ text: "Send Settlement Cards", callback_data: `${CB.SET_CARDS}${eventId}` }]);
   }
-  rows.push([{ text: "← Back", callback_data: `${CB.NAV_SETTLE}${params.eventId}` }]);
+  rows.push([{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }]);
+  rows.push([{ text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` }]);
+  rows.push([{ text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` }]);
   return { inline_keyboard: rows };
 }
 
-// 1 button or 2 short buttons ("Undo" + "← Back") side-by-side
+// Individual Settlement Card -> 3 buttons -> strictly vertical (per-settlement Mute only)
+export function individualSettlementKeyboard(params: {
+  settlementId: string;
+  amountPaise: number;
+  isMuted: boolean;
+}): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: `Mark Paid · ${formatINR(params.amountPaise)}`, callback_data: `${CB.PAY}${params.settlementId}` }],
+      [{ text: "Send to Event Group", callback_data: `${CB.SET_SEND}${params.settlementId}` }],
+      [{ text: params.isMuted ? "Unmute" : "Mute", callback_data: `${CB.SET_MUTE}${params.settlementId}` }],
+    ],
+  };
+}
+
+// Legacy detail helper retained for cleared cards: 1 button or 2 short buttons side-by-side
 export function splitDetailClearedKeyboard(params: {
   settlementId: string;
   eventId: number;
@@ -395,7 +394,7 @@ export function tripReportKeyboard(eventId: number, includeCsv: boolean): Inline
   };
 }
 
-// Mirror Pairing (M37) & Active Control (M37B) — 2-3 buttons -> strictly vertical
+// Mirror Pairing (2-3 buttons -> vertical) & Active Control (4 buttons -> strictly vertical)
 export function mirrorPairingKeyboard(params: {
   token: string;
   mode: MirrorMode;
@@ -424,12 +423,13 @@ export function mirrorActiveKeyboard(eventId: number, mode: MirrorMode): InlineK
     inline_keyboard: [
       [{ text: `Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_MODE}${eventId}` }],
       [{ text: "Post Live Summary", callback_data: `${CB.MIR_POST}${eventId}` }],
+      [{ text: "Test Connection", callback_data: `${CB.MIR_TEST}${eventId}` }],
       [{ text: "Unlink & Leave Group", callback_data: `${CB.MIR_UNLINK}${eventId}` }],
     ],
   };
 }
 
-// Receipts (M41, M42, M27) — 2 buttons with long primary & destructive reject -> vertical
+// Receipts — 2 buttons with long primary & destructive reject -> vertical
 export function receiptVerifyKeyboard(token: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -451,11 +451,11 @@ export function receiptJumpKeyboard(url: string): InlineKeyboardMarkup {
   };
 }
 
-// Topic Onboarding (3 buttons -> vertical), Topic Closed (2 long buttons -> vertical), Tone (3 -> vertical), Reminders (3 -> vertical)
+// Topic Onboarding (3 buttons -> vertical), Topic Closed (2 long buttons -> vertical), Tone (3 -> vertical)
 export function topicOnboardingKeyboard(threadId: number, eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "Set ₹10k Cap", callback_data: `${CB.EVT_CAP}${threadId}:1000000` }],
+      [{ text: "Set ₹10k Budget", callback_data: `${CB.EVT_CAP}${threadId}:1000000` }],
       [{ text: "Event Status", callback_data: `${CB.NAV_POOL}${eventId}` }],
       [{ text: "Disconnect Topic", callback_data: `${CB.EVT_UNTRACK}${threadId}` }],
     ],
@@ -483,18 +483,16 @@ export function toneSelectorKeyboard(activeTone: Tone): InlineKeyboardMarkup {
   };
 }
 
-// 3 buttons -> strictly vertical
+// Automated Settlement Reminder Card -> 2 vertical buttons (NO Mute All; clean per-settlement Mute only)
 export function splitReminderKeyboard(
   settlementId: string,
-  eventId: number,
-  eventTag: string,
-  amountPaise: number
+  amountPaise: number,
+  isMuted = false
 ): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [{ text: `Mark Paid · ${formatINR(amountPaise)}`, callback_data: `${CB.PAY}${settlementId}` }],
-      [{ text: `Mute ${eventTag}`, callback_data: `${CB.OPT_MUTE}${eventId}` }],
-      [{ text: "Mute All", callback_data: CB.OPT_OFF }],
+      [{ text: isMuted ? "Unmute" : "Mute", callback_data: `${CB.SET_MUTE}${settlementId}` }],
     ],
   };
 }

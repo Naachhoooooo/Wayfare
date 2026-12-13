@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     category TEXT NOT NULL,
     description TEXT NOT NULL,
     is_personal INTEGER NOT NULL DEFAULT 0,
+    split_mode TEXT NOT NULL DEFAULT 'ALL' CHECK (split_mode IN ('ALL', 'CUSTOM')),
     expense_date TEXT NOT NULL, -- 'YYYY-MM-DD' in IST
     approval_status TEXT NOT NULL DEFAULT 'APPROVED' CHECK (approval_status IN ('APPROVED', 'PENDING', 'REJECTED')),
     parent_tx_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
@@ -162,6 +163,7 @@ CREATE TABLE IF NOT EXISTS settlements (
     to_participant_id INTEGER NOT NULL REFERENCES event_participants(id),
     amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
     status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'SETTLED', 'SUPERSEDED')),
+    is_muted INTEGER NOT NULL DEFAULT 0,
     ledger_version INTEGER NOT NULL,
     settled_at DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP

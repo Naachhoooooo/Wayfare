@@ -40,6 +40,26 @@ export class UsersRepo {
       .first<UserRecord>();
   }
 
+  async ensureByTelegramId(telegramId: number, fallbackName?: string): Promise<UserRecord> {
+    const existing = await this.findByTelegramId(telegramId);
+    if (existing) return existing;
+
+    const label = (fallbackName || `User ${telegramId}`).trim();
+    const row = await this.db
+      .prepare(
+        `INSERT INTO users (telegram_id, username, first_name)
+         VALUES (?, NULL, ?)
+         ON CONFLICT(telegram_id) DO UPDATE SET
+           first_name = users.first_name
+         RETURNING id, telegram_id, username, first_name, reminder_opt_in`
+      )
+      .bind(telegramId, label)
+      .first<UserRecord>();
+
+    if (!row) throw new Error(`Failed to ensure Telegram user ${telegramId}`);
+    return row;
+  }
+
   async findByUsername(username: string): Promise<UserRecord | null> {
     const clean = username.replace(/^@/, "").trim().toLowerCase();
     if (!clean) return null;

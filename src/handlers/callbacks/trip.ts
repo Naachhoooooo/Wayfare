@@ -18,21 +18,22 @@ import { EventMirrorRecord, KittyMethod, UserRecord, WorkspaceConfig } from "../
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderDepositCard,
+  renderEventGroupSettlementCard,
+  renderIndividualSettlementCard,
   renderPoolStatusCard,
   renderSettlementOverviewCard,
   renderSplitDetailClearedCard,
-  renderSplitDetailUnpaidCard,
   renderSplitReminderCard,
   renderTripExpenseSlip,
 } from "../../ui/cards";
 import { escapeHTML } from "../../ui/html";
 import {
   depositOwnerKeyboard,
+  individualSettlementKeyboard,
   poolStatusKeyboard,
   settlementOverviewKeyboard,
   shortfallMemberPickerKeyboard,
   splitDetailClearedKeyboard,
-  splitDetailUnpaidKeyboard,
   splitReminderKeyboard,
   tripReportKeyboard,
   tripSlipMirrorKeyboard,
@@ -73,7 +74,7 @@ export async function handleTripCallbacks(params: {
       return;
     }
     const { members, totalSpendPaise, ledgerVersion } = await ledger.calculateEventNetBalances(event.id);
-    const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+    const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
     const openRows = await settlements.syncOpenTransfers(event.id, event.tag, transfers, ledgerVersion);
 
     const res = await tg.safeEditMessageText({
@@ -85,9 +86,10 @@ export async function handleTripCallbacks(params: {
         memberLabels: members.map((m) => m.label),
         transfers: openRows,
         parityDeltaPaise,
+        parityAllowed,
         tone: ws.tone,
       }),
-      reply_markup: settlementOverviewKeyboard(event.id, openRows),
+      reply_markup: settlementOverviewKeyboard(event.id, openRows.length > 0, isOwnerContext),
     });
     await tg.answerCallbackQuery(cq.id, res.unchanged ? toastOnUnchanged || "Already up to date" : undefined);
   }
@@ -125,7 +127,140 @@ export async function handleTripCallbacks(params: {
     return true;
   }
 
-  // Level 3: Transfer Detail
+  // Send Individual Per-Transfer Settlement Cards (Owner Only)
+  if (data.startsWith(CB.SET_CARDS)) {
+    if (!isOwnerContext) {
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can manage settlement cards.", true);
+      return true;
+    }
+    const eventId = Number.parseInt(data.slice(CB.SET_CARDS.length), 10);
+    const event = Number.isInteger(eventId) ? await events.getById(eventId) : null;
+    if (!event) {
+      await tg.answerCallbackQuery(cq.id, "Event is archived or unavailable.", true);
+      return true;
+    }
+
+    const { members, ledgerVersion } = await ledger.calculateEventNetBalances(event.id);
+    const { transfers } = computeMinCashFlow(members);
+    const openRows = await settlements.syncOpenTransfers(event.id, event.tag, transfers, ledgerVersion);
+
+    if (openRows.length === 0) {
+      await tg.answerCallbackQuery(cq.id, "All settled — no pending transfers.", true);
+      return true;
+    }
+
+    for (const s of openRows) {
+      const debtorNet = members.find((m) => m.participantId === s.from_participant_id);
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text: renderIndividualSettlementCard(s, debtorNet),
+        reply_markup: individualSettlementKeyboard({
+          settlementId: s.id,
+          amountPaise: s.amount_paise,
+          isMuted: s.is_muted === 1,
+        }),
+        silent: true,
+      });
+    }
+
+    await tg.answerCallbackQuery(
+      cq.id,
+      `Sent ${openRows.length} settlement card${openRows.length === 1 ? "" : "s"}`
+    );
+    return true;
+  }
+
+  // Send Individual Settlement Card to Linked Event Group (Owner Only)
+  if (data.startsWith(CB.SET_SEND)) {
+    if (!ownerActor) {
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can send cards to the Event Group.", true);
+      return true;
+    }
+    const settlementId = data.slice(CB.SET_SEND.length);
+    const s = await settlements.getById(settlementId);
+    if (!s || s.status !== "OPEN") {
+      await tg.answerCallbackQuery(cq.id, "Transfer is no longer open.", true);
+      return true;
+    }
+
+    const mirror = await mirrors.getByEventId(s.event_id);
+    if (!mirror) {
+      await tg.answerCallbackQuery(cq.id, "No Event Group connected. Run /mirror to link one.", true);
+      return true;
+    }
+
+    const { members } = await ledger.calculateEventNetBalances(s.event_id);
+    const debtorNet = members.find((m) => m.participantId === s.from_participant_id);
+    const sent = await sendToEventGroupWithRecovery({
+      env,
+      tg,
+      ws,
+      mirror,
+      text: renderEventGroupSettlementCard(s, debtorNet),
+      silent: false,
+    });
+
+    await tg.answerCallbackQuery(
+      cq.id,
+      sent.ok ? "Sent to Event Group" : "Could not deliver to Event Group.",
+      !sent.ok
+    );
+    return true;
+  }
+
+  // Per-Settlement Mute / Unmute Toggle (Owner Only)
+  if (data.startsWith(CB.SET_MUTE)) {
+    if (!ownerActor) {
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can mute settlements.", true);
+      return true;
+    }
+    const settlementId = data.slice(CB.SET_MUTE.length);
+    const isMuted = await settlements.toggleMute(settlementId);
+    if (isMuted === null) {
+      await tg.answerCallbackQuery(cq.id, "Settlement not found.", true);
+      return true;
+    }
+
+    const s = await settlements.getById(settlementId);
+    if (s && s.status === "OPEN") {
+      if (inRemindersTopic) {
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: renderSplitReminderCard({
+            settlementId: s.id,
+            eventTag: s.event_tag,
+            debtorLabel: s.from_label,
+            creditorLabel: s.to_label,
+            amountPaise: s.amount_paise,
+            createdAt: s.created_at,
+            tone: ws.tone,
+            isMuted,
+          }),
+          reply_markup: splitReminderKeyboard(s.id, s.amount_paise, isMuted),
+        });
+      } else {
+        const { members } = await ledger.calculateEventNetBalances(s.event_id);
+        const debtorNet = members.find((m) => m.participantId === s.from_participant_id);
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: renderIndividualSettlementCard(s, debtorNet),
+          reply_markup: individualSettlementKeyboard({
+            settlementId: s.id,
+            amountPaise: s.amount_paise,
+            isMuted,
+          }),
+        });
+      }
+    }
+
+    await tg.answerCallbackQuery(cq.id, isMuted ? "Muted this settlement" : "Unmuted this settlement");
+    return true;
+  }
+
+  // Legacy Level 3 Transfer Detail fallback
   if (data.startsWith(CB.NAV_SPLIT)) {
     const settlementId = data.slice(CB.NAV_SPLIT.length);
     const s = await settlements.getById(settlementId);
@@ -159,19 +294,20 @@ export async function handleTripCallbacks(params: {
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
-      text: renderSplitDetailUnpaidCard(s, debtorNet),
-      reply_markup: splitDetailUnpaidKeyboard({
-        settlementId: s.id,
-        eventId: s.event_id,
-        amountPaise: s.amount_paise,
-        isOwnerContext,
-      }),
+      text: isOwnerContext ? renderIndividualSettlementCard(s, debtorNet) : renderEventGroupSettlementCard(s, debtorNet),
+      reply_markup: isOwnerContext
+        ? individualSettlementKeyboard({
+            settlementId: s.id,
+            amountPaise: s.amount_paise,
+            isMuted: s.is_muted === 1,
+          })
+        : { inline_keyboard: [[{ text: "← Back", callback_data: `${CB.NAV_SETTLE}${s.event_id}` }]] },
     });
     await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
-  // Shareable Trip Report (M26)
+  // Shareable Event Report
   if (data.startsWith(CB.TRIP_REPORT)) {
     const eventId = Number.parseInt(data.slice(CB.TRIP_REPORT.length), 10);
     if (!Number.isInteger(eventId) || (activeMirror && activeMirror.event_id !== eventId)) {
@@ -187,7 +323,7 @@ export async function handleTripCallbacks(params: {
       ledger.calculateEventNetBalances(eventId),
       ledger.getEventCategoryBreakdown(eventId),
     ]);
-    const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+    const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
     const openRows = await settlements.syncOpenTransfers(eventId, summary.tag, transfers, ledgerVersion);
     const report = buildShareableTripReport({
       summary,
@@ -195,6 +331,7 @@ export async function handleTripCallbacks(params: {
       members,
       transfers: openRows,
       parityDeltaPaise,
+      parityAllowed,
     });
 
     await tg.sendMessage({
@@ -329,19 +466,19 @@ export async function handleTripCallbacks(params: {
           amountPaise: s.amount_paise,
           createdAt: s.created_at,
           tone: ws.tone,
+          isMuted: s.is_muted === 1,
         }),
-        reply_markup: splitReminderKeyboard(s.id, s.event_id, s.event_tag, s.amount_paise),
+        reply_markup: splitReminderKeyboard(s.id, s.amount_paise, s.is_muted === 1),
       });
     } else {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: renderSplitDetailUnpaidCard(s, debtorNet),
-        reply_markup: splitDetailUnpaidKeyboard({
+        text: renderIndividualSettlementCard(s, debtorNet),
+        reply_markup: individualSettlementKeyboard({
           settlementId: s.id,
-          eventId: s.event_id,
           amountPaise: s.amount_paise,
-          isOwnerContext: true,
+          isMuted: s.is_muted === 1,
         }),
       });
     }
@@ -393,8 +530,9 @@ export async function handleTripCallbacks(params: {
           amountPaise: s.amount_paise,
           createdAt: s.created_at,
           tone: ws.tone,
+          isMuted: s.is_muted === 1,
         }),
-        reply_markup: splitReminderKeyboard(s.id, s.event_id, s.event_tag, s.amount_paise),
+        reply_markup: splitReminderKeyboard(s.id, s.amount_paise, s.is_muted === 1),
         silent: false, // Sounded reminder
       });
     }

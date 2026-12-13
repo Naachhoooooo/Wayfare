@@ -26,7 +26,7 @@ const DICTIONARY: Record<Tone, Record<VoiceKey, string>> = {
     undo_wipe: "Event restored to active ledgers.",
   },
   BOLD: {
-    topic_created: "Event ledger locked in. Set your cap and start logging.",
+    topic_created: "Event ledger locked in. Set your budget and start logging.",
     topic_closed: "Topic closed. Execute final settlement below.",
     topic_reopened: "Event reactivated. Ready for entries.",
     receipt_archived: "Bill verified, stripped from thread, and indexed in Receipts.",

@@ -4,6 +4,24 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-13
+
+### Added
+- **Upgraded `/members` & `/member` workflow**: Clean Event Members panel with `(Event Manager · Linked)`, `(Linked · alias)`, and `(Virtual · alias)` badges, command reference, and a single `[ Refresh ]` button. Supports names, `@usernames`, and numeric Telegram IDs across `/member add`, `/member remove` (soft-deactivates while keeping past ledger math intact), and `/member merge`.
+- **Retroactive full-group expense splitting**: Adding new members to an active event with existing expenses prompts `[ Include in Previous Expenses ]` / `[ New Expenses Only ]`. Confirming re-splits only full-group expenses (`split_mode = 'ALL'`) while keeping custom partial splits (`@mentions` / `only:`) untouched.
+- **Individual per-transfer settlement cards & Send to Event Group**: Redesigned Settlement Summary lists open transfers inline with a single `[ Send Settlement Cards ]` button. Tapping it posts one dedicated card per open transfer with `[ Mark Paid · ₹... ]`, `[ Send to Event Group ]`, and per-settlement `[ Mute ]` / `[ Unmute ]`.
+- **Allowed small rounding parity**: Equal-floor splitting (`₹1,000 / 3 → ₹333.33` each) with small rounding parities up to `₹1.00` allowed cleanly during Min-Cash-Flow settlement while rejecting larger ledger discrepancies.
+- **`/mirror` live `[ Test Connection ]` button**: Sends a diagnostic test card directly to the connected Event Group to verify bot delivery and permissions.
+
+### Changed
+- **Consolidated `Budget` & `Pool` terminology and commands**: Replaced `cap` → **Budget** and `kitty` → **Pool** across all UI cards, buttons, reports, parser keywords (`pool` / `from pool`), and docs. Inside `#Event` topics, `/budget <amount|±delta>` manages the event budget and `/pool [swap|atm|bank]` manages pool status and bucket swaps.
+- **Per-settlement mute only**: Replaced event-level "Mute All" buttons with a dedicated `[ Mute ]` / `[ Unmute ]` toggle scoped strictly to each individual settlement (`settlements.is_muted`).
+- Updated Worker healthcheck response to `Wayfare v3.2 Online`.
+
+### Removed
+- Removed legacy command and parser aliases `/cap`, `/inflate`, `/kitty`, and `#kitty`.
+- Removed `[ Mute All ]` / `[ Mute #Tag ]` buttons from settlement and reminder cards.
+
 ## [3.1.0] - 2026-12-12
 
 ### Added

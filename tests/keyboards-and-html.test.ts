@@ -3,13 +3,25 @@ import { buildShareableTripReport } from "../src/domain/report";
 import { ParticipantRecord, SettlementRecord } from "../src/types/domain";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
+  renderCapAppliedCard,
+  renderCapConfirmCard,
   renderCollabPendingAck,
   renderDepositCard,
+  renderEventGroupSettlementCard,
+  renderHelpCard,
+  renderIndividualSettlementCard,
+  renderKittySwapCard,
+  renderLowKittyAlertCard,
+  renderMembersPanelCard,
   renderMirrorModeNotice,
   renderMirrorPairingCard,
+  renderMirrorTestCard,
   renderMonthlyDashboardCard,
   renderMonthlyDigestCard,
   renderPoolStatusCard,
+  renderRetroSplitPromptCard,
+  renderSettlementOverviewCard,
+  renderSplitReminderCard,
   renderTopicOnboardingCard,
   renderTripExpenseSlip,
   renderWipeConfirmCard,
@@ -23,6 +35,8 @@ import {
   dashboardKeyboard,
   depositOwnerKeyboard,
   expenseShortfallKeyboard,
+  individualSettlementKeyboard,
+  membersPanelKeyboard,
   mirrorActiveKeyboard,
   mirrorPairingKeyboard,
   payerPickerKeyboard,
@@ -30,10 +44,10 @@ import {
   personalSlipKeyboard,
   poolStatusKeyboard,
   receiptVerifyKeyboard,
+  retroSplitKeyboard,
   settlementOverviewKeyboard,
   shortfallMemberPickerKeyboard,
   splitDetailClearedKeyboard,
-  splitDetailUnpaidKeyboard,
   splitReminderKeyboard,
   swapOwnerKeyboard,
   swapShortfallKeyboard,
@@ -66,6 +80,10 @@ function assertStrictlyVerticalWhen3Or4(markup: InlineKeyboardMarkup, label: str
   }
 }
 
+function allButtonLabels(markup: InlineKeyboardMarkup): string[] {
+  return markup.inline_keyboard.flat().map((b) => b.text);
+}
+
 const sampleTransfer: SettlementRecord = {
   id: "SET-77B2D4M9",
   event_id: 9999,
@@ -77,6 +95,7 @@ const sampleTransfer: SettlementRecord = {
   amount_paise: 240000,
   status: "OPEN",
   ledger_version: 5,
+  is_muted: 0,
   settled_at: null,
   created_at: "2026-11-24 00:00:00",
 };
@@ -88,7 +107,7 @@ const sampleMembers: ParticipantRecord[] = [
 ];
 
 describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", () => {
-  it("enforces <= 64 UTF-8 bytes and vertical 3-4 button rule across all keyboard builders", () => {
+  it("enforces <= 64 UTF-8 bytes, vertical 3-4 button rule, and zero Mute All across all keyboard builders", () => {
     const sampleTx = "TX-84K2A9P3";
     const sampleSet = "SET-77B2D4M9";
     const sampleMir = "MIR-8K2M9P3A";
@@ -105,6 +124,8 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["tripSlipMirrorKeyboard", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: true })],
       ["categoryPickerKeyboard", categoryPickerKeyboard(sampleTx)],
       ["payerPickerKeyboard(3)", payerPickerKeyboard(sampleTx, sampleMembers)],
+      ["membersPanelKeyboard", membersPanelKeyboard(9999)],
+      ["retroSplitKeyboard", retroSplitKeyboard(sampleAct)],
       ["shortfallMemberPickerKeyboard(3)", shortfallMemberPickerKeyboard(sampleAct, sampleMembers, false)],
       ["depositOwnerKeyboard", depositOwnerKeyboard("DEP-48A2C9K1", "UPI")],
       ["swapOwnerKeyboard", swapOwnerKeyboard("SWP-72K9M4B1")],
@@ -114,10 +135,11 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["confirmKeyboard", confirmKeyboard(sampleAct, "Confirm Archive")],
       ["undoWipeKeyboard", undoWipeKeyboard(9999)],
       ["poolStatusKeyboard", poolStatusKeyboard(9999)],
-      ["settlementOverviewKeyboard(0)", settlementOverviewKeyboard(9999, [])],
-      ["settlementOverviewKeyboard(1)", settlementOverviewKeyboard(9999, [sampleTransfer])],
-      ["settlementOverviewKeyboard(2)", settlementOverviewKeyboard(9999, [sampleTransfer, { ...sampleTransfer, id: "SET-88C3E5N1" }])],
-      ["splitDetailUnpaidKeyboard", splitDetailUnpaidKeyboard({ settlementId: sampleSet, eventId: 9999, amountPaise: 240000, isOwnerContext: true })],
+      ["settlementOverviewKeyboard(0)", settlementOverviewKeyboard(9999, false, true)],
+      ["settlementOverviewKeyboard(owner,open)", settlementOverviewKeyboard(9999, true, true)],
+      ["settlementOverviewKeyboard(group,open)", settlementOverviewKeyboard(9999, true, false)],
+      ["individualSettlementKeyboard(unmuted)", individualSettlementKeyboard({ settlementId: sampleSet, amountPaise: 240000, isMuted: false })],
+      ["individualSettlementKeyboard(muted)", individualSettlementKeyboard({ settlementId: sampleSet, amountPaise: 240000, isMuted: true })],
       ["splitDetailClearedKeyboard", splitDetailClearedKeyboard({ settlementId: sampleSet, eventId: 9999, includeBack: true, isOwnerContext: true })],
       ["tripReportKeyboard", tripReportKeyboard(9999, true)],
       ["mirrorPairingKeyboard", mirrorPairingKeyboard({ token: sampleMir, mode: "READ_ONLY", botUsername: "wayfare_test_bot" })],
@@ -126,12 +148,17 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["topicOnboardingKeyboard", topicOnboardingKeyboard(42, 9999)],
       ["topicClosedKeyboard", topicClosedKeyboard(9999)],
       ["toneSelectorKeyboard", toneSelectorKeyboard("MINIMAL")],
-      ["splitReminderKeyboard", splitReminderKeyboard(sampleSet, 9999, "#Goa2026", 240000)],
+      ["splitReminderKeyboard(unmuted)", splitReminderKeyboard(sampleSet, 240000, false)],
+      ["splitReminderKeyboard(muted)", splitReminderKeyboard(sampleSet, 240000, true)],
     ];
 
     for (const [name, board] of boards) {
       assertAllCallbackDataWithin64Bytes(board);
       assertStrictlyVerticalWhen3Or4(board, name);
+      for (const label of allButtonLabels(board)) {
+        expect(label, `${name} must not have Mute All`).not.toMatch(/mute all/i);
+        expect(label, `${name} must not use Cap/Kitty`).not.toMatch(/\b(cap|kitty)\b/i);
+      }
     }
   });
 
@@ -144,8 +171,10 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
 
     expect(confirmKeyboard("ACT-1", "Confirm Archive").inline_keyboard).toHaveLength(2);
     expect(receiptVerifyKeyboard("ACT-1").inline_keyboard).toHaveLength(2);
+    expect(retroSplitKeyboard("ACT-1").inline_keyboard).toHaveLength(2);
     expect(swapShortfallKeyboard("ACT-1", 50000, "UPI").inline_keyboard).toHaveLength(2);
     expect(topicClosedKeyboard(1).inline_keyboard).toHaveLength(2);
+    expect(splitReminderKeyboard("SET-1", 240000, false).inline_keyboard).toHaveLength(2);
   });
 
   it("escapes HTML special characters including double quotes", () => {
@@ -158,7 +187,108 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
   });
 });
 
-describe("Wayfare v3.1 Cards: percentages, structured wipe confirmations & Event terminology", () => {
+describe("Wayfare v3.2 Cards: Members, Settlements, Mirror Test, Budget & Pool Terminology", () => {
+  it("renders the /members panel with exact roster format, commands block, and single Refresh button", () => {
+    const card = renderMembersPanelCard({
+      eventTag: "#Goa2026",
+      members: sampleMembers,
+      eventManagerParticipantId: 1,
+    });
+    expect(card).toContain("Event Members</b> · <code>#Goa2026</code>");
+    expect(card).toContain("Active Members (3)");
+    expect(card).toContain("@nachoo (Event Manager · Linked)");
+    expect(card).toContain("Jo (Virtual · jo)");
+    expect(card).toContain("Viz (Virtual · viz)");
+    expect(card).toContain("/member add Name1, Name2");
+    expect(card).toContain("/member remove &lt;username/alias&gt;");
+    expect(card).toContain("/member merge &lt;username/alias&gt; &lt;@username/telegram-id&gt;");
+
+    const kb = membersPanelKeyboard(9999);
+    expect(kb.inline_keyboard).toHaveLength(1);
+    expect(kb.inline_keyboard[0]).toHaveLength(1);
+    expect(kb.inline_keyboard[0][0].text).toBe("Refresh");
+  });
+
+  it("renders retroactive split prompt for newly added event members", () => {
+    const prompt = renderRetroSplitPromptCard({
+      eventTag: "#Goa2026",
+      addedNames: ["Prince"],
+      expenseCount: 4,
+      expenseTotalPaise: 800000,
+    });
+    expect(prompt).toContain("Include in Previous Expenses?");
+    expect(prompt).toContain("4 Full-Group Expenses");
+    expect(prompt).toContain("₹8,000.00");
+    expect(prompt).toContain("Custom partial splits");
+  });
+
+  it("renders redesigned Settlement Summary, individual per-transfer card, and Event Group card", () => {
+    const summary = renderSettlementOverviewCard({
+      eventTag: "#Goa2026",
+      totalSpendPaise: 100000,
+      memberLabels: ["@nachoo", "Jo", "Viz"],
+      transfers: [sampleTransfer],
+      parityDeltaPaise: 1,
+      parityAllowed: true,
+      tone: "MINIMAL",
+    });
+    expect(summary).toContain("Pending Transfers");
+    expect(summary).toContain("Viz</code> → <code>@nachoo");
+    expect(summary).toContain("₹0.01 (Rounding Allowed)");
+    expect(summary).toContain("Send Settlement Cards");
+
+    const overviewKb = settlementOverviewKeyboard(9999, true, true);
+    expect(allButtonLabels(overviewKb)).toEqual([
+      "Send Settlement Cards",
+      "Shareable Report",
+      "Refresh",
+      "← Back",
+    ]);
+
+    const indivCard = renderIndividualSettlementCard(sampleTransfer);
+    expect(indivCard).toContain("Settlement</b> · <code>SET-77B2D4M9</code>");
+    expect(indivCard).toContain("Viz</code> → <code>@nachoo");
+
+    const indivKb = individualSettlementKeyboard({
+      settlementId: sampleTransfer.id,
+      amountPaise: sampleTransfer.amount_paise,
+      isMuted: false,
+    });
+    expect(allButtonLabels(indivKb)).toEqual([
+      "Mark Paid · ₹2,400.00",
+      "Send to Event Group",
+      "Mute",
+    ]);
+
+    const groupCard = renderEventGroupSettlementCard(sampleTransfer);
+    expect(groupCard).toContain("Settlement Due</b> · <code>#Goa2026</code>");
+    expect(groupCard).toContain("owes");
+    expect(groupCard).toContain("Event Manager");
+  });
+
+  it("includes Test Connection in /mirror active panel and renders diagnostic card", () => {
+    const labels = allButtonLabels(mirrorActiveKeyboard(9999, "COLLAB"));
+    expect(labels).toEqual([
+      "Mode: Collab ↻",
+      "Post Live Summary",
+      "Test Connection",
+      "Unlink & Leave Group",
+    ]);
+
+    const testCard = renderMirrorTestCard("#Goa2026", {
+      id: 1,
+      event_id: 9999,
+      mirror_chat_id: "-100123",
+      mirror_title: "Goa Gang",
+      mode: "COLLAB",
+      is_active: 1,
+      last_notice_msg_id: null,
+      last_notice_at: null,
+    });
+    expect(testCard).toContain("Wayfare Connection Test");
+    expect(testCard).toContain("Connected &amp; Ready");
+  });
+
   it("renders category percentages on both Monthly Digest and live Monthly Dashboard", () => {
     const digest = renderMonthlyDigestCard({
       yearMonth: "2026-11",
@@ -193,9 +323,9 @@ describe("Wayfare v3.1 Cards: percentages, structured wipe confirmations & Event
     });
     expect(dash).toContain("Event Shares:");
     expect(dash).toContain("2 active events");
-    expect(dash).toContain("Food</b> — <code>₹5,000.00</code> (50%) · 83% of <code>₹6,000.00</code> cap");
+    expect(dash).toContain("Food</b> — <code>₹5,000.00</code> (50%) · 83% of <code>₹6,000.00</code> budget");
     expect(dash).toContain("Transport</b> — <code>₹3,000.00</code> (30%)");
-    expect(dash).not.toMatch(/Trip/i);
+    expect(dash).not.toMatch(/\b(trip|cap|kitty)\b/i);
   });
 
   it("renders structured Soft Archive and Permanent Purge confirmation cards", () => {
@@ -211,7 +341,6 @@ describe("Wayfare v3.1 Cards: percentages, structured wipe confirmations & Event
     expect(soft).toContain("₹15,200.00");
     expect(soft).toContain("Reversible Anytime");
     expect(soft).toContain("Expires in 60 Seconds");
-    expect(soft).not.toMatch(/Trip/i);
 
     const hard = renderWipeConfirmCard(
       "#Goa2026",
@@ -229,8 +358,28 @@ describe("Wayfare v3.1 Cards: percentages, structured wipe confirmations & Event
     expect(hard).toContain("Expires in 60 Seconds");
   });
 
-  it("uses Event, Event Group, Event Member, and Event Manager across user-facing cards and reports", () => {
+  it("uses Event, Event Manager, Budget, and Pool consistently (zero legacy Trip/Custodian/Cap/Kitty copy)", () => {
+    const sampleSummary = {
+      eventId: 1,
+      tag: "#Goa2026",
+      targetBudget: 2000000,
+      totalSpent: 500000,
+      totalDeposited: 500000,
+      depositedUpi: 500000,
+      depositedCash: 0,
+      kittySpent: 200000,
+      kittySpentUpi: 200000,
+      kittySpentCash: 0,
+      upiLeft: 300000,
+      cashLeft: 0,
+      remainingLiquidity: 300000,
+      custodianName: "@nachoo",
+      memberNames: ["@nachoo", "Jo"],
+      ledgerVersion: 1,
+    };
+
     const cards = [
+      renderHelpCard(),
       renderTopicOnboardingCard({
         tag: "#Goa2026",
         custodianName: "@nachoo",
@@ -248,23 +397,28 @@ describe("Wayfare v3.1 Cards: percentages, structured wipe confirmations & Event
         upiLeft: 500000,
         cashLeft: 0,
       }),
-      renderPoolStatusCard({
-        eventId: 1,
-        tag: "#Goa2026",
-        targetBudget: 2000000,
-        totalSpent: 500000,
-        totalDeposited: 500000,
-        depositedUpi: 500000,
-        depositedCash: 0,
-        kittySpent: 200000,
-        kittySpentUpi: 200000,
-        kittySpentCash: 0,
-        upiLeft: 300000,
-        cashLeft: 0,
-        remainingLiquidity: 300000,
-        custodianName: "@nachoo",
-        memberNames: ["@nachoo", "Jo"],
-        ledgerVersion: 1,
+      renderKittySwapCard({
+        swapId: "SWP-1",
+        eventTag: "#Goa2026",
+        fromMethod: "UPI",
+        toMethod: "CASH",
+        amountPaise: 100000,
+        upiLeft: 200000,
+        cashLeft: 100000,
+      }),
+      renderCapConfirmCard("#Goa2026", 1000000, 1500000),
+      renderCapAppliedCard({ adjId: "ADJ-1", eventTag: "#Goa2026", deltaPaise: 500000, prevCap: 1000000, newCap: 1500000 }),
+      renderPoolStatusCard(sampleSummary),
+      renderLowKittyAlertCard(sampleSummary),
+      renderSplitReminderCard({
+        settlementId: "SET-1",
+        eventTag: "#Goa2026",
+        debtorLabel: "Jo",
+        creditorLabel: "@nachoo",
+        amountPaise: 50000,
+        createdAt: "2026-11-24 00:00:00",
+        tone: "MINIMAL",
+        isMuted: true,
       }),
       renderTripExpenseSlip({
         txId: "TX-1",
@@ -283,44 +437,27 @@ describe("Wayfare v3.1 Cards: percentages, structured wipe confirmations & Event
       renderMirrorModeNotice("#Goa2026", "COLLAB"),
       renderWipedEventCard("#Goa2026"),
       buildShareableTripReport({
-        summary: {
-          eventId: 1,
-          tag: "#Goa2026",
-          targetBudget: 2000000,
-          totalSpent: 500000,
-          totalDeposited: 500000,
-          depositedUpi: 500000,
-          depositedCash: 0,
-          kittySpent: 200000,
-          kittySpentUpi: 200000,
-          kittySpentCash: 0,
-          upiLeft: 300000,
-          cashLeft: 0,
-          remainingLiquidity: 300000,
-          custodianName: "@nachoo",
-          memberNames: ["@nachoo", "Jo"],
-          ledgerVersion: 1,
-        },
+        summary: sampleSummary,
         categories: [{ category: "Food", total_paise: 500000 }],
         members: [],
         transfers: [],
         parityDeltaPaise: 0,
+        parityAllowed: true,
       }),
     ];
 
     for (const c of cards) {
-      expect(c).not.toMatch(/\b(trip|trips|custodian|by admin|admin confirmation|admin verifies)\b/i);
+      expect(c).not.toMatch(/\b(trip|trips|custodian|cap|kitty|inflate|by admin|admin confirmation|admin verifies)\b/i);
     }
 
-    expect(cards[0]).toContain("Event Manager");
-    expect(cards[0]).toContain("Event Members");
-    expect(cards[4]).toContain("Event Manager");
-    expect(cards[5]).toContain("Event Manager");
-    expect(cards[8]).toContain("EVENT SUMMARY — #Goa2026");
+    expect(cards[0]).not.toMatch(/\/cap|\/inflate|\/kitty|#kitty/i);
+    expect(cards[0]).toContain("/pool");
+    expect(cards[0]).toContain("/budget");
+    expect(cards[14]).toContain("EVENT SUMMARY — #Goa2026");
 
     expect(dashboardKeyboard(2).inline_keyboard[2][0].text).toBe("Active Events (2)");
     expect(undoWipeKeyboard(1).inline_keyboard[0][0].text).toBe("Restore Event");
     expect(tripReportKeyboard(1, true).inline_keyboard[0][0].text).toBe("Export Event CSV");
-    expect(topicOnboardingKeyboard(1, 1).inline_keyboard[1][0].text).toBe("Event Status");
+    expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("Set ₹10k Budget");
   });
 });

@@ -18,7 +18,7 @@ export async function generateSpendingCritique(
   }
 ): Promise<string> {
   const fallback =
-    "Spending held steady. Review your top discretionary category before locking next month's cap.";
+    "Spending held steady. Review your top discretionary category before locking next month's budget.";
   const totalPaise = stats.personalPaise + stats.eventSharePaise;
   if (totalPaise <= 0) {
     return "Zero tracked spend last month. Log daily spends consistently to unlock monthly trend notes.";

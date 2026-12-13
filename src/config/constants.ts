@@ -7,6 +7,7 @@ export const MIRROR_RECEIPT_DEDUP_SECONDS = 60;
 export const LOW_KITTY_BURN_THRESHOLD = 0.8;
 export const PROCESSED_UPDATE_RETENTION_HOURS = 48;
 export const AUDIT_LOG_RETENTION_DAYS = 90;
+export const DEFAULT_ALLOWED_PARITY_PAISE = 100; // ₹1.00 small rounding parity tolerance
 
 // Telegram createForumTopic fixed allowed RGB icon colors
 export const TOPIC_COLORS = {
@@ -30,9 +31,14 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "KITTY_SWAP",
   "KITTY_SWAP_UNDO",
   "KITTY_SWAP_RESTORE",
+  "POOL_SWAP",
   "CAP_CHANGE",
+  "BUDGET_CHANGE",
   "CAP_UNDO",
   "CAP_RESTORE",
+  "MEMBER_REMOVE",
+  "MEMBER_MERGE",
+  "MEMBER_RETRO_SPLIT",
   "SETTLE_PAID",
   "SETTLE_UNDO",
   "SOFT_WIPE",
@@ -88,7 +94,7 @@ export const CB = {
   SF_DEP_EXEC: "sf:de:",       // sf:de:<token>:<pid>
   SF_KEEP: "sf:kp:",           // sf:kp:<token>
 
-  // 3-Level Trip Navigation
+  // 3-Level Event Navigation & Per-Transfer Settlement Cards
   NAV_POOL: "nv:pl:",          // nv:pl:<eventId>
   NAV_SETTLE: "nv:st:",        // nv:st:<eventId>
   NAV_SPLIT: "nv:dt:",         // nv:dt:SET-XXXXXXXX
@@ -96,14 +102,23 @@ export const CB = {
   REF_SETTLE: "rf:st:",        // rf:st:<eventId>
   TRIP_REPORT: "tr:rp:",       // tr:rp:<eventId>
   TRIP_CSV: "tr:csv:",         // tr:csv:<eventId>
+  SET_CARDS: "st:cd:",         // st:cd:<eventId> (throw 1 card per transfer)
+  SET_SEND: "st:sn:",          // st:sn:SET-XXXXXXXX (send transfer card to Event Group)
+  SET_MUTE: "st:mt:",          // st:mt:SET-XXXXXXXX (toggle per-settlement mute)
   PAY: "st:py:",               // st:py:SET-XXXXXXXX (OWNER ONLY)
   UNDO_SET: "st:un:",          // st:un:SET-XXXXXXXX (OWNER ONLY)
   REMIND_SET: "st:rm:",        // st:rm:SET-XXXXXXXX
+
+  // Members panel & retroactive split prompt
+  MEM_REF: "mb:rf:",           // mb:rf:<eventId>
+  MEM_RETRO_YES: "mb:ry:",     // mb:ry:<token>
+  MEM_RETRO_NO: "mb:rn:",      // mb:rn:<token>
 
   // Mirror & Event Group
   MIR_PMODE: "mr:pm:",         // mr:pm:MIR-XXXXXXXX (Pre-link mode toggle on M37)
   MIR_MODE: "mr:md:",          // mr:md:<eventId>    (Post-link mode toggle on M37B)
   MIR_POST: "mr:ps:",          // mr:ps:<eventId>    (Post live summary)
+  MIR_TEST: "mr:ts:",          // mr:ts:<eventId>    (Test live Event Group connection)
   MIR_UNLINK: "mr:ul:",        // mr:ul:<eventId>    (Unlink & leave group)
 
   // Receipts
@@ -120,7 +135,6 @@ export const CB = {
   EVT_CAP: "ev:cp:",           // ev:cp:<threadId>:<paise>
   EVT_UNTRACK: "ev:un:",       // ev:un:<threadId>
   TONE: "tn:",                 // tn:MINIMAL|BOLD|GENZ
-  OPT_MUTE: "op:mt:",          // op:mt:<eventId>
   OPT_OFF: "op:off",
   OPT_ON: "op:on",
   REM_CLEAR: "rm:cl:",         // rm:cl:<remId>

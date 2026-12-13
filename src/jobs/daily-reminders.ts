@@ -75,8 +75,9 @@ export async function runDailyRemindersJob(env: Env, tg: TelegramClient): Promis
         amountPaise: item.amount_paise,
         createdAt: item.created_at,
         tone: ws.tone,
+        isMuted: item.is_muted === 1,
       }),
-      reply_markup: splitReminderKeyboard(item.settlement_id, item.event_id, item.event_tag, item.amount_paise),
+      reply_markup: splitReminderKeyboard(item.settlement_id, item.amount_paise, item.is_muted === 1),
       silent: false, // Sounded reminder
     });
     remindedPids.push(item.from_participant_id);

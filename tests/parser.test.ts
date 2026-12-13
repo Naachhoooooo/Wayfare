@@ -48,11 +48,21 @@ describe("parseExpenseString", () => {
     expect(r2.amountPaise).toBe(90000);
   });
 
-  it("extracts kitty source + cash method and relative yesterday date", () => {
-    const r1 = parseExpenseString("500 fuel from kitty cash", { strictChatFilter: true, nowMs: FIXED_NOW });
+  it("extracts pool source + cash method, ignores removed kitty aliases, and parses relative yesterday date", () => {
+    const r1 = parseExpenseString("500 fuel from pool cash", { strictChatFilter: true, nowMs: FIXED_NOW });
     expect(r1.paymentSource).toBe("KITTY");
     expect(r1.paymentMethod).toBe("CASH");
     expect(r1.amountPaise).toBe(50000);
+    expect(r1.description).toBe("fuel");
+
+    const rPool = parseExpenseString("600 snacks pool", { strictChatFilter: true, nowMs: FIXED_NOW });
+    expect(rPool.paymentSource).toBe("KITTY");
+    expect(rPool.paymentMethod).toBe("UPI");
+    expect(rPool.description).toBe("snacks");
+
+    // Legacy kitty / #kitty aliases were removed in v3.2
+    const legacy = parseExpenseString("500 fuel from kitty", { strictChatFilter: true, nowMs: FIXED_NOW });
+    expect(legacy.paymentSource).toBe("PERSONAL");
 
     const r2 = parseExpenseString("yesterday 400 swiggy", { strictChatFilter: false, nowMs: FIXED_NOW });
     expect(r2.amountPaise).toBe(40000);

@@ -8,6 +8,7 @@ export interface EligibleSplitReminder {
   from_label: string;
   to_label: string;
   amount_paise: number;
+  is_muted: number;
   created_at: string;
 }
 
@@ -40,16 +41,16 @@ export class RemindersRepo {
       .prepare(
         `SELECT s.id as settlement_id, s.event_id, e.tag as event_tag,
                 s.from_participant_id, pf.display_name as from_label,
-                pt.display_name as to_label, s.amount_paise, s.created_at
+                pt.display_name as to_label, s.amount_paise, s.is_muted, s.created_at
          FROM settlements s
          JOIN events e ON s.event_id = e.id
          JOIN event_participants pf ON s.from_participant_id = pf.id
          JOIN event_participants pt ON s.to_participant_id = pt.id
          LEFT JOIN users uf ON pf.user_id = uf.id
          WHERE s.status = 'OPEN'
+           AND s.is_muted = 0
            AND e.status = 'ACTIVE'
            AND COALESCE(uf.reminder_opt_in, 1) = 1
-           AND pf.mute_reminders = 0
            AND (pf.last_reminded_at IS NULL OR pf.last_reminded_at < datetime('now', ?))
          ORDER BY s.created_at ASC
          LIMIT 6`

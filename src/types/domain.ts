@@ -7,6 +7,7 @@ export type EventStatus = "ACTIVE" | "CLOSED" | "ARCHIVED";
 export type ParticipantKind = "USER" | "VIRTUAL";
 export type MirrorMode = "READ_ONLY" | "COLLAB";
 export type ReceiptKind = "PHOTO" | "DOCUMENT";
+export type SplitMode = "ALL" | "CUSTOM";
 export type SettlementStatus = "OPEN" | "SETTLED" | "SUPERSEDED";
 export type PendingActionType =
   | "CAP"
@@ -14,7 +15,8 @@ export type PendingActionType =
   | "HARDWIPE"
   | "MIRROR_PAIR"
   | "RECEIPT_VERIFY"
-  | "SHORTFALL";
+  | "SHORTFALL"
+  | "ADD_RETRO";
 
 export type Category =
   | "Food"
@@ -134,6 +136,7 @@ export interface SettlementRecord {
   to_label: string;
   amount_paise: number;
   status: SettlementStatus;
+  is_muted: number;
   ledger_version: number;
   settled_at: string | null;
   created_at: string;

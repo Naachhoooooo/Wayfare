@@ -1,4 +1,4 @@
-// Wayfare v3.1 Telegram HTML Card Catalog (M01 - M43)
+// Wayfare v3.2 Telegram HTML Card Catalog
 // Data & Ledger Layer stays strictly tone-free; Voice Layer applies only to conversational subtitles.
 
 import { formatINR } from "../domain/money";
@@ -8,6 +8,7 @@ import {
   KittyMethod,
   MirrorMode,
   ParticipantNet,
+  ParticipantRecord,
   PaymentMethod,
   PaymentSource,
   PoolSummary,
@@ -36,7 +37,7 @@ function sharePercent(partPaise: number, totalPaise: number): number {
 }
 
 // ==========================================
-// Group 1: Onboarding & Setup (M01 - M05)
+// Group 1: Onboarding & Setup
 // ==========================================
 export function renderStartCard(configured: boolean): string {
   if (configured) {
@@ -99,28 +100,29 @@ export function renderHelpCard(): string {
     `• <code>2 shawarma 240</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code>`,
     `• <code>/today</code> · <code>/month</code> · <code>/recent</code> · <code>/export</code>`,
     ``,
-    `<b>Pocket &amp; Budgets</b>`,
+    `<b>Pocket &amp; Personal Budgets</b>`,
     `• <code>/pocket 25000</code> — Set monthly income / pocket`,
-    `• <code>/budget 18000</code> — Set monthly spend cap`,
-    `• <code>/budget food 6000</code> — Set category soft cap`,
+    `• <code>/budget 18000</code> — Set monthly spend budget`,
+    `• <code>/budget food 6000</code> — Set category budget`,
     ``,
     `<b>Events &amp; Event Groups</b> <i>(create any #Topic, e.g. #Goa2026)</i>`,
-    `• <code>/member add Jo, Viz</code> — Add virtual event members`,
-    `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks kitty cash</code>`,
+    `• <code>/members</code> · <code>/member add Jo, Viz</code> · <code>/member remove jo</code> · <code>/member merge jo @jo</code>`,
+    `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks pool cash</code>`,
     `• <code>900 cab @jo @viz</code> · <code>900 cab only:@jo @viz</code>`,
-    `• <code>/deposit Jo 5000 [cash|upi]</code> — Add kitty deposit`,
-    `• <code>/kitty swap 3000 upi cash</code> · <code>/kitty atm 3000</code> · <code>/kitty bank 2000</code>`,
-    `• <code>/cap 20000</code> · <code>/pool</code> · <code>/settle</code> · <code>/report</code> · <code>/mirror</code>`,
+    `• <code>/deposit Jo 5000 [cash|upi]</code> — Add pool deposit`,
+    `• <code>/pool</code> · <code>/pool swap 3000 upi cash</code> · <code>/pool atm 3000</code> · <code>/pool bank 2000</code>`,
+    `• <code>/budget 20000</code> · <code>/budget +5000</code> — Set or adjust event budget`,
+    `• <code>/settle</code> · <code>/report</code> · <code>/mirror</code>`,
     ``,
     `<b>Controls &amp; Settings</b>`,
     `• <code>/restore TX-XXXXXXXX</code> — Restore an undone record`,
     `• <code>/wipe</code> · <code>/hardwipe #Tag</code> — Archive or purge an event`,
-    `• <code>/tone</code> · <code>/reminders on|off|mute</code> · <code>/remind 850 note</code> · <code>/config</code>`,
+    `• <code>/tone</code> · <code>/reminders on|off</code> · <code>/remind 850 note</code> · <code>/config</code>`,
   ].join("\n");
 }
 
 // ==========================================
-// Group 2: Dynamic Pinned Dashboard & Budgets (M06 - M09)
+// Group 2: Dynamic Pinned Dashboard & Budgets
 // ==========================================
 export function renderMonthlyDashboardCard(params: {
   yearMonth: string;
@@ -146,11 +148,11 @@ export function renderMonthlyDashboardCard(params: {
   } = params;
 
   const totalSpent = personalPaise + tripSharePaise;
-  const effectiveCap = spendCapPaise > 0 ? spendCapPaise : pocketPaise;
-  const overCap = effectiveCap > 0 && totalSpent > effectiveCap;
-  const headerSuffix = overCap ? ` · <b>Over Cap</b>` : ``;
-  const ratio = effectiveCap > 0 ? totalSpent / effectiveCap : 0;
-  const pct = effectiveCap > 0 ? (ratio * 100).toFixed(1) : "0.0";
+  const effectiveBudget = spendCapPaise > 0 ? spendCapPaise : pocketPaise;
+  const overBudget = effectiveBudget > 0 && totalSpent > effectiveBudget;
+  const headerSuffix = overBudget ? ` · <b>Over Budget</b>` : ``;
+  const ratio = effectiveBudget > 0 ? totalSpent / effectiveBudget : 0;
+  const pct = effectiveBudget > 0 ? (ratio * 100).toFixed(1) : "0.0";
 
   const targetSave =
     pocketPaise > 0 && spendCapPaise > 0 && pocketPaise > spendCapPaise
@@ -162,17 +164,17 @@ export function renderMonthlyDashboardCard(params: {
     statsLines.push(`<b>Monthly Pocket:</b> <code>${escapeHTML(formatINR(pocketPaise))}</code>`);
   }
   if (spendCapPaise > 0) {
-    statsLines.push(`<b>Spend Cap:</b> <code>${escapeHTML(formatINR(spendCapPaise))}</code>${targetSave}`);
+    statsLines.push(`<b>Spend Budget:</b> <code>${escapeHTML(formatINR(spendCapPaise))}</code>${targetSave}`);
   } else if (pocketPaise === 0) {
     statsLines.push(`<b>Monthly Pocket:</b> <i>Not set (/pocket &lt;amount&gt;)</i>`);
   }
 
-  if (overCap) {
+  if (overBudget) {
     statsLines.push(
-      `<b>Total Spent:</b> <code>${escapeHTML(formatINR(totalSpent))}</code> (<code>+${escapeHTML(formatINR(totalSpent - effectiveCap))}</code> over cap)`
+      `<b>Total Spent:</b> <code>${escapeHTML(formatINR(totalSpent))}</code> (<code>+${escapeHTML(formatINR(totalSpent - effectiveBudget))}</code> over budget)`
     );
   } else {
-    const pctStr = effectiveCap > 0 ? ` (<code>${pct}%</code> of cap)` : "";
+    const pctStr = effectiveBudget > 0 ? ` (<code>${pct}%</code> of budget)` : "";
     statsLines.push(`<b>Total Spent:</b> <code>${escapeHTML(formatINR(totalSpent))}</code>${pctStr}`);
   }
 
@@ -181,18 +183,18 @@ export function renderMonthlyDashboardCard(params: {
     `• Event Shares: <code>${escapeHTML(formatINR(tripSharePaise))}</code> (${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"})`
   );
 
-  if (overCap && pocketPaise > 0) {
+  if (overBudget && pocketPaise > 0) {
     const pocketRem = pocketPaise - totalSpent;
     const safeDaily = Math.max(0, Math.floor(pocketRem / Math.max(1, daysLeft)));
     statsLines.push(
       `<b>Pocket Remaining:</b> <code>${escapeHTML(formatINR(pocketRem))}</code>`,
       `<b>Safe Daily (Pocket):</b> <code>${escapeHTML(formatINR(safeDaily))}/day</code> <i>(${daysLeft}d left)</i>`
     );
-  } else if (effectiveCap > 0) {
-    const rem = Math.max(0, effectiveCap - totalSpent);
+  } else if (effectiveBudget > 0) {
+    const rem = Math.max(0, effectiveBudget - totalSpent);
     const safeDaily = Math.floor(rem / Math.max(1, daysLeft));
     statsLines.push(
-      `<b>Cap Remaining:</b> <code>${escapeHTML(formatINR(rem))}</code>`,
+      `<b>Budget Remaining:</b> <code>${escapeHTML(formatINR(rem))}</code>`,
       `<b>Safe Daily Spend:</b> <code>${escapeHTML(formatINR(safeDaily))}/day</code> <i>(${daysLeft}d left)</i>`
     );
   }
@@ -202,16 +204,16 @@ export function renderMonthlyDashboardCard(params: {
     `<blockquote>${statsLines.join("\n")}</blockquote>`,
   ];
 
-  if (effectiveCap > 0) {
-    lines.push(`<b>Cap:</b> <code>${progressBar(ratio)}</code> ${pct}%`);
+  if (effectiveBudget > 0) {
+    lines.push(`<b>Budget:</b> <code>${progressBar(ratio)}</code> ${pct}%`);
   }
 
   if (topCategories.length > 0) {
     const catLines = topCategories.slice(0, 4).map((c) => {
       const share = sharePercent(c.spent_paise, totalSpent);
       if (c.cap_paise && c.cap_paise > 0) {
-        const capPct = Math.round((c.spent_paise / c.cap_paise) * 100);
-        return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%) · ${capPct}% of <code>${escapeHTML(formatINR(c.cap_paise))}</code> cap`;
+        const budgetPct = Math.round((c.spent_paise / c.cap_paise) * 100);
+        return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%) · ${budgetPct}% of <code>${escapeHTML(formatINR(c.cap_paise))}</code> budget`;
       }
       return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%)`;
     });
@@ -230,11 +232,11 @@ export function renderBudgetUpdatedCard(params: {
 }): string {
   const lines = [
     `<b>Monthly Pocket:</b> <code>${escapeHTML(formatINR(params.pocketPaise))}</code>`,
-    `<b>Monthly Spend Cap:</b> <code>${escapeHTML(formatINR(params.spendCapPaise))}</code>`,
+    `<b>Monthly Spend Budget:</b> <code>${escapeHTML(formatINR(params.spendCapPaise))}</code>`,
   ];
   if (params.categoryUpdate) {
     lines.push(
-      `<b>${escapeHTML(params.categoryUpdate.category)} Cap:</b> <code>${escapeHTML(formatINR(params.categoryUpdate.capPaise))}</code>`
+      `<b>${escapeHTML(params.categoryUpdate.category)} Budget:</b> <code>${escapeHTML(formatINR(params.categoryUpdate.capPaise))}</code>`
     );
   }
   return [
@@ -252,7 +254,10 @@ export function renderBudgetThresholdAlertCard(params: {
 }): string {
   const pct = ((params.spentPaise / Math.max(1, params.capPaise)) * 100).toFixed(1);
   const rem = params.capPaise - params.spentPaise;
-  const remLabel = rem >= 0 ? `<b>Remaining:</b> <code>${escapeHTML(formatINR(rem))}</code>` : `<b>Over Cap:</b> <code>+${escapeHTML(formatINR(Math.abs(rem)))}</code>`;
+  const remLabel =
+    rem >= 0
+      ? `<b>Remaining:</b> <code>${escapeHTML(formatINR(rem))}</code>`
+      : `<b>Over Budget:</b> <code>+${escapeHTML(formatINR(Math.abs(rem)))}</code>`;
   return [
     `<b>Budget Notice</b> · <code>${escapeHTML(params.category)}</code>`,
     `<blockquote><b>Spent:</b> <code>${escapeHTML(formatINR(params.spentPaise))}</code> / <code>${escapeHTML(formatINR(params.capPaise))}</code> (<code>${pct}%</code>)\n${remLabel} <i>(${params.daysLeft}d left)</i></blockquote>`,
@@ -260,7 +265,7 @@ export function renderBudgetThresholdAlertCard(params: {
 }
 
 // ==========================================
-// Group 3: Personal & Event Expense Slips (M10, M13, M14, M18, M40)
+// Group 3: Personal & Event Expense Slips
 // ==========================================
 export function renderPersonalExpenseSlip(params: {
   txId: string;
@@ -305,7 +310,7 @@ export function renderTripExpenseSlip(params: {
 
   const sourceLine =
     params.paymentSource === "KITTY"
-      ? `<b>Paid From:</b> Event Kitty (${escapeHTML(params.paymentMethod)})`
+      ? `<b>Paid From:</b> Event Pool (${escapeHTML(params.paymentMethod)})`
       : `<b>Paid By:</b> <code>${escapeHTML(params.payerLabel)}</code> · <i>Out of Pocket</i>`;
 
   const receiptLine = params.hasReceipt ? `\n<b>Receipt:</b> Attached` : "";
@@ -365,7 +370,59 @@ export function renderPeriodSummaryCard(params: {
 }
 
 // ==========================================
-// Group 4: Kitty Deposits, Swaps, Caps & Shortfalls (M19, M20, M21, M35, M36)
+// Group 4: Event Members Panel & Retroactive Split Prompt
+// ==========================================
+export function renderMembersPanelCard(params: {
+  eventTag: string;
+  members: ParticipantRecord[];
+  eventManagerParticipantId: number | null;
+}): string {
+  const memberLines =
+    params.members.length > 0
+      ? params.members.map((m) => {
+          const isManager =
+            params.eventManagerParticipantId !== null && m.id === params.eventManagerParticipantId;
+          if (isManager) {
+            return `• ${escapeHTML(m.display_name)} (Event Manager · Linked)`;
+          }
+          if (m.kind === "USER") {
+            return `• ${escapeHTML(m.display_name)} (Linked · ${escapeHTML(m.alias)})`;
+          }
+          return `• ${escapeHTML(m.display_name)} (Virtual · ${escapeHTML(m.alias)})`;
+        })
+      : ["• No active members yet."];
+
+  return [
+    `<b>Event Members</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    ``,
+    `<b>Active Members (${params.members.length})</b>`,
+    `<blockquote>${memberLines.join("\n")}</blockquote>`,
+    ``,
+    `<b>Commands</b>`,
+    `• <code>/member add Name1, Name2</code>`,
+    `• <code>/member remove &lt;username/alias&gt;</code>`,
+    `• <code>/member merge &lt;username/alias&gt; &lt;@username/telegram-id&gt;</code>`,
+  ].join("\n");
+}
+
+export function renderRetroSplitPromptCard(params: {
+  eventTag: string;
+  addedNames: string[];
+  expenseCount: number;
+  expenseTotalPaise: number;
+}): string {
+  const who = params.addedNames.map((n) => `<code>${escapeHTML(n)}</code>`).join(", ");
+  return [
+    `<b>Include in Previous Expenses?</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    ``,
+    `Should ${who} also bear previous full-group expenses in this event?`,
+    `<blockquote>• ${pluralize(params.expenseCount, "Full-Group Expense", "Full-Group Expenses")}\n• Volume: <code>${escapeHTML(formatINR(params.expenseTotalPaise))}</code></blockquote>`,
+    `<i>Custom partial splits (@mentions / only:) will remain untouched.</i>`,
+  ].join("\n");
+}
+
+// ==========================================
+// Group 5: Pool Deposits, Swaps, Budgets & Shortfalls
 // ==========================================
 export function renderDepositCard(params: {
   depId: string;
@@ -379,10 +436,10 @@ export function renderDepositCard(params: {
 }): string {
   const totalLeft = params.upiLeft + params.cashLeft;
   return [
-    `<b>Kitty Deposit</b> · <code>${escapeHTML(params.depId)}</code>`,
+    `<b>Pool Deposit</b> · <code>${escapeHTML(params.depId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> (<code>${params.paymentMethod}</code>) from <code>${escapeHTML(params.depositorLabel)}</code> into <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Kitty Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code> <i>(UPI ${escapeHTML(formatINR(params.upiLeft))} · Cash ${escapeHTML(formatINR(params.cashLeft))})</i></blockquote>`,
+    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Pool Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code> <i>(UPI ${escapeHTML(formatINR(params.upiLeft))} · Cash ${escapeHTML(formatINR(params.cashLeft))})</i></blockquote>`,
   ].join("\n");
 }
 
@@ -397,10 +454,10 @@ export function renderKittySwapCard(params: {
 }): string {
   const totalLeft = params.upiLeft + params.cashLeft;
   return [
-    `<b>Kitty Swap</b> · <code>${escapeHTML(params.swapId)}</code>`,
+    `<b>Pool Swap</b> · <code>${escapeHTML(params.swapId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> moved <code>${params.fromMethod}</code> → <code>${params.toMethod}</code> in <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(params.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(params.cashLeft))}</code>\n<b>Total Kitty Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code></blockquote>`,
+    `<blockquote><b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(params.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(params.cashLeft))}</code>\n<b>Total Pool Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code></blockquote>`,
   ].join("\n");
 }
 
@@ -413,7 +470,7 @@ export function renderExpenseShortfallCard(params: {
 }): string {
   const bucketLabel = params.method === "CASH" ? "Cash in Hand" : "UPI Pool";
   return [
-    `<b>Kitty Shortfall</b> · <code>${bucketLabel}</code>`,
+    `<b>Pool Shortfall</b> · <code>${bucketLabel}</code>`,
     ``,
     `<code>${escapeHTML(params.txId)}</code> (<code>${escapeHTML(formatINR(params.txAmountPaise))}</code>) exceeded ${bucketLabel} (<code>${escapeHTML(formatINR(Math.max(0, params.availableBeforePaise)))}</code>) by <b>${escapeHTML(formatINR(params.shortfallPaise))}</b>.`,
     `<i>How was the extra ${escapeHTML(formatINR(params.shortfallPaise))} covered?</i>`,
@@ -439,8 +496,8 @@ export function renderCapConfirmCard(eventTag: string, currentCap: number, newCa
   const delta = newCap - currentCap;
   const sign = delta >= 0 ? "+" : "";
   return [
-    `<b>Confirm Cap Change</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<blockquote><b>Current Cap:</b> <code>${escapeHTML(formatINR(currentCap))}</code>\n<b>Adjustment:</b> <code>${sign}${escapeHTML(formatINR(delta))}</code>\n<b>New Cap:</b> <code>${escapeHTML(formatINR(newCap))}</code></blockquote>`,
+    `<b>Confirm Budget Change</b> · <code>${escapeHTML(eventTag)}</code>`,
+    `<blockquote><b>Current Budget:</b> <code>${escapeHTML(formatINR(currentCap))}</code>\n<b>Adjustment:</b> <code>${sign}${escapeHTML(formatINR(delta))}</code>\n<b>New Budget:</b> <code>${escapeHTML(formatINR(newCap))}</code></blockquote>`,
     `<i>Expires in 60 Seconds</i>`,
   ].join("\n");
 }
@@ -454,15 +511,15 @@ export function renderCapAppliedCard(params: {
 }): string {
   const sign = params.deltaPaise >= 0 ? "+" : "";
   return [
-    `<b>Event Cap Updated</b> · <code>${escapeHTML(params.adjId)}</code>`,
+    `<b>Event Budget Updated</b> · <code>${escapeHTML(params.adjId)}</code>`,
     ``,
-    `<code>${escapeHTML(params.eventTag)}</code> cap changed by <b>${sign}${escapeHTML(formatINR(params.deltaPaise))}</b>`,
+    `<code>${escapeHTML(params.eventTag)}</code> budget changed by <b>${sign}${escapeHTML(formatINR(params.deltaPaise))}</b>`,
     `<blockquote><b>Previous:</b> <code>${escapeHTML(formatINR(params.prevCap))}</code>\n<b>Current:</b> <code>${escapeHTML(formatINR(params.newCap))}</code></blockquote>`,
   ].join("\n");
 }
 
 // ==========================================
-// Group 5: 3-Level Event Cards (M22 - M25) & Onboarding (M16, M17)
+// Group 6: Event Onboarding, Pool Status & Settlement Cards
 // ==========================================
 export function renderTopicOnboardingCard(params: {
   tag: string;
@@ -471,26 +528,26 @@ export function renderTopicOnboardingCard(params: {
   targetBudgetPaise: number;
   tone: Tone;
 }): string {
-  const capText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
+  const budgetText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
   return [
     `<b>${escapeHTML(params.tag)}</b> · Event Ledger Active`,
     `<i>${voiceLine(params.tone, "topic_created")}</i>`,
-    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Event Members (${params.memberNames.length}):</b> ${escapeHTML(params.memberNames.join(", "))}\n<b>Target Cap:</b> <code>${escapeHTML(capText)}</code></blockquote>`,
-    `<i>Add event members: /member add Jo, Viz · Log: 1200 dinner · by:jo 500 fuel · 600 snacks kitty</i>`,
+    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Event Members (${params.memberNames.length}):</b> ${escapeHTML(params.memberNames.join(", "))}\n<b>Target Budget:</b> <code>${escapeHTML(budgetText)}</code></blockquote>`,
+    `<i>Add event members: /member add Jo, Viz · Log: 1200 dinner · by:jo 500 fuel · 600 snacks pool</i>`,
   ].join("\n");
 }
 
 export function renderPoolStatusCard(summary: PoolSummary): string {
-  const capRatio = summary.targetBudget > 0 ? summary.totalSpent / summary.targetBudget : 0;
-  const kittyRatio = summary.totalDeposited > 0 ? summary.kittySpent / summary.totalDeposited : 0;
-  const capPct = summary.targetBudget > 0 ? `${(capRatio * 100).toFixed(1)}%` : "0.0%";
-  const kittyPct = summary.totalDeposited > 0 ? `${(kittyRatio * 100).toFixed(1)}%` : "0.0%";
+  const budgetRatio = summary.targetBudget > 0 ? summary.totalSpent / summary.targetBudget : 0;
+  const poolRatio = summary.totalDeposited > 0 ? summary.kittySpent / summary.totalDeposited : 0;
+  const budgetPct = summary.targetBudget > 0 ? `${(budgetRatio * 100).toFixed(1)}%` : "0.0%";
+  const poolPct = summary.totalDeposited > 0 ? `${(poolRatio * 100).toFixed(1)}%` : "0.0%";
 
   return [
     `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`,
-    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(summary.custodianName)}</code>\n<b>Event Members (${summary.memberNames.length}):</b> ${escapeHTML(summary.memberNames.join(", "))}\n<b>Target Cap:</b> <code>${escapeHTML(formatINR(summary.targetBudget))}</code>\n<b>Total Spent:</b> <code>${escapeHTML(formatINR(summary.totalSpent))}</code> (${capPct})\n\n<b>Kitty Collected:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code> <i>(UPI ${escapeHTML(formatINR(summary.depositedUpi))} · Cash ${escapeHTML(formatINR(summary.depositedCash))})</i>\n<b>Kitty Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code> <i>(UPI ${escapeHTML(formatINR(summary.kittySpentUpi))} · Cash ${escapeHTML(formatINR(summary.kittySpentCash))})</i>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code>\n<b>Total Kitty Left:</b> <code>${escapeHTML(formatINR(summary.remainingLiquidity))}</code></blockquote>`,
-    `<b>Cap:</b> <code>${progressBar(capRatio)}</code> ${capPct}`,
-    `<b>Kitty:</b> <code>${progressBar(kittyRatio)}</code> ${kittyPct}`,
+    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(summary.custodianName)}</code>\n<b>Event Members (${summary.memberNames.length}):</b> ${escapeHTML(summary.memberNames.join(", "))}\n<b>Target Budget:</b> <code>${escapeHTML(formatINR(summary.targetBudget))}</code>\n<b>Total Spent:</b> <code>${escapeHTML(formatINR(summary.totalSpent))}</code> (${budgetPct})\n\n<b>Pool Collected:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code> <i>(UPI ${escapeHTML(formatINR(summary.depositedUpi))} · Cash ${escapeHTML(formatINR(summary.depositedCash))})</i>\n<b>Pool Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code> <i>(UPI ${escapeHTML(formatINR(summary.kittySpentUpi))} · Cash ${escapeHTML(formatINR(summary.kittySpentCash))})</i>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code>\n<b>Total Pool Left:</b> <code>${escapeHTML(formatINR(summary.remainingLiquidity))}</code></blockquote>`,
+    `<b>Budget:</b> <code>${progressBar(budgetRatio)}</code> ${budgetPct}`,
+    `<b>Pool:</b> <code>${progressBar(poolRatio)}</code> ${poolPct}`,
     `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
   ].join("\n");
 }
@@ -501,27 +558,46 @@ export function renderSettlementOverviewCard(params: {
   memberLabels: string[];
   transfers: SettlementRecord[];
   parityDeltaPaise: number;
+  parityAllowed?: boolean;
   tone: Tone;
 }): string {
+  const parityAllowed = params.parityAllowed ?? Math.abs(params.parityDeltaPaise) <= 100;
   const parityText =
     params.parityDeltaPaise === 0
-      ? `${formatINR(0)} (Verified)`
-      : `${formatINR(params.parityDeltaPaise)} (Check Ledger)`;
+      ? `${formatINR(0)} (Exact)`
+      : parityAllowed
+        ? `${formatINR(Math.abs(params.parityDeltaPaise))} (Rounding Allowed)`
+        : `${formatINR(params.parityDeltaPaise)} (Check Ledger)`;
+
+  const transferSection =
+    params.transfers.length > 0
+      ? [
+          ``,
+          `<b>Pending Transfers</b>`,
+          `<blockquote>${params.transfers
+            .map(
+              (t, idx) =>
+                `${idx + 1}. <code>${escapeHTML(t.from_label)}</code> → <code>${escapeHTML(t.to_label)}</code> · <b>${escapeHTML(formatINR(t.amount_paise))}</b>${t.is_muted ? " <i>(Muted)</i>" : ""}`
+            )
+            .join("\n")}</blockquote>`,
+        ]
+      : [];
 
   const footer =
     params.transfers.length === 0
       ? `<i>${voiceLine(params.tone, "settled_clean")}</i>`
-      : `<i>Select a transfer below for full math or payment status.</i>`;
+      : `<i>Tap Send Settlement Cards to manage each transfer individually.</i>`;
 
   return [
     `<b>Settlement Summary</b> · <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Event Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Ledger Parity:</b> <code>${escapeHTML(parityText)}</code></blockquote>`,
+    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Event Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Rounding Parity:</b> <code>${escapeHTML(parityText)}</code></blockquote>`,
+    ...transferSection,
     footer,
     `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
   ].join("\n");
 }
 
-export function renderSplitDetailUnpaidCard(
+export function renderIndividualSettlementCard(
   settlement: SettlementRecord,
   debtorNet?: ParticipantNet
 ): string {
@@ -529,19 +605,44 @@ export function renderSplitDetailUnpaidCard(
     ? [
         `<b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>`,
         `<b>Paid Out of Pocket:</b> <code>${escapeHTML(formatINR(debtorNet.paidOutOfPocket))}</code>`,
-        `<b>Kitty Deposited:</b> <code>${escapeHTML(formatINR(debtorNet.kittyDeposited))}</code>`,
-        `<b>Kitty Held (Net):</b> <code>${escapeHTML(formatINR(debtorNet.kittyHeldNet))}</code>`,
+        `<b>Pool Deposited:</b> <code>${escapeHTML(formatINR(debtorNet.kittyDeposited))}</code>`,
+        `<b>Pool Held (Net):</b> <code>${escapeHTML(formatINR(debtorNet.kittyHeldNet))}</code>`,
         `<b>Total Event Share:</b> <code>-${escapeHTML(formatINR(debtorNet.totalShare))}</code>`,
         `<b>Settled So Far:</b> <code>${escapeHTML(formatINR(debtorNet.settledDelta))}</code>`,
         `<b>Net Balance:</b> <code>${escapeHTML(formatINR(debtorNet.balance))}</code>`,
       ].join("\n")
     : `<b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>`;
 
+  const muteSuffix = settlement.is_muted ? ` · <i>Muted</i>` : "";
+
   return [
-    `<b>Transfer Detail</b> · <code>${escapeHTML(settlement.id)}</code>`,
+    `<b>Settlement</b> · <code>${escapeHTML(settlement.id)}</code>${muteSuffix}`,
+    ``,
+    `<code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code> · <b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
+    `<blockquote>${details}</blockquote>`,
+  ].join("\n");
+}
+
+export function renderEventGroupSettlementCard(
+  settlement: SettlementRecord,
+  debtorNet?: ParticipantNet
+): string {
+  const details = debtorNet
+    ? [
+        `<b>Paid Out of Pocket:</b> <code>${escapeHTML(formatINR(debtorNet.paidOutOfPocket))}</code>`,
+        `<b>Pool Deposited:</b> <code>${escapeHTML(formatINR(debtorNet.kittyDeposited))}</code>`,
+        `<b>Total Event Share:</b> <code>-${escapeHTML(formatINR(debtorNet.totalShare))}</code>`,
+        `<b>Net Balance:</b> <code>${escapeHTML(formatINR(debtorNet.balance))}</code>`,
+        `<b>Ref:</b> <code>${escapeHTML(settlement.id)}</code>`,
+      ].join("\n")
+    : `<b>Ref:</b> <code>${escapeHTML(settlement.id)}</code>`;
+
+  return [
+    `<b>Settlement Due</b> · <code>${escapeHTML(settlement.event_tag)}</code>`,
     ``,
     `<code>${escapeHTML(settlement.from_label)}</code> owes <code>${escapeHTML(settlement.to_label)}</code> <b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
     `<blockquote>${details}</blockquote>`,
+    `<i>Once paid, let the Event Manager know so it can be marked cleared.</i>`,
   ].join("\n");
 }
 
@@ -558,7 +659,7 @@ export function renderSplitDetailClearedCard(
 }
 
 // ==========================================
-// Group 6: Event Group Mirroring (M37, M37B, M41, M42)
+// Group 7: Event Group Mirroring
 // ==========================================
 export function renderMirrorPairingCard(params: {
   eventTag: string;
@@ -584,6 +685,15 @@ export function renderMirrorActiveCard(eventTag: string, mirror: EventMirrorReco
   return [
     `<b>Event Group Connected</b> · <code>${escapeHTML(eventTag)}</code>`,
     `<blockquote><b>Event Group:</b> ${escapeHTML(mirror.mirror_title)} (<code>${escapeHTML(mirror.mirror_chat_id)}</code>)\n<b>Mode:</b> <code>${modeLabel}</code>\n<b>Status:</b> Live</blockquote>`,
+  ].join("\n");
+}
+
+export function renderMirrorTestCard(eventTag: string, mirror: EventMirrorRecord): string {
+  const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
+  return [
+    `<b>Wayfare Connection Test</b> · <code>${escapeHTML(eventTag)}</code>`,
+    `<blockquote><b>Status:</b> Connected &amp; Ready\n<b>Mode:</b> <code>${modeLabel}</code>\n<b>Checked At:</b> ${escapeHTML(formatISTNow())}</blockquote>`,
+    `<i>Live updates from ${escapeHTML(eventTag)} are mirroring here normally.</i>`,
   ].join("\n");
 }
 
@@ -635,7 +745,7 @@ export function renderReceiptArchivedReply(txId: string, tone: Tone): string {
 }
 
 // ==========================================
-// Group 7: Alerts, Reminders, Digest, Tone, Wipe, Audit (M30 - M34, M43)
+// Group 8: Alerts, Reminders, Digest, Tone, Wipe, Audit
 // ==========================================
 export function renderWipeConfirmCard(eventTag: string, stats: EventStats, hard: boolean): string {
   if (hard) {
@@ -708,11 +818,13 @@ export function renderSplitReminderCard(params: {
   amountPaise: number;
   createdAt: string;
   tone: Tone;
+  isMuted?: boolean;
 }): string {
   const days = daysSince(params.createdAt);
   const ageText = days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"}`;
+  const muteSuffix = params.isMuted ? ` · <i>Muted</i>` : "";
   return [
-    `<b>Pending Settlement</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    `<b>Pending Settlement</b> · <code>${escapeHTML(params.eventTag)}</code>${muteSuffix}`,
     `<i>${voiceLine(params.tone, "nudge_header")}</i>`,
     `<blockquote><b>From:</b> <code>${escapeHTML(params.debtorLabel)}</code>\n<b>Pay To:</b> <code>${escapeHTML(params.creditorLabel)}</code>\n<b>Amount:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code>\n<b>Age:</b> ${ageText} · <b>Ref:</b> <code>${escapeHTML(params.settlementId)}</code></blockquote>`,
   ].join("\n");
@@ -738,8 +850,8 @@ export function renderLowKittyAlertCard(summary: PoolSummary): string {
       ? ((summary.kittySpent / summary.totalDeposited) * 100).toFixed(0)
       : "100";
   return [
-    `<b>Low Kitty Alert</b> · <code>${escapeHTML(summary.tag)}</code>`,
-    `<blockquote><b>Kitty Used:</b> <code>${pct}%</code>\n<b>Deposited:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code>\n<b>Kitty Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code></blockquote>`,
+    `<b>Low Pool Alert</b> · <code>${escapeHTML(summary.tag)}</code>`,
+    `<blockquote><b>Pool Used:</b> <code>${pct}%</code>\n<b>Deposited:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code>\n<b>Pool Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code></blockquote>`,
     `<i>Top up with /deposit &lt;member&gt; &lt;amount&gt; inside ${escapeHTML(summary.tag)}.</i>`,
   ].join("\n");
 }

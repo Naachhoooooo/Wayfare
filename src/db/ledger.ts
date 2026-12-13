@@ -10,6 +10,7 @@ import {
   PoolSummary,
   ReceiptKind,
   SplitAllocation,
+  SplitMode,
 } from "../types/domain";
 import { CsvTxRow } from "../domain/csv";
 
@@ -28,6 +29,7 @@ export interface TxRecord {
   category: Category;
   description: string;
   is_personal: number;
+  split_mode: SplitMode;
   expense_date: string;
   approval_status: ApprovalStatus;
   parent_tx_id: string | null;
@@ -95,6 +97,7 @@ export class LedgerRepo {
     category: Category;
     description: string;
     isPersonal: boolean;
+    splitMode?: SplitMode;
     expenseDate: string;
     approvalStatus?: ApprovalStatus;
     splitParticipantIds: number[];
@@ -104,15 +107,16 @@ export class LedgerRepo {
   }): Promise<{ txId: string; splits: SplitAllocation[] }> {
     const txId = generateShortId("TX");
     const status = params.approvalStatus ?? "APPROVED";
+    const splitMode: SplitMode = params.splitMode ?? "ALL";
     const stmts: D1PreparedStatement[] = [
       this.db
         .prepare(
           `INSERT INTO transactions (
              id, event_id, paid_by_participant_id, created_by_user_id,
              payment_source, payment_method, amount_paise, category, description,
-             is_personal, expense_date, approval_status, parent_tx_id,
+             is_personal, split_mode, expense_date, approval_status, parent_tx_id,
              source_chat_id, source_thread_id, is_active
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
         )
         .bind(
           txId,
@@ -125,6 +129,7 @@ export class LedgerRepo {
           params.category,
           params.description,
           params.isPersonal ? 1 : 0,
+          splitMode,
           params.expenseDate,
           status,
           params.parentTxId ?? null,
@@ -136,7 +141,7 @@ export class LedgerRepo {
     let splits: SplitAllocation[] = [];
     if (!params.isPersonal) {
       if (params.splitParticipantIds.length === 0) {
-        throw new Error("Trip expense requires at least 1 split participant");
+        throw new Error("Event expense requires at least 1 split participant");
       }
       const seed = txId.charCodeAt(3) + txId.charCodeAt(4);
       splits = splitEvenlyPaise(params.amountPaise, params.splitParticipantIds, seed);
@@ -332,9 +337,9 @@ export class LedgerRepo {
           `INSERT INTO transactions (
              id, event_id, paid_by_participant_id, created_by_user_id,
              payment_source, payment_method, amount_paise, category, description,
-             is_personal, expense_date, approval_status, parent_tx_id,
+             is_personal, split_mode, expense_date, approval_status, parent_tx_id,
              source_chat_id, source_thread_id, is_active
-           ) VALUES (?, ?, ?, ?, 'PERSONAL', ?, ?, ?, ?, 0, ?, 'APPROVED', ?, ?, ?, 1)`
+           ) VALUES (?, ?, ?, ?, 'PERSONAL', ?, ?, ?, ?, 0, ?, ?, 'APPROVED', ?, ?, ?, 1)`
         )
         .bind(
           companionTxId,
@@ -345,6 +350,7 @@ export class LedgerRepo {
           shortfallPaise,
           originalTx.category,
           `${originalTx.description} (shortfall)`,
+          originalTx.split_mode ?? "ALL",
           originalTx.expense_date,
           originalTx.id,
           originalTx.source_chat_id,
@@ -664,6 +670,68 @@ export class LedgerRepo {
     return row?.ledger_version ?? 0;
   }
 
+  async getFullGroupExpenseStats(eventId: number): Promise<{ count: number; totalPaise: number }> {
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*) as c, COALESCE(SUM(amount_paise), 0) as s
+         FROM transactions
+         WHERE event_id = ? AND is_personal = 0 AND is_active = 1
+           AND approval_status = 'APPROVED' AND split_mode = 'ALL'`
+      )
+      .bind(eventId)
+      .first<{ c: number; s: number }>();
+    return { count: row?.c ?? 0, totalPaise: row?.s ?? 0 };
+  }
+
+  async resplitFullGroupExpenses(eventId: number): Promise<{ updatedCount: number; totalPaise: number }> {
+    const [txRes, partRes] = await this.db.batch([
+      this.db
+        .prepare(
+          `SELECT id, amount_paise
+           FROM transactions
+           WHERE event_id = ? AND is_personal = 0 AND is_active = 1
+             AND approval_status = 'APPROVED' AND split_mode = 'ALL'`
+        )
+        .bind(eventId),
+      this.db
+        .prepare("SELECT id FROM event_participants WHERE event_id = ? AND is_active = 1 ORDER BY id ASC")
+        .bind(eventId),
+    ]);
+
+    const txs = txRes.results as { id: string; amount_paise: number }[];
+    const activeIds = (partRes.results as { id: number }[]).map((p) => p.id);
+    if (txs.length === 0 || activeIds.length === 0) {
+      return { updatedCount: 0, totalPaise: 0 };
+    }
+
+    const stmts: D1PreparedStatement[] = [];
+    let totalPaise = 0;
+
+    for (const tx of txs) {
+      totalPaise += tx.amount_paise;
+      const newSplits = splitEvenlyPaise(tx.amount_paise, activeIds);
+      stmts.push(this.db.prepare("DELETE FROM transaction_splits WHERE transaction_id = ?").bind(tx.id));
+      for (const s of newSplits) {
+        stmts.push(
+          this.db
+            .prepare("INSERT INTO transaction_splits (transaction_id, participant_id, amount_paise) VALUES (?, ?, ?)")
+            .bind(tx.id, s.participantId, s.amountPaise)
+        );
+      }
+    }
+
+    stmts.push(
+      this.db.prepare("UPDATE events SET ledger_version = ledger_version + 1 WHERE id = ?").bind(eventId)
+    );
+
+    // D1 batch handles hundreds of statements cleanly; chunk at 80 statements for safety on large events
+    for (let i = 0; i < stmts.length; i += 80) {
+      await this.db.batch(stmts.slice(i, i + 80));
+    }
+
+    return { updatedCount: txs.length, totalPaise };
+  }
+
   async calculateEventNetBalances(eventId: number): Promise<{
     members: ParticipantNet[];
     totalSpendPaise: number;
@@ -920,7 +988,7 @@ export class LedgerRepo {
              AND t.expense_date >= ? AND t.expense_date <= ?
            UNION ALL
            SELECT t.id, t.expense_date, e.tag as scope, t.category, t.description,
-                  COALESCE(payer.display_name, 'Kitty') as paid_by, t.payment_source as source,
+                  COALESCE(payer.display_name, 'Event Pool') as paid_by, t.payment_source as source,
                   t.payment_method as method, t.amount_paise, ts.amount_paise as owner_share_paise
            FROM transaction_splits ts
            JOIN transactions t ON ts.transaction_id = t.id
@@ -941,7 +1009,7 @@ export class LedgerRepo {
     const { results } = await this.db
       .prepare(
         `SELECT t.id, t.expense_date, e.tag as scope, t.category, t.description,
-                COALESCE(ep.display_name, 'Trip Kitty') as paid_by,
+                COALESCE(ep.display_name, 'Event Pool') as paid_by,
                 t.payment_source as source, t.payment_method as method, t.amount_paise
          FROM transactions t
          JOIN events e ON t.event_id = e.id

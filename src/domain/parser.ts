@@ -15,10 +15,9 @@ export function parseExpenseString(
   const text = raw.trim().slice(0, MAX_INPUT_LEN);
   const strict = options.strictChatFilter ?? false;
 
-  // 1. Hashtags (#Goa2026 vs reserved #kitty)
+  // 1. Event Hashtag (#Goa2026)
   const allTags = [...text.matchAll(/#([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
-  const hasKittyHash = allTags.some((t) => t.toLowerCase() === "kitty");
-  const eventTagRaw = allTags.find((t) => t.toLowerCase() !== "kitty");
+  const eventTagRaw = allTags[0];
   const tag = eventTagRaw ? `#${eventTagRaw}` : undefined;
 
   // 2. Payer override: "by:jo" or "@jo paid"
@@ -44,9 +43,9 @@ export function parseExpenseString(
     ...new Set([...working.matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1].toLowerCase())),
   ];
 
-  // 4. Kitty source & payment method (default UPI)
-  const kittyRegex = /\b(?:from\s+)?kitty\b|#kitty\b/i;
-  const paymentSource: PaymentSource = hasKittyHash || kittyRegex.test(working) ? "KITTY" : "PERSONAL";
+  // 4. Event Pool source & payment method (default UPI)
+  const poolRegex = /\b(?:from\s+)?pool\b/i;
+  const paymentSource: PaymentSource = poolRegex.test(working) ? "KITTY" : "PERSONAL";
 
   let paymentMethod: PaymentMethod = "UPI";
   if (/\bcash\b/i.test(working)) paymentMethod = "CASH";
@@ -61,7 +60,7 @@ export function parseExpenseString(
   const scrubbed = working
     .replace(/#[a-zA-Z0-9_-]+/g, " ")
     .replace(/@[a-zA-Z0-9_]+/g, " ")
-    .replace(/\b(?:from\s+)?kitty\b/gi, " ")
+    .replace(/\b(?:from\s+)?pool\b/gi, " ")
     .replace(/\b(?:cash|card|upi|gpay|phonepe|paytm)\b/gi, " ")
     .replace(/\b(?:yesterday|yday|today)\b/gi, " ")
     .replace(/\s+/g, " ")

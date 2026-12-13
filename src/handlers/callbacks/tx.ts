@@ -376,7 +376,7 @@ export async function restoreEntityById(params: {
       actorLabel,
       refType: "ADJ",
       refId: adj.id,
-      details: `restored cap adjustment ${adj.id} (${adj.event_tag})`,
+      details: `restored budget adjustment ${adj.id} (${adj.event_tag})`,
     });
     return true;
   }
@@ -627,7 +627,7 @@ export async function handleTxCallbacks(params: {
     if (updated) {
       await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
     }
-    const label = nextSource === "KITTY" ? `Kitty (${nextMethod})` : "Out of Pocket";
+    const label = nextSource === "KITTY" ? `Pool (${nextMethod})` : "Out of Pocket";
     await tg.answerCallbackQuery(cq.id, `Source: ${label}`);
 
     if (nextSource === "KITTY" && tx.approval_status === "APPROVED") {

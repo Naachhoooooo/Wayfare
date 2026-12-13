@@ -10,7 +10,7 @@ export class SettlementsRepo {
         `SELECT s.id, s.event_id, e.tag as event_tag,
                 s.from_participant_id, pf.display_name as from_label,
                 s.to_participant_id, pt.display_name as to_label,
-                s.amount_paise, s.status, s.ledger_version, s.settled_at, s.created_at
+                s.amount_paise, s.status, s.is_muted, s.ledger_version, s.settled_at, s.created_at
          FROM settlements s
          JOIN events e ON s.event_id = e.id
          JOIN event_participants pf ON s.from_participant_id = pf.id
@@ -29,7 +29,7 @@ export class SettlementsRepo {
         `SELECT s.id, s.event_id, e.tag as event_tag,
                 s.from_participant_id, pf.display_name as from_label,
                 s.to_participant_id, pt.display_name as to_label,
-                s.amount_paise, s.status, s.ledger_version, s.settled_at, s.created_at
+                s.amount_paise, s.status, s.is_muted, s.ledger_version, s.settled_at, s.created_at
          FROM settlements s
          JOIN events e ON s.event_id = e.id
          JOIN event_participants pf ON s.from_participant_id = pf.id
@@ -74,8 +74,8 @@ export class SettlementsRepo {
       stmts.push(
         this.db
           .prepare(
-            `INSERT INTO settlements (id, event_id, from_participant_id, to_participant_id, amount_paise, status, ledger_version)
-             VALUES (?, ?, ?, ?, ?, 'OPEN', ?)`
+            `INSERT INTO settlements (id, event_id, from_participant_id, to_participant_id, amount_paise, status, is_muted, ledger_version)
+             VALUES (?, ?, ?, ?, ?, 'OPEN', 0, ?)`
           )
           .bind(id, eventId, t.fromParticipantId, t.toParticipantId, t.amountPaise, ledgerVersion)
       );
@@ -89,6 +89,7 @@ export class SettlementsRepo {
         to_label: t.toLabel,
         amount_paise: t.amountPaise,
         status: "OPEN",
+        is_muted: 0,
         ledger_version: ledgerVersion,
         settled_at: null,
         created_at: nowIso,
@@ -97,6 +98,20 @@ export class SettlementsRepo {
 
     await this.db.batch(stmts);
     return created.sort((a, b) => b.amount_paise - a.amount_paise || a.id.localeCompare(b.id));
+  }
+
+  async toggleMute(settlementId: string): Promise<boolean | null> {
+    const row = await this.db
+      .prepare(
+        `UPDATE settlements
+         SET is_muted = CASE WHEN is_muted = 1 THEN 0 ELSE 1 END
+         WHERE id = ? AND status = 'OPEN'
+         RETURNING is_muted`
+      )
+      .bind(settlementId)
+      .first<{ is_muted: number }>();
+    if (!row) return null;
+    return row.is_muted === 1;
   }
 
   // Atomic check: returns true only if transition OPEN -> SETTLED actually occurred

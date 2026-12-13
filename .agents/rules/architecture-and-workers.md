@@ -7,15 +7,17 @@
 
 ## Money & Ledger Invariants
 - **Integer paise only**: Every monetary value stored in D1 or passed through domain calculators MUST be an integer in paise (`₹1.00 = 100`). Never store or sum floating-point rupees.
-- **Deterministic penny-exact splitting**: Remainders are allocated deterministically (`src/domain/splitter.ts`) so split sums equal the transaction amount to the exact paise.
-- **₹0.00 ledger parity**: Min-cash-flow settlement (`src/domain/mincashflow.ts`) must reconcile all member balances and kitty custody liabilities with zero drift.
-- **Double-entry kitty**: Track `UPI` and `CASH` pools separately; shortfall splits and swaps must execute atomically.
+- **Equal-floor splitting with allowed small rounding parity**: `splitEvenlyPaise` (`src/domain/splitter.ts`) assigns equal floored shares (`1000 / 3 → ₹333.33` each). `computeMinCashFlow` (`src/domain/mincashflow.ts`) allows small rounding parity up to `DEFAULT_ALLOWED_PARITY_PAISE` (`₹1.00`), while rejecting larger ledger discrepancies.
+- **Full-group vs. custom split preservation**: Every event transaction persists `split_mode` (`ALL` vs `CUSTOM`). When a newly added Event Member opts into bearing previous expenses, ONLY `split_mode = 'ALL'` expenses are re-split—custom partial splits (`@mentions` / `only:`) stay untouched.
+- **Soft-deactivation on member removal**: `/member remove` sets `is_active = 0` so past expenses, deposits, and ledger balances remain intact.
+- **Double-entry Event Pool**: Track `UPI` and `CASH` pool buckets separately; shortfall splits and `/pool swap|atm|bank` transfers execute atomically.
 
 ## Zone Isolation & Zero-Write Foreign Drop
 - **Zone 1 (Owner Private Vault)**: Owner DM or configured private Forum Supergroup (`OWNER_TELEGRAM_ID` verified). Full logging and mutation access.
 - **Zone 2 (Linked Event Groups)**: Active mirror chats in `event_mirrors`. Slashless banter MUST be dropped silently before burning a D1 write on `processed_updates`.
 - **Foreign chats**: Drop silently with 0 D1 writes; auto-leave unauthorized groups via `leaveChat`.
 
-## Zero-Downtime Compatibility
-- **Do not break live production data or active inline buttons**: Keep existing D1 table/column names (`events`, `custodian_participant_id`, etc.) and `CB.*` callback data prefixes stable unless writing an explicit, additive migration (`migrations/0002_*.sql`).
-- **Keep slash commands stable**: Never rename or remove existing commands (`/config`, `/pocket`, `/budget`, `/member`, `/deposit`, `/kitty`, `/cap`, `/inflate`, `/pool`, `/settle`, `/report`, `/mirror`, `/add`, `/wipe`, `/hardwipe`, `/restore`, `/tone`, `/reminders`, `/remind`, `/export`).
+## Commands & Schema Hygiene
+- **Canonical command set**: `/config`, `/pocket`, `/budget` (personal & `#Event`), `/member` / `/members` (`add`, `remove`, `merge`), `/deposit`, `/pool` (`swap`, `atm`, `bank`), `/status`, `/settle`, `/report`, `/mirror`, `/add`, `/wipe`, `/hardwipe`, `/restore`, `/tone`, `/reminders`, `/remind`, `/export`.
+- **Removed legacy aliases**: Do NOT re-introduce `/cap`, `/inflate`, `/kitty`, or `#kitty`. Use `/budget` and `/pool` (`pool` / `from pool` in natural text).
+- **Per-settlement mute**: Muting is strictly per settlement row (`settlements.is_muted`)—never add a "Mute All" button.

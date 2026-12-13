@@ -12,7 +12,7 @@ import { sendToEventGroupWithRecovery } from "../services/mirror";
 import { getOwnerId } from "../services/security";
 import { TelegramClient } from "../services/telegram";
 import { Env } from "../types/env";
-import { EventMirrorRecord, EventRecord, KittyMethod, WorkspaceConfig } from "../types/domain";
+import { EventMirrorRecord, EventRecord, KittyMethod, SplitMode, WorkspaceConfig } from "../types/domain";
 import { TelegramMessage } from "../types/telegram";
 import {
   renderCollabPendingAck,
@@ -262,6 +262,7 @@ export async function handleExpenseMessage(
   }
 
   const effectiveMethod = parsed.paymentSource === "KITTY" && parsed.paymentMethod === "CARD" ? "UPI" : parsed.paymentMethod;
+  const splitMode: SplitMode = parsed.targetAliases.length > 0 || parsed.excludePayer ? "CUSTOM" : "ALL";
 
   const { txId, splits } = await ledger.recordExpenseAtomic({
     eventId: targetEvent.id,
@@ -273,6 +274,7 @@ export async function handleExpenseMessage(
     category: parsed.category,
     description: parsed.description,
     isPersonal: false,
+    splitMode,
     expenseDate: parsed.expenseDate,
     approvalStatus: "APPROVED",
     splitParticipantIds: splitIds,
@@ -445,6 +447,8 @@ export async function handleEventGroupAddCommand(params: {
 
   const effectiveMethod = parsed.paymentSource === "KITTY" && parsed.paymentMethod === "CARD" ? "UPI" : parsed.paymentMethod;
   const approvalStatus = isOwnerActor ? "APPROVED" : "PENDING";
+  const splitMode: SplitMode =
+    (parsed.targetAliases.length > 0 && splitIds.length > 0) || parsed.excludePayer ? "CUSTOM" : "ALL";
 
   const { txId, splits } = await ledger.recordExpenseAtomic({
     eventId: event.id,
@@ -456,6 +460,7 @@ export async function handleEventGroupAddCommand(params: {
     category: parsed.category,
     description: parsed.description,
     isPersonal: false,
+    splitMode,
     expenseDate: parsed.expenseDate,
     approvalStatus,
     splitParticipantIds: splitIds,

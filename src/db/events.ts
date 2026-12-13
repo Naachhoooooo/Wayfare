@@ -1,5 +1,7 @@
 import { EventRecord, EventStats, EventStatus, ParticipantRecord, UserRecord } from "../types/domain";
 import { displayHandle } from "../domain/money";
+import { escapeHTML } from "../ui/html";
+import { UsersRepo } from "./users";
 
 export function normalizeAlias(raw: string): string {
   const clean = raw
@@ -8,6 +10,13 @@ export function normalizeAlias(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, "");
   return clean || "member";
+}
+
+function parseNumericTelegramId(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d{5,15}$/.test(trimmed)) return null;
+  const n = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
 export class EventsRepo {
@@ -134,7 +143,6 @@ export class EventsRepo {
     const label = displayHandle(user.username, user.first_name);
     const alias = normalizeAlias(user.username || user.first_name);
 
-    // If a virtual member already exists with the same alias, promote seamlessly without losing history
     const virtualMatch = await this.db
       .prepare("SELECT * FROM event_participants WHERE event_id = ? AND alias = ?")
       .bind(eventId, alias)
@@ -165,7 +173,7 @@ export class EventsRepo {
     return inserted;
   }
 
-  // Ensures a participant row exists for a Collab Event Group submitter without activating them until owner approves
+  // Ensures a participant row exists for a Collab Event Group submitter without activating them until approved
   async ensurePendingUserParticipant(eventId: number, user: UserRecord): Promise<ParticipantRecord> {
     const byUser = await this.db
       .prepare("SELECT * FROM event_participants WHERE event_id = ? AND user_id = ?")
@@ -195,12 +203,51 @@ export class EventsRepo {
     return inserted;
   }
 
-  async addVirtualMembers(eventId: number, rawNames: string[]): Promise<ParticipantRecord[]> {
+  async addMembersSmart(
+    eventId: number,
+    rawInputs: string[],
+    usersRepo: UsersRepo
+  ): Promise<{ added: ParticipantRecord[]; newlyActivated: ParticipantRecord[] }> {
     const added: ParticipantRecord[] = [];
-    for (const raw of rawNames) {
-      const displayName = raw.trim();
-      if (!displayName) continue;
-      const alias = normalizeAlias(displayName);
+    const newlyActivated: ParticipantRecord[] = [];
+
+    for (const raw of rawInputs) {
+      const token = raw.trim();
+      if (!token) continue;
+
+      const tgId = parseNumericTelegramId(token);
+      if (tgId !== null) {
+        const user = await usersRepo.ensureByTelegramId(tgId);
+        const before = await this.db
+          .prepare("SELECT is_active FROM event_participants WHERE event_id = ? AND user_id = ?")
+          .bind(eventId, user.id)
+          .first<{ is_active: number }>();
+        const member = await this.ensureUserParticipant(eventId, user);
+        added.push(member);
+        if (!before || before.is_active === 0) newlyActivated.push(member);
+        continue;
+      }
+
+      if (token.startsWith("@")) {
+        const knownUser = await usersRepo.findByUsername(token);
+        if (knownUser) {
+          const before = await this.db
+            .prepare("SELECT is_active FROM event_participants WHERE event_id = ? AND user_id = ?")
+            .bind(eventId, knownUser.id)
+            .first<{ is_active: number }>();
+          const member = await this.ensureUserParticipant(eventId, knownUser);
+          added.push(member);
+          if (!before || before.is_active === 0) newlyActivated.push(member);
+          continue;
+        }
+      }
+
+      const alias = normalizeAlias(token);
+      const before = await this.db
+        .prepare("SELECT is_active FROM event_participants WHERE event_id = ? AND alias = ?")
+        .bind(eventId, alias)
+        .first<{ is_active: number }>();
+
       const row = await this.db
         .prepare(
           `INSERT INTO event_participants (event_id, kind, user_id, display_name, alias, is_active)
@@ -210,25 +257,209 @@ export class EventsRepo {
              is_active = 1
            RETURNING *`
         )
-        .bind(eventId, displayName, alias)
+        .bind(eventId, token, alias)
         .first<ParticipantRecord>();
-      if (row) added.push(row);
+      if (row) {
+        added.push(row);
+        if (!before || before.is_active === 0) newlyActivated.push(row);
+      }
     }
-    return added;
+
+    return { added, newlyActivated };
   }
 
-  async linkVirtualToUser(eventId: number, aliasInput: string, user: UserRecord): Promise<ParticipantRecord | null> {
-    const alias = normalizeAlias(aliasInput);
-    const label = displayHandle(user.username, user.first_name);
+  async findParticipantFlexible(
+    eventId: number,
+    query: string,
+    includeInactive = false
+  ): Promise<ParticipantRecord | null> {
+    const trimmed = query.trim();
+    if (!trimmed) return null;
+    const activeClause = includeInactive ? "" : "AND ep.is_active = 1";
+
+    const tgId = parseNumericTelegramId(trimmed);
+    if (tgId !== null) {
+      const byTg = await this.db
+        .prepare(
+          `SELECT ep.*
+           FROM event_participants ep
+           JOIN users u ON ep.user_id = u.id
+           WHERE ep.event_id = ? ${activeClause} AND u.telegram_id = ?
+           LIMIT 1`
+        )
+        .bind(eventId, tgId)
+        .first<ParticipantRecord>();
+      if (byTg) return byTg;
+    }
+
+    const alias = normalizeAlias(trimmed);
+    const lower = trimmed.toLowerCase();
+    const cleanUser = trimmed.replace(/^@/, "").toLowerCase();
+
     return this.db
+      .prepare(
+        `SELECT ep.*
+         FROM event_participants ep
+         LEFT JOIN users u ON ep.user_id = u.id
+         WHERE ep.event_id = ? ${activeClause}
+           AND (
+             ep.alias = ?
+             OR LOWER(ep.display_name) = ?
+             OR LOWER(ep.display_name) = ?
+             OR LOWER(u.username) = ?
+           )
+         LIMIT 1`
+      )
+      .bind(eventId, alias, lower, `@${alias}`, cleanUser)
+      .first<ParticipantRecord>();
+  }
+
+  async removeMember(
+    eventId: number,
+    query: string,
+    eventManagerParticipantId: number | null
+  ): Promise<{ ok: true; member: ParticipantRecord } | { ok: false; reason: string }> {
+    const member = await this.findParticipantFlexible(eventId, query, false);
+    if (!member) {
+      return { ok: false, reason: `No active event member matched <code>${escapeHTML(query)}</code>.` };
+    }
+    if (eventManagerParticipantId && member.id === eventManagerParticipantId) {
+      return { ok: false, reason: `Cannot remove the Event Manager from the event.` };
+    }
+
+    await this.db
+      .prepare("UPDATE event_participants SET is_active = 0 WHERE id = ?")
+      .bind(member.id)
+      .run();
+
+    return { ok: true, member: { ...member, is_active: 0 } };
+  }
+
+  async mergeMember(
+    eventId: number,
+    sourceQuery: string,
+    targetQuery: string,
+    usersRepo: UsersRepo
+  ): Promise<
+    | { ok: true; mode: "MERGED" | "LINKED"; sourceLabel: string; targetMember: ParticipantRecord }
+    | { ok: false; reason: string }
+  > {
+    const source = await this.findParticipantFlexible(eventId, sourceQuery, true);
+    if (!source) {
+      return { ok: false, reason: `No event member matched <code>${escapeHTML(sourceQuery)}</code>.` };
+    }
+
+    // 1. Check if target matches another participant already in this event -> full participant merge
+    const existingTarget = await this.findParticipantFlexible(eventId, targetQuery, true);
+    if (existingTarget && existingTarget.id !== source.id) {
+      const sourceSplits = await this.db
+        .prepare("SELECT transaction_id, amount_paise FROM transaction_splits WHERE participant_id = ?")
+        .bind(source.id)
+        .all<{ transaction_id: string; amount_paise: number }>();
+
+      const stmts: D1PreparedStatement[] = [];
+
+      // Merge splits safely (combine amount if target already shares the same transaction)
+      for (const sp of sourceSplits.results) {
+        stmts.push(
+          this.db
+            .prepare(
+              `INSERT INTO transaction_splits (transaction_id, participant_id, amount_paise)
+               VALUES (?, ?, ?)
+               ON CONFLICT(transaction_id, participant_id) DO UPDATE SET
+                 amount_paise = transaction_splits.amount_paise + excluded.amount_paise`
+            )
+            .bind(sp.transaction_id, existingTarget.id, sp.amount_paise)
+        );
+      }
+      stmts.push(
+        this.db.prepare("DELETE FROM transaction_splits WHERE participant_id = ?").bind(source.id),
+        this.db
+          .prepare("UPDATE transactions SET paid_by_participant_id = ? WHERE event_id = ? AND paid_by_participant_id = ?")
+          .bind(existingTarget.id, eventId, source.id),
+        this.db
+          .prepare("UPDATE pool_deposits SET participant_id = ? WHERE event_id = ? AND participant_id = ?")
+          .bind(existingTarget.id, eventId, source.id),
+        this.db
+          .prepare("UPDATE settlements SET status = 'SUPERSEDED' WHERE event_id = ? AND status = 'OPEN'")
+          .bind(eventId),
+        this.db
+          .prepare("UPDATE settlements SET from_participant_id = ? WHERE event_id = ? AND status = 'SETTLED' AND from_participant_id = ?")
+          .bind(existingTarget.id, eventId, source.id),
+        this.db
+          .prepare("UPDATE settlements SET to_participant_id = ? WHERE event_id = ? AND status = 'SETTLED' AND to_participant_id = ?")
+          .bind(existingTarget.id, eventId, source.id),
+        this.db
+          .prepare("UPDATE event_participants SET is_active = 0 WHERE id = ?")
+          .bind(source.id),
+        this.db
+          .prepare("UPDATE event_participants SET is_active = 1 WHERE id = ?")
+          .bind(existingTarget.id),
+        this.db
+          .prepare("UPDATE events SET ledger_version = ledger_version + 1 WHERE id = ?")
+          .bind(eventId)
+      );
+
+      await this.db.batch(stmts);
+      return {
+        ok: true,
+        mode: "MERGED",
+        sourceLabel: source.display_name,
+        targetMember: { ...existingTarget, is_active: 1 },
+      };
+    }
+
+    // 2. Otherwise link source member to a Telegram user via numeric Telegram ID or @username
+    const tgId = parseNumericTelegramId(targetQuery);
+    let targetUser: UserRecord | null = null;
+
+    if (tgId !== null) {
+      targetUser = await usersRepo.ensureByTelegramId(tgId, source.display_name);
+    } else {
+      targetUser = await usersRepo.findByUsername(targetQuery);
+      if (!targetUser) {
+        return {
+          ok: false,
+          reason: `Could not find Telegram user <code>${escapeHTML(targetQuery)}</code>. Ask them to interact with the bot first, or pass their numeric Telegram ID.`,
+        };
+      }
+    }
+
+    // Check if another participant in this event already uses this user_id
+    const conflict = await this.db
+      .prepare("SELECT * FROM event_participants WHERE event_id = ? AND user_id = ? AND id != ?")
+      .bind(eventId, targetUser.id, source.id)
+      .first<ParticipantRecord>();
+    if (conflict) {
+      return this.mergeMember(eventId, source.alias, conflict.alias, usersRepo);
+    }
+
+    const label = targetUser.username
+      ? `@${targetUser.username}`
+      : source.kind === "VIRTUAL" && !targetUser.first_name.startsWith("User ")
+        ? targetUser.first_name
+        : source.display_name;
+
+    const updated = await this.db
       .prepare(
         `UPDATE event_participants
          SET kind = 'USER', user_id = ?, display_name = ?, is_active = 1
-         WHERE event_id = ? AND alias = ?
+         WHERE id = ?
          RETURNING *`
       )
-      .bind(user.id, label, eventId, alias)
+      .bind(targetUser.id, label, source.id)
       .first<ParticipantRecord>();
+
+    if (!updated) {
+      return { ok: false, reason: `Failed to link member <code>${escapeHTML(source.display_name)}</code>.` };
+    }
+
+    return {
+      ok: true,
+      mode: "LINKED",
+      sourceLabel: source.display_name,
+      targetMember: updated,
+    };
   }
 
   async listActiveParticipants(eventId: number): Promise<ParticipantRecord[]> {
@@ -240,17 +471,7 @@ export class EventsRepo {
   }
 
   async findParticipantByAliasOrName(eventId: number, query: string): Promise<ParticipantRecord | null> {
-    const alias = normalizeAlias(query);
-    const lower = query.trim().toLowerCase();
-    return this.db
-      .prepare(
-        `SELECT * FROM event_participants
-         WHERE event_id = ? AND is_active = 1
-           AND (alias = ? OR LOWER(display_name) = ? OR LOWER(display_name) = ?)
-         LIMIT 1`
-      )
-      .bind(eventId, alias, lower, `@${alias}`)
-      .first<ParticipantRecord>();
+    return this.findParticipantFlexible(eventId, query, false);
   }
 
   async findParticipantsByAliases(eventId: number, aliases: string[]): Promise<ParticipantRecord[]> {

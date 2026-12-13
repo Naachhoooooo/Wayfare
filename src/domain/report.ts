@@ -10,8 +10,9 @@ export function buildShareableTripReport(params: {
   members: ParticipantNet[];
   transfers: SettlementRecord[];
   parityDeltaPaise: number;
+  parityAllowed?: boolean;
 }): string {
-  const { summary, categories, members, transfers, parityDeltaPaise } = params;
+  const { summary, categories, members, transfers, parityDeltaPaise, parityAllowed = true } = params;
   const memberCount = Math.max(1, members.length);
   const avgPaise = Math.round(summary.totalSpent / memberCount);
 
@@ -25,8 +26,8 @@ export function buildShareableTripReport(params: {
 
   if (summary.totalDeposited > 0 || summary.kittySpent > 0) {
     lines.push(
-      `Kitty Collected: ${formatINR(summary.totalDeposited)} (UPI ${formatINR(summary.depositedUpi)} · Cash ${formatINR(summary.depositedCash)})`,
-      `Kitty Spent: ${formatINR(summary.kittySpent)} | Left: ${formatINR(summary.remainingLiquidity)} (UPI ${formatINR(summary.upiLeft)} · Cash ${formatINR(summary.cashLeft)})`
+      `Pool Collected: ${formatINR(summary.totalDeposited)} (UPI ${formatINR(summary.depositedUpi)} · Cash ${formatINR(summary.depositedCash)})`,
+      `Pool Spent: ${formatINR(summary.kittySpent)} | Left: ${formatINR(summary.remainingLiquidity)} (UPI ${formatINR(summary.upiLeft)} · Cash ${formatINR(summary.cashLeft)})`
     );
   }
 
@@ -59,8 +60,10 @@ export function buildShareableTripReport(params: {
   lines.push(
     ``,
     parityDeltaPaise === 0
-      ? `Verified with ₹0.00 ledger difference.`
-      : `Ledger parity warning: ${formatINR(parityDeltaPaise)}.`
+      ? `Verified with ₹0.00 ledger parity.`
+      : parityAllowed
+        ? `Settled with ${formatINR(Math.abs(parityDeltaPaise))} rounding parity (allowed).`
+        : `Ledger parity warning: ${formatINR(parityDeltaPaise)}.`
   );
 
   return lines.join("\n");

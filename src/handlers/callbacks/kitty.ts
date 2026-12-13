@@ -163,7 +163,7 @@ export async function handleKittyCallbacks(params: {
     }
     await ledger.toggleBudgetAdjustment(adj, false);
     await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Reverted · ${escapeHTML(adj.id)}</i>`);
-    await tg.answerCallbackQuery(cq.id, "Cap change reverted (Restore in Audit Log)");
+    await tg.answerCallbackQuery(cq.id, "Budget change reverted (Restore in Audit Log)");
     ctx.waitUntil(
       logAuditEvent({
         env,

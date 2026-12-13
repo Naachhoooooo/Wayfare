@@ -17,6 +17,7 @@ import { Tone, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderCapAppliedCard,
+  renderMembersPanelCard,
   renderPeriodSummaryCard,
   renderToneSettingsCard,
   renderTopicOnboardingCard,
@@ -25,6 +26,7 @@ import {
 import { escapeHTML, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
 import {
   adjustmentOwnerKeyboard,
+  membersPanelKeyboard,
   periodSummaryKeyboard,
   toneSelectorKeyboard,
   topicOnboardingKeyboard,
@@ -98,7 +100,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     const active = await events.listActive();
     const text =
       active.length > 0
-        ? `<b>Active Events (${active.length})</b>\n<blockquote>${active.map((e) => `• <code>${escapeHTML(e.tag)}</code> — Cap: <code>${escapeHTML(formatINR(e.target_budget_paise))}</code>`).join("\n")}</blockquote>`
+        ? `<b>Active Events (${active.length})</b>\n<blockquote>${active.map((e) => `• <code>${escapeHTML(e.tag)}</code> — Budget: <code>${escapeHTML(formatINR(e.target_budget_paise))}</code>`).join("\n")}</blockquote>`
         : `<i>No active events. Create any #Topic to start one.</i>`;
     await tg.answerCallbackQuery(cq.id);
     await tg.sendMessage({
@@ -167,7 +169,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         text: cardText,
         reply_markup: adjustmentOwnerKeyboard(adj.id),
       });
-      await tg.answerCallbackQuery(cq.id, "Event cap updated");
+      await tg.answerCallbackQuery(cq.id, "Event budget updated");
       const mirror = await mirrors.getByEventId(payload.eventId);
       ctx.waitUntil(
         (async () => {
@@ -181,12 +183,12 @@ export async function handleSettingsAndDashboardCallbacks(params: {
             env,
             tg,
             ws,
-            action: "CAP_CHANGE",
+            action: "BUDGET_CHANGE",
             actorUserId: actor.id,
             actorLabel,
             refType: "ADJ",
             refId: adj.id,
-            details: `updated ${adj.event_tag} cap to ${formatINR(adj.new_budget_paise)}`,
+            details: `updated ${adj.event_tag} budget to ${formatINR(adj.new_budget_paise)}`,
           });
         })()
       );
@@ -289,16 +291,16 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
-  // Topic Onboarding Quick Cap (Sets cap cleanly while preserving onboarding card!)
+  // Topic Onboarding Quick Budget (Sets budget cleanly while preserving onboarding card)
   if (data.startsWith(CB.EVT_CAP)) {
-    const [threadStr, capStr] = data.slice(CB.EVT_CAP.length).split(":");
+    const [threadStr, budgetStr] = data.slice(CB.EVT_CAP.length).split(":");
     const threadId = Number.parseInt(threadStr, 10);
-    const capPaise = Number.parseInt(capStr, 10);
-    if (!Number.isInteger(threadId) || !Number.isSafeInteger(capPaise) || capPaise <= 0) return true;
+    const budgetPaise = Number.parseInt(budgetStr, 10);
+    if (!Number.isInteger(threadId) || !Number.isSafeInteger(budgetPaise) || budgetPaise <= 0) return true;
     const evt = await events.getByThreadId(threadId);
     if (!evt) return true;
 
-    const adj = await ledger.applyBudgetAdjustment(evt.id, capPaise);
+    const adj = await ledger.applyBudgetAdjustment(evt.id, budgetPaise);
     const members = await events.listActiveParticipants(evt.id);
     const custodian = evt.custodian_participant_id
       ? await events.getParticipantById(evt.custodian_participant_id)
@@ -316,7 +318,118 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       }),
       reply_markup: topicOnboardingKeyboard(threadId, evt.id),
     });
-    await tg.answerCallbackQuery(cq.id, `Cap set to ${formatINR(adj.new_budget_paise)}`);
+    await tg.answerCallbackQuery(cq.id, `Budget set to ${formatINR(adj.new_budget_paise)}`);
+    return true;
+  }
+
+  // Event Members Panel Refresh
+  if (data.startsWith(CB.MEM_REF)) {
+    const eventId = Number.parseInt(data.slice(CB.MEM_REF.length), 10);
+    const evt = Number.isInteger(eventId) ? await events.getById(eventId) : null;
+    if (!evt) {
+      await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
+      return true;
+    }
+    const all = await events.listActiveParticipants(evt.id);
+    const res = await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderMembersPanelCard({
+        eventTag: evt.tag,
+        members: all,
+        eventManagerParticipantId: evt.custodian_participant_id,
+      }),
+      reply_markup: membersPanelKeyboard(evt.id),
+    });
+    await tg.answerCallbackQuery(cq.id, res.unchanged ? "Already up to date" : "Members refreshed");
+    return true;
+  }
+
+  // Retroactive Full-Group Split Prompt: Include New Member(s) in Previous Full-Group Expenses
+  if (data.startsWith(CB.MEM_RETRO_YES)) {
+    const token = data.slice(CB.MEM_RETRO_YES.length);
+    const pending = await actions.consumePendingAction(token, cq.from.id);
+    if (!pending || pending.action_type !== "ADD_RETRO") {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: `<i>Prompt expired or already handled.</i>`,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Expired", true);
+      return true;
+    }
+
+    const payload = JSON.parse(pending.payload_json) as {
+      eventId: number;
+      eventTag: string;
+      addedNames: string[];
+    };
+    const { updatedCount, totalPaise } = await ledger.resplitFullGroupExpenses(payload.eventId);
+    const who = payload.addedNames.map((n) => `<code>${escapeHTML(n)}</code>`).join(", ");
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: [
+        `<b>Previous Expenses Updated</b> · <code>${escapeHTML(payload.eventTag)}</code>`,
+        `Re-split <b>${updatedCount}</b> full-group expense${updatedCount === 1 ? "" : "s"} (<code>${escapeHTML(formatINR(totalPaise))}</code>) to include ${who}.`,
+        `<i>Custom partial splits were kept unchanged.</i>`,
+      ].join("\n"),
+      reply_markup: { inline_keyboard: [] },
+    });
+    await tg.answerCallbackQuery(cq.id, "Previous expenses updated");
+
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "MEMBER_RETRO_SPLIT",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "EVENT",
+          refId: String(payload.eventId),
+          details: `re-split ${updatedCount} full-group expenses (${formatINR(totalPaise)}) in ${payload.eventTag} to include ${payload.addedNames.join(", ")}`,
+        }),
+      ])
+    );
+    return true;
+  }
+
+  // Retroactive Full-Group Split Prompt: New Expenses Only
+  if (data.startsWith(CB.MEM_RETRO_NO)) {
+    const token = data.slice(CB.MEM_RETRO_NO.length);
+    const pending = await actions.consumePendingAction(token, cq.from.id);
+    if (!pending || pending.action_type !== "ADD_RETRO") {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: `<i>Prompt expired or already handled.</i>`,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Expired", true);
+      return true;
+    }
+
+    const payload = JSON.parse(pending.payload_json) as {
+      eventTag: string;
+      addedNames: string[];
+    };
+    const who = payload.addedNames.map((n) => `<code>${escapeHTML(n)}</code>`).join(", ");
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: [
+        `<b>New Expenses Only</b> · <code>${escapeHTML(payload.eventTag)}</code>`,
+        `Previous expenses kept unchanged. ${who} will be included in new expenses going forward.`,
+      ].join("\n"),
+      reply_markup: { inline_keyboard: [] },
+    });
+    await tg.answerCallbackQuery(cq.id, "Kept previous expenses unchanged");
     return true;
   }
 
@@ -349,14 +462,6 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       });
       await tg.answerCallbackQuery(cq.id, `Voice: ${tone}`);
     }
-    return true;
-  }
-
-  // Reminder preferences & clearing
-  if (data.startsWith(CB.OPT_MUTE)) {
-    const eventId = Number.parseInt(data.slice(CB.OPT_MUTE.length), 10);
-    await events.setEventMuteReminders(eventId, actor.id, true);
-    await tg.answerCallbackQuery(cq.id, "Muted split nudges for this event.", true);
     return true;
   }
 

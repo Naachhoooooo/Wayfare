@@ -16,6 +16,7 @@ import {
   renderMirrorActiveCard,
   renderMirrorModeNotice,
   renderMirrorPairingCard,
+  renderMirrorTestCard,
   renderPoolStatusCard,
   renderTripExpenseSlip,
 } from "../../ui/cards";
@@ -141,6 +142,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
     data.startsWith(CB.MIR_PMODE) ||
     data.startsWith(CB.MIR_MODE) ||
     data.startsWith(CB.MIR_POST) ||
+    data.startsWith(CB.MIR_TEST) ||
     data.startsWith(CB.MIR_UNLINK) ||
     data.startsWith(CB.RCPT_APPROVE) ||
     data.startsWith(CB.RCPT_REJECT);
@@ -262,6 +264,34 @@ export async function handleMirrorAndReceiptCallbacks(params: {
     return true;
   }
 
+  // 4B. Test Live Connection to Linked Event Group
+  if (data.startsWith(CB.MIR_TEST)) {
+    const eventId = Number.parseInt(data.slice(CB.MIR_TEST.length), 10);
+    const [mirror, evt] = await Promise.all([mirrors.getByEventId(eventId), events.getById(eventId)]);
+    if (!mirror || !evt) {
+      await tg.answerCallbackQuery(cq.id, "Event Group is not connected.", true);
+      return true;
+    }
+
+    const res = await sendToEventGroupWithRecovery({
+      env,
+      tg,
+      ws,
+      mirror,
+      text: renderMirrorTestCard(evt.tag, mirror),
+      silent: true,
+    });
+
+    await tg.answerCallbackQuery(
+      cq.id,
+      res.ok
+        ? "Connection test sent to Event Group"
+        : "Connection test failed — check bot permissions in the Event Group.",
+      !res.ok
+    );
+    return true;
+  }
+
   // 5. Unlink & Leave Event Group (Posts frozen final report, then calls leaveChat)
   if (data.startsWith(CB.MIR_UNLINK)) {
     const eventId = Number.parseInt(data.slice(CB.MIR_UNLINK.length), 10);
@@ -288,7 +318,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             ledger.calculateEventNetBalances(eventId),
             ledger.getEventCategoryBreakdown(eventId),
           ]);
-          const { transfers, parityDeltaPaise } = computeMinCashFlow(members);
+          const { transfers, parityDeltaPaise, parityAllowed } = computeMinCashFlow(members);
           const pseudoRecords = transfers.map((t, i) => ({
             id: `FINAL-${i + 1}`,
             event_id: eventId,
@@ -300,6 +330,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             amount_paise: t.amountPaise,
             status: "OPEN" as const,
             ledger_version: summary.ledgerVersion,
+            is_muted: 0,
             settled_at: null,
             created_at: "",
           }));
@@ -309,6 +340,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             members,
             transfers: pseudoRecords,
             parityDeltaPaise,
+            parityAllowed,
           });
           await tg.sendMessage({
             chat_id: unlinked.mirror_chat_id,
