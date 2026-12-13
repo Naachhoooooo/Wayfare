@@ -1,4 +1,4 @@
-// Long-History Personal Trackers Command Handler (/track, /tracker)
+// Long-Term Ledgers Command Handler (/ledger)
 // Supports standalone folders (DM/Personal) AND auto-provisioned solo Supergroup topics.
 
 import { TOPIC_COLORS } from "../../config/constants";
@@ -30,11 +30,11 @@ import { OwnerCommandContext } from "./context";
 
 export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Response | null> {
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
-  if (cmd !== "/track" && cmd !== "/tracker") return null;
+  if (cmd !== "/ledger") return null;
 
   const { trackers, ledger } = repos;
 
-  // 1. /track (no args) -> Overview of all active Personal Trackers
+  // 1. /ledger (no args) -> Overview of all active Long-Term Ledgers
   if (args.length === 0) {
     const list = await trackers.listActive();
     return TelegramClient.webhookResponse("sendMessage", {
@@ -47,7 +47,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
 
   const sub = args[0].toLowerCase();
 
-  // 2. /track new <name> [budget]
+  // 2. /ledger new <name> [budget]
   if (sub === "new" || sub === "create" || sub === "add") {
     const rest = args.slice(1);
     if (rest.length === 0) {
@@ -55,15 +55,15 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: renderCommandSyntaxCard({
-          command: "/track new",
-          title: "Create a Long-History Personal Tracker",
-          syntax: "/track new <name> [lifetime_budget]",
+          command: "/ledger new",
+          title: "Create a Long-Term Ledger",
+          syntax: "/ledger new <name> [lifetime_budget]",
           examples: [
-            "/track new Doctor",
-            "/track new Advocate 50000",
-            "/track new HomeRenovation 200000",
+            "/ledger new Doctor",
+            "/ledger new Advocate 50000",
+            "/ledger new HomeRenovation 200000",
           ],
-          note: "Creates a lifetime personal folder (and a solo #Topic in your Supergroup if linked).",
+          note: "Creates a lifetime personal ledger (and a solo #Topic in your Supergroup if linked).",
         }),
       });
     }
@@ -113,7 +113,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
           actorLabel,
           refType: "TRACKER",
           refId: String(created.id),
-          details: `created personal tracker ${created.tag}${budgetPaise > 0 ? ` (budget ${formatINR(budgetPaise)})` : ""}`,
+          details: `created long-term ledger ${created.tag}${budgetPaise > 0 ? ` (budget ${formatINR(budgetPaise)})` : ""}`,
         }),
       ])
     );
@@ -129,7 +129,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     });
   }
 
-  // 3. /track budget <name> <amount|0>
+  // 3. /ledger budget <name> <amount|0>
   if (sub === "budget") {
     const targetName = args[1];
     const amtRaw = args[2];
@@ -138,10 +138,10 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: renderCommandSyntaxCard({
-          command: "/track budget",
-          title: "Set or Clear Tracker Budget",
-          syntax: "/track budget <name> <amount|0>",
-          examples: ["/track budget Doctor 25000", "/track budget Advocate 0"],
+          command: "/ledger budget",
+          title: "Set or Clear Ledger Budget",
+          syntax: "/ledger budget <name> <amount|0>",
+          examples: ["/ledger budget Doctor 25000", "/ledger budget Advocate 0"],
           note: "Use 0 to remove the budget bar and track all-time spend uncapped.",
         }),
       });
@@ -152,7 +152,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Personal Tracker <code>${escapeHTML(targetName)}</code> not found. Create it with <code>/track new ${escapeHTML(targetName)}</code>.`,
+        text: `Long-Term Ledger <code>${escapeHTML(targetName)}</code> not found. Create it with <code>/ledger new ${escapeHTML(targetName)}</code>.`,
       });
     }
 
@@ -179,22 +179,22 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     });
   }
 
-  // 4. /track <name> [expense...]
+  // 4. /ledger <name> [expense...]
   const tracker = await trackers.getByTag(args[0]);
   if (!tracker) {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: [
-        `Personal Tracker <code>${escapeHTML(args[0])}</code> not found.`,
-        `Create it anytime with <code>/track new ${escapeHTML(args[0])}</code> or run <code>/track</code> to see your list.`,
+        `Long-Term Ledger <code>${escapeHTML(args[0])}</code> not found.`,
+        `Create it anytime with <code>/ledger new ${escapeHTML(args[0])}</code> or run <code>/ledger</code> to see your list.`,
       ].join("\n"),
     });
   }
 
   const restBody = args.slice(1).join(" ").trim();
 
-  // 4A. /track <name> -> View Tracker Lifetime Dashboard
+  // 4A. /ledger <name> -> View Ledger Lifetime Dashboard
   if (!restBody) {
     const summary = await trackers.getSummary(tracker.id, istYearMonth());
     if (!summary) return new Response("OK");
@@ -206,7 +206,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     });
   }
 
-  // 4B. /track <name> <bare_amount> -> Launch guided wizard Step 2 scoped to this tracker
+  // 4B. /ledger <name> <bare_amount> -> Launch guided wizard Step 2 scoped to this ledger
   const bareAmount = parseBareAmountOnly(restBody);
   if (bareAmount !== null) {
     await startTransactionDraft({
@@ -225,13 +225,13 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     return new Response("OK");
   }
 
-  // 4C. /track <name> <expense...> -> Direct one-line log into this tracker
+  // 4C. /ledger <name> <expense...> -> Direct one-line log into this ledger
   const parsed = parseExpenseString(restBody, { strictChatFilter: false });
   if (!parsed.isExpenseCandidate || parsed.isAmbiguous) {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `Try <code>/track ${escapeHTML(tracker.name)} 1500 consultation</code> or <code>/track ${escapeHTML(tracker.name)} 500</code>.`,
+      text: `Try <code>/ledger ${escapeHTML(tracker.name)} 1500 consultation</code> or <code>/ledger ${escapeHTML(tracker.name)} 500</code>.`,
     });
   }
 

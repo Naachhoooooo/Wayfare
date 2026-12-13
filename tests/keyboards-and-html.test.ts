@@ -500,14 +500,14 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
 
     const overviewKb = settlementOverviewKeyboard(9999, true, true);
     expect(allButtonLabels(overviewKb)).toEqual([
-      "Settlements",
-      "Shareable Report",
+      "✅ Settlements",
+      "📋 Overview Summary",
       "Refresh",
     ]);
 
     const emptyOverviewKb = settlementOverviewKeyboard(9999, false, true);
     expect(allButtonLabels(emptyOverviewKb)).toEqual([
-      "Shareable Report",
+      "📋 Overview Summary",
       "Refresh",
     ]);
 
@@ -782,10 +782,10 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(cards[14]).toContain("EVENT SUMMARY — #Goa2026");
     expect(cards[14]).toContain("███░░░░░░░");
 
-    expect(allButtonLabels(dashboardKeyboard(2))).toContain("Active Events (2)");
+    expect(allButtonLabels(dashboardKeyboard(2))).toContain("🎉 Events (2)");
     expect(undoWipeKeyboard(1).inline_keyboard[0][0].text).toBe("Restore Event");
     expect(tripReportKeyboard(1, true).inline_keyboard[0][0].text).toBe("Export Event CSV");
-    expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("Set ₹10k Budget");
+    expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("💸 Set ₹10k Budget");
   });
 });
 
@@ -876,6 +876,7 @@ describe("Wayfare v3.12 Solid-Block Progress Bars, Native Zero-<pre> Mobile Card
       "/start",
       "/help",
       "/config",
+      "/ledger",
       "/addbal",
       "/pocket",
       "/budget",
@@ -894,9 +895,6 @@ describe("Wayfare v3.12 Solid-Block Progress Bars, Native Zero-<pre> Mobile Card
       "/deposit",
       "/pool",
       "/status",
-      "/pool atm",
-      "/pool bank",
-      "/pool swap",
       "/settle",
       "/report",
       "/mirror",
@@ -910,6 +908,7 @@ describe("Wayfare v3.12 Solid-Block Progress Bars, Native Zero-<pre> Mobile Card
     for (const cmd of requiredCommands) {
       expect(help, `/help missing ${cmd}`).toContain(cmd);
     }
+    expect(help).not.toContain("/track");
     expect(help).not.toContain("/tone");
     expect(help).not.toContain("/menu");
     expect(help).not.toContain("/settings");
@@ -1062,7 +1061,7 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
       cadenceHours: 72,
       notice: "All 5 topics verified and synced.",
     });
-    expect(panel).toContain("<b>Settings</b> · <code>Wayfare Vault</code>");
+    expect(panel).toContain("<b>⚙️ Settings</b> · <code>Wayfare Vault</code>");
     expect(panel).toContain("5 / 5 Ready");
     expect(panel).toContain("Supergroup &amp; DM Pinned");
     expect(panel).toContain("Every 3 Days");
@@ -1081,11 +1080,11 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     const startKb = startActiveKeyboard();
     expect(startKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(startKb)).toEqual([
-      "+ Record Expense",
-      "Trackers",
-      "Active Events",
-      "This Month Log",
-      "Help & Guide",
+      "➕ Record Expense",
+      "📒 Ledgers",
+      "🎉 Active Events",
+      "📅 Month Overview",
+      "❓ Command Guide",
     ]);
     expect(startKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}P`);
     expect(startKb.inline_keyboard[1][0].callback_data).toBe(CB.TRK_LIST);
@@ -1094,10 +1093,10 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     const ownerPoolKb = poolStatusKeyboard(9999, true);
     expect(ownerPoolKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(ownerPoolKb)).toEqual([
-      "+ Record Expense",
-      "Calculate Settlement",
-      "Event Members",
-      "Shareable Report",
+      "➕ Record Expense",
+      "✅ Settlements",
+      "⭐ Event Members",
+      "📋 Overview Summary",
       "Refresh",
     ]);
     expect(ownerPoolKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}E:9999`);
@@ -1106,9 +1105,9 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     const groupPoolKb = poolStatusKeyboard(9999, false);
     expect(groupPoolKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(groupPoolKb)).toEqual([
-      "+ Record Expense",
-      "Calculate Settlement",
-      "Shareable Report",
+      "➕ Record Expense",
+      "✅ Settlements",
+      "📋 Overview Summary",
       "Refresh",
     ]);
     expect(groupPoolKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}E:9999`);
@@ -1177,7 +1176,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
 
     const quickKb = helpQuickKeyboard();
     expect(quickKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(quickKb)).toEqual(["Expand Full Command Guide"]);
+    expect(allButtonLabels(quickKb)).toEqual(["❓ Expand Full Command Guide"]);
     expect(quickKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP_FULL);
 
     const fullKb = helpFullKeyboard();
@@ -1186,18 +1185,18 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(fullKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
   });
 
-  it("curates a flat 24-command OWNER_BOT_COMMANDS menu (with /track) and streamlined v3.12 Settings & Dashboard keyboards", () => {
+  it("curates a flat 24-command OWNER_BOT_COMMANDS menu (with /ledger) and streamlined v3.13 Settings & Dashboard keyboards", () => {
     const ownerCmds = OWNER_BOT_COMMANDS.map((c) => c.command);
     expect(ownerCmds).toEqual([
+      "start",
       "add",
       "dashboard",
-      "track",
+      "ledger",
       "today",
       "month",
       "lent",
       "owed",
       "repaid",
-      "addbal",
       "pocket",
       "budget",
       "events",
@@ -1208,12 +1207,13 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       "report",
       "mirror",
       "export",
-      "remind",
       "reminders",
       "restore",
-      "help",
       "config",
+      "remind",
+      "help",
     ]);
+    expect(ownerCmds).not.toContain("track");
     expect(ownerCmds).not.toContain("tone");
     expect(ownerCmds).not.toContain("menu");
     expect(ownerCmds).not.toContain("settings");
@@ -1227,18 +1227,18 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
 
     const dashWithOwed = dashboardKeyboard(2, 3);
     expect(allButtonLabels(dashWithOwed)).toEqual([
-      "+ Record Expense",
-      "This Month Log",
-      "Active Events (2)",
-      "Owed to You (3)",
-      "Trackers",
+      "➕ Record Expense",
+      "📅 Month Overview",
+      "🎉 Events (2)",
+      "💵 Owed (3)",
+      "📒 Ledgers",
       "Refresh",
-      "Export CSV",
+      "📦 Export CSV",
     ]);
 
     const configKb = configReadyKeyboard();
     expect(configKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(configKb)).toEqual(["Settings", "Entry Guide"]);
+    expect(allButtonLabels(configKb)).toEqual(["⚙️ Settings", "❓ Command Guide"]);
     expect(configKb.inline_keyboard[0][0].callback_data).toBe(CB.CFG_VIEW);
     expect(configKb.inline_keyboard[0][1].callback_data).toBe(CB.OPEN_HELP);
 
@@ -1246,9 +1246,9 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(panelKb.inline_keyboard).toHaveLength(2);
     expect(allButtonLabels(panelKb)).toEqual([
       "Verify Topics",
-      "Re-pin Dashboards",
-      "Reminders Settings",
-      "Relink Chat",
+      "🖥️ Re-pin Dashboards",
+      "🔔 Reminders",
+      "⚙️ Relink Chat",
     ]);
     expect(allButtonLabels(panelKb)).not.toContain("Sync / Menu");
 
@@ -1421,7 +1421,7 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
       isPinnedInTopic: true,
       notice: "Saved.",
     });
-    expect(settingsCard).toContain("Reminders Settings");
+    expect(settingsCard).toContain("🔔 Reminder Management");
     expect(settingsCard).toContain("Every 3 Days");
     expect(settingsCard).toContain("Pinned in #Reminders");
     expect(settingsCard).not.toContain("<pre>");
@@ -1476,11 +1476,11 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     expect(renderReminderSnoozedCard({ title: "Collect from Hashim", amountPaise: 300000, snoozeDays: 3 })).toContain("Reminder Snoozed");
   });
 
-  it("supports Personal Trackers tag normalization, overview/created cards, CSV export, and solo-topic conversion", () => {
+  it("supports Long-Term Ledgers tag normalization, overview/created cards, CSV export, and solo-topic conversion", () => {
     expect(normalizeTrackerTag("Doctor Visits")).toEqual({ tag: "#DoctorVisits", name: "Doctor Visits" });
     expect(normalizeTrackerTag("#advocate")).toEqual({ tag: "#Advocate", name: "advocate" });
 
-    expect(renderTrackersOverviewCard([])).toContain("/track new Doctor");
+    expect(renderTrackersOverviewCard([])).toContain("/ledger new Doctor");
 
     const tracker: PersonalTrackerRecord = {
       id: 3,
@@ -1498,12 +1498,12 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     const overview = renderTrackersOverviewCard([
       { ...tracker, total_paise: 1500000, entry_count: 3, last_entry_date: "2026-12-10" },
     ]);
-    expect(overview).toContain("Personal Trackers");
+    expect(overview).toContain("📒 Long-Term Ledgers");
     expect(overview).toContain("#Advocate");
     expect(overview).toContain("₹15,000.00");
 
     const created = renderTrackerCreatedCard({ tracker, hasSoloTopic: false });
-    expect(created).toContain("Personal Tracker Ready");
+    expect(created).toContain("📒 Long-Term Ledger Ready");
     expect(created).toContain("Tracked Separately");
 
     const csv = buildTrackerCsv("#Advocate", [
@@ -1517,13 +1517,13 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
         has_receipt: true,
       },
     ]);
-    expect(csv).toContain("ID,Date,Tracker,Category,Description,Method,Receipt,Amount (INR)");
+    expect(csv).toContain("ID,Date,Ledger,Category,Description,Method,Receipt,Amount (INR)");
     expect(csv).toContain("#Advocate");
     expect(csv).toContain("5000.00");
     expect(csv).toContain("Yes");
 
     const topicKb = topicOnboardingKeyboard(42, 9999);
-    expect(allButtonLabels(topicKb)).toContain("Switch to Personal Tracker");
+    expect(allButtonLabels(topicKb)).toContain("📒 Switch to Long-Term Ledger");
   });
 });
 

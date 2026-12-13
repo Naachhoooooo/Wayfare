@@ -5,20 +5,20 @@ import { escapeHTML, formatCadenceLabel, formatYearMonthShort, swissTable, Swiss
 export function renderStartCard(configured: boolean): string {
   if (configured) {
     return [
-      `<b>Wayfare</b> · Active`,
+      `<b>🍀 Wayfare</b> · Active`,
       ``,
-      `Personal expense ledger, lifetime trackers &amp; event accountant.`,
+      `Personal expense ledger, long-term ledgers &amp; event accountant.`,
       ``,
-      `• <b>Quick Spend:</b> Send <code>shawarma 200</code>, <code>450 petrol</code>, bare <code>450</code>, or tap <b>+ Record Expense</b>.`,
-      `• <b>Lifetime Trackers:</b> Run <code>/track</code> for ongoing personal logs like Doctor or Advocate.`,
-      `• <b>Live Dashboards:</b> Run <code>/dashboard</code> anytime to refresh &amp; pin the live progress meter.`,
+      `• <b>Quick Spend:</b> Send <code>shawarma 200</code>, <code>450 petrol</code>, bare <code>450</code>, or tap <b>➕ Record Expense</b>.`,
+      `• <b>Long-Term Ledgers:</b> Run <code>/ledger</code> for ongoing logs like Doctor or Advocate.`,
+      `• <b>Live Dashboard:</b> Run <code>/dashboard</code> anytime to refresh &amp; pin your live progress meter.`,
     ].join("\n");
   }
 
   return [
-    `<b>Wayfare</b> · Setup`,
+    `<b>🍀 Wayfare</b> · Setup`,
     ``,
-    `Personal expense ledger, lifetime trackers &amp; event accountant.`,
+    `Personal expense ledger, long-term ledgers &amp; event accountant.`,
     ``,
     `1. Create a private Supergroup and enable <b>Topics</b>.`,
     `2. Add this bot as Admin with <b>Manage Topics</b>, <b>Delete Messages</b>, and <b>Pin Messages</b>.`,
@@ -37,7 +37,7 @@ export function renderCommandSyntaxCard(params: {
 }): string {
   const exampleLines = params.examples.map((ex) => `• <code>${escapeHTML(ex)}</code>`);
   return [
-    `<b>Entry Guide</b> · <code>${escapeHTML(params.command)}</code>`,
+    `<b>❓ Entry Guide</b> · <code>${escapeHTML(params.command)}</code>`,
     ``,
     `<b>${escapeHTML(params.title)}</b>`,
     `<code>${escapeHTML(params.syntax)}</code>`,
@@ -55,7 +55,7 @@ export function renderBudgetUndoneCard(params: {
   restoredValue: string;
 }): string {
   return [
-    `<b>Budget Change Undone</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
+    `<b>♻️ Budget Change Undone</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
     ``,
     swissTable([
       { label: params.label, value: params.restoredValue },
@@ -79,7 +79,7 @@ export function renderConfigFailedCard(
 ): string {
   const mark = (ok: boolean) => (ok ? "OK" : "Missing");
   return [
-    `<b>Setup Incomplete</b> · <code>${escapeHTML(chatTitle)}</code>`,
+    `<b>⚙️ Setup Incomplete</b> · <code>${escapeHTML(chatTitle)}</code>`,
     `<i>Chat ID: ${escapeHTML(chatId)}</i>`,
     ``,
     swissTable([
@@ -96,7 +96,7 @@ export function renderConfigFailedCard(
 
 export function renderConfigReadyCard(chatTitle: string): string {
   return [
-    `<b>Workspace Ready</b> · <code>${escapeHTML(chatTitle)}</code>`,
+    `<b>⚙️ Workspace Ready</b> · <code>${escapeHTML(chatTitle)}</code>`,
     ``,
     swissTable([
       { label: "Dashboard", value: "Pinned" },
@@ -106,7 +106,7 @@ export function renderConfigReadyCard(chatTitle: string): string {
       { label: "Reminders", value: "Active" },
     ]),
     ``,
-    `<i>Add balance with /addbal 5000, set pocket with /pocket 25000, or open /config anytime.</i>`,
+    `<i>Set balances with /pocket 25000, set budget with /budget 18000, or open /config anytime.</i>`,
   ].join("\n");
 }
 
@@ -143,7 +143,7 @@ export function renderConfigPanelCard(params: {
   ];
 
   const lines: string[] = [
-    `<b>Settings</b> · <code>${escapeHTML(params.chatTitle)}</code>`,
+    `<b>⚙️ Settings</b> · <code>${escapeHTML(params.chatTitle)}</code>`,
     ``,
     swissTable(rows),
   ];
@@ -155,7 +155,7 @@ export function renderConfigPanelCard(params: {
 
 export function renderConfigRelinkCard(currentChatTitle: string, currentChatId: string): string {
   return [
-    `<b>Relink Workspace Chat</b>`,
+    `<b>⚙️ Relink Workspace Chat</b>`,
     ``,
     swissTable([
       { label: "Current Chat", value: currentChatTitle },
@@ -172,67 +172,67 @@ export function renderConfigRelinkCard(currentChatTitle: string, currentChatId: 
 
 export function renderHelpQuickCard(): string {
   return [
-    `<b>Wayfare</b> · <code>Quick Start</code>`,
-    `<i>Send an expense directly, send just an amount (450), or tap + Record Expense.</i>`,
+    `<b>❓ Command Guide</b> · <code>Quick Start</code>`,
+    `<i>Send an expense directly, send just an amount (450), or tap ➕ Record Expense.</i>`,
     ``,
-    `<b>1. Guided or Fast Spend</b> <i>(DM, Personal, #Tracker, or #Event)</i>`,
+    `<b>➕ Fast or Guided Spend</b> <i>(DM, Personal, #Ledger, or #Event)</i>`,
     `• <code>shawarma 200</code> · <code>450 petrol</code> · <code>2 shawarma 240 cash</code>`,
-    `• <code>/add</code> or <code>450</code> → guided Amount → Purpose → Method`,
+    `• <code>/add</code> or <code>450</code> → Amount → Purpose → Payment Method`,
     ``,
-    `<b>2. Lifetime Personal Trackers</b> <i>(Doctor, Advocate, Home…)</i>`,
-    `• <code>/track</code> — View all ongoing personal folders`,
-    `• <code>/track new Doctor</code> · <code>/track Doctor 1500 consultation</code>`,
+    `<b>📒 Long-Term Ledgers</b> <i>(Doctor, Advocate, Home…)</i>`,
+    `• <code>/ledger</code> — View all ongoing lifetime ledgers`,
+    `• <code>/ledger new Doctor</code> · <code>/ledger Doctor 1500 consultation</code>`,
     ``,
-    `<b>3. Balance, Budgets &amp; IOUs</b>`,
-    `• <code>/addbal 5000 salary</code> · <code>/pocket 25000</code> · <code>/budget 18000</code>`,
+    `<b>💰 Balances, Budgets &amp; IOUs</b>`,
+    `• <code>/pocket 25000</code> · <code>/pocket +5000</code> · <code>/budget 18000</code>`,
     `• <code>/lent Jo 1500 tickets</code> · <code>/owed</code> · <code>/repaid Jo 500</code>`,
     ``,
-    `<b>4. Shared Events, Reminders &amp; Dashboards</b>`,
+    `<b>🎉 Events, Reminders &amp; Settings</b>`,
     `• <code>/dashboard</code> · <code>/events</code> · <code>/reminders</code> · <code>/config</code>`,
     ``,
-    `<i>Tap Expand Full Command Guide below for all commands and exact syntaxes.</i>`,
+    `<i>Tap Expand Full Command Guide below for all 24 commands and exact syntaxes.</i>`,
   ].join("\n");
 }
 
 export function renderHelpCard(): string {
   return [
-    `<b>Wayfare</b> · <code>Full Command Guide</code>`,
+    `<b>❓ Command Guide</b> · <code>All Commands</code>`,
     `<i>Legend: &lt;required&gt; · [optional] · Reply to any slip with a photo/PDF to attach a receipt.</i>`,
     ``,
-    `<b>Personal Ledger &amp; Exports</b>`,
-    `• <code>/add</code> or <code>450</code> — Guided Amount → Purpose → Method flow`,
-    `• <code>shawarma 200</code> · <code>2 shawarma 240</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code>`,
-    `• <code>/dashboard</code> — Refresh &amp; pin live progress dashboard in current chat or topic`,
-    `• <code>/today</code> · <code>/month</code> · <code>/recent</code> — Daily, monthly &amp; recent personal spend`,
-    `• <code>/export [YYYY-MM]</code> — Download monthly CSV (or tracker/event CSV inside topic)`,
+    `<b>🖥️ Daily Spend &amp; Live Dashboard</b>`,
+    `• <code>/start</code> — 🍀 Check if Alive &amp; quick launchpad`,
+    `• <code>/add</code> or <code>450</code> — ➕ Record New Expense (guided flow)`,
+    `• <code>shawarma 200</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code>`,
+    `• <code>/dashboard</code> — 🖥️ Refresh &amp; pin Live Dashboard`,
+    `• <code>/today</code> · <code>/month</code> · <code>/recent</code> — 🌞 Today's Expense &amp; 📅 Month Overview`,
+    `• <code>/export [YYYY-MM]</code> — 📦 Download CSV Report (month, ledger, or event)`,
     ``,
-    `<b>Long-History Personal Trackers</b> <i>(Multi-month personal logs)</i>`,
-    `• <code>/track</code> — View all lifetime trackers (e.g. Doctor, Advocate, Home)`,
-    `• <code>/track new &lt;name&gt; [budget]</code> — Create tracker folder + optional solo topic`,
-    `• <code>/track &lt;name&gt; &lt;amt&gt; &lt;note&gt; [upi|cash|card]</code> — Log entry into tracker`,
-    `• <code>/track budget &lt;name&gt; &lt;amt&gt;</code> — Set or clear a tracker's lifetime budget`,
+    `<b>📒 Long-Term Ledgers</b> <i>(Multi-month personal logs)</i>`,
+    `• <code>/ledger</code> — View all long-term ledgers (Doctor, Advocate, Home…)`,
+    `• <code>/ledger new &lt;name&gt; [budget]</code> — Create ledger + optional solo topic`,
+    `• <code>/ledger &lt;name&gt; &lt;amt&gt; &lt;note&gt; [upi|cash|card]</code> — Log entry`,
+    `• <code>/ledger budget &lt;name&gt; &lt;amt|0&gt;</code> — Set or clear ledger budget`,
     ``,
-    `<b>Balance, Pocket &amp; Budgets</b>`,
-    `• <code>/addbal &lt;amt&gt; [note] [upi|cash|card]</code> — Log a balance top-up / credit`,
-    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> — Set or adjust monthly pocket (e.g. <code>/pocket +5000</code>)`,
-    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code> — Monthly or category budget`,
-    `• <code>/budget &lt;amt|+delta|-delta&gt;</code> — Set or adjust event/tracker budget`,
+    `<b>💰 Balances, Income &amp; IOUs</b>`,
+    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> — 💰 Set or adjust balances (<code>/addbal</code> also supported)`,
+    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code> — 💸 Set monthly, category, or event budget`,
+    `• <code>/lent &lt;person&gt; &lt;amt&gt; [reason]</code> — 🫴 Record Money Owed To Me`,
+    `• <code>/owed [person]</code> — 💵 View Money Owed To Me`,
+    `• <code>/repaid &lt;person|IOU-ID&gt; &lt;amt|all&gt;</code> — 📝 Log Settlement`,
     ``,
-    `<b>Money Lent &amp; IOUs</b> <i>(Separate from monthly spend)</i>`,
-    `• <code>/lent &lt;person&gt; &lt;amt&gt; [reason] [cash|upi|card]</code> — Record money owed to you`,
-    `• <code>/owed [person]</code> — Person-grouped receivables &amp; one-tap repayment`,
-    `• <code>/repaid &lt;person|IOU-ID&gt; &lt;amt|all&gt;</code> — Log partial FIFO or full repayment`,
+    `<b>🎉 Shared Events &amp; Pools</b> <i>(inside any #Event topic)</i>`,
+    `• <code>/events</code> — 🎉 Event Dashboard &amp; active events`,
+    `• <code>/pool</code> · <code>/status</code> · <code>/pool atm|bank|swap amt</code> — 🌡️ Pool Info &amp; bucket swaps`,
+    `• <code>/members</code> · <code>/member add</code> · <code>/member remove</code> · <code>/member merge</code> — ⭐ Manage Event Members`,
+    `• <code>/deposit [member] &lt;amt&gt; [cash|upi]</code> — 💳 Record an Event Pool Deposit`,
+    `• <code>/settle</code> · <code>/report</code> — ✅ Settlement Summary &amp; 📋 Overview Summary`,
+    `• <code>/mirror [collab]</code> — ⧉ Link Event Groups`,
     ``,
-    `<b>Events &amp; Members</b> <i>(inside any #Event topic, e.g. #Goa2026)</i>`,
-    `• <code>/events</code> · <code>/members</code> · <code>/member add</code> · <code>/member remove</code> · <code>/member merge</code>`,
-    `• <code>/deposit [member] &lt;amt&gt; [cash|upi]</code> · <code>/pool</code> · <code>/status</code>`,
-    `• <code>/pool atm &lt;amt&gt;</code> · <code>/pool bank &lt;amt&gt;</code> · <code>/pool swap &lt;amt&gt;</code>`,
-    `• <code>/settle</code> · <code>/report</code> · <code>/mirror [collab]</code> — Settle, export &amp; link group`,
-    ``,
-    `<b>Settings, Reminders &amp; Safety</b>`,
-    `• <code>/start</code> · <code>/help</code> · <code>/config [supergroup_id]</code> — Status, guide &amp; settings`,
-    `• <code>/remind [amt] &lt;note&gt;</code> · <code>/reminders</code> — Manual reminders &amp; cadence settings`,
-    `• <code>/restore &lt;ID&gt;</code> — Restore undone <code>TX-</code>, <code>BAL-</code>, <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>, or <code>IOU-</code>`,
+    `<b>🔔 Reminders, Safety &amp; Settings</b>`,
+    `• <code>/reminders [daily|3d|weekly|off]</code> — 🔔 Reminder Management`,
+    `• <code>/remind [amt] &lt;note&gt;</code> — ⏰ Post a Manual Reminder`,
+    `• <code>/restore &lt;ID&gt;</code> — ♻️ Restore Transaction Record (<code>TX-</code>, <code>BAL-</code>, <code>DEP-</code>, <code>IOU-</code>…)`,
+    `• <code>/config [supergroup_id]</code> · <code>/help</code> — ⚙️ Settings &amp; ❓ Command Guide`,
     `• <code>/wipe</code> · <code>/hardwipe &lt;#Tag&gt;</code> — Archive or permanently purge an event`,
   ].join("\n");
 }
@@ -253,7 +253,7 @@ export function renderCsvExportCaption(params: {
     { label: "Total", value: formatINR(params.totalPaise) }
   );
   return [
-    `<b>Export Ready</b> · <code>${escapeHTML(params.label)}</code>`,
+    `<b>📦 Export Ready</b> · <code>${escapeHTML(params.label)}</code>`,
     ``,
     swissTable(rows),
   ].join("\n");

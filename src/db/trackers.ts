@@ -27,8 +27,8 @@ export function normalizeTrackerTag(raw: string): { tag: string; name: string } 
 export class TrackersRepo {
   constructor(private db: D1Database) {}
 
-  async ensureSchema(): Promise<void> {
-    if (ensuredTrackerDbs.has(this.db)) return;
+  async ensureSchema(force = false): Promise<void> {
+    if (!force && ensuredTrackerDbs.has(this.db)) return;
     await this.db.batch([
       this.db.prepare(
         `CREATE TABLE IF NOT EXISTS personal_trackers (
@@ -56,7 +56,8 @@ export class TrackersRepo {
       .prepare(
         "CREATE INDEX IF NOT EXISTS idx_tx_tracker ON transactions(tracker_id, is_active, expense_date DESC)"
       )
-      .run();
+      .run()
+      .catch(() => {});
 
     ensuredTrackerDbs.add(this.db);
   }

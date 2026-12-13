@@ -58,6 +58,19 @@ function keyboardForDraft(draft: TxDraftRecord) {
   return txDraftMethodKeyboard(draft.token, draft.scope);
 }
 
+function summarizeCommitError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "unknown error");
+  const clean = raw.replace(/\s+/g, " ").trim();
+  return clean.length > 120 ? `${clean.slice(0, 117)}...` : clean;
+}
+
+function formatSaveFailureAlert(err: unknown, ownerActor: boolean): string {
+  if (!ownerActor) return "Could not save right now — please tap again.";
+  const reason = summarizeCommitError(err);
+  const full = `Could not save right now — please tap again.\n(${reason})`;
+  return full.length > 195 ? `${full.slice(0, 192)}...` : full;
+}
+
 async function resolveScopeLabel(env: Env, draft: TxDraftRecord): Promise<{
   scopeLabel: string;
   event: EventRecord | null;
@@ -844,13 +857,31 @@ export async function handleDraftTextReply(params: {
       await drafts.restoreDraft(consumed).catch((restoreErr) => {
         console.error("Failed to restore draft after text commit error:", restoreErr);
       });
+      const reason = summarizeCommitError(err);
+      if (ownerActor) {
+        ctx.waitUntil(
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_SAVE_ERR",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: consumed.token,
+            details: `save failed (${reason})`,
+          }).catch(() => {})
+        );
+      }
       await editDraftCard({
         drafts,
         tg,
         draft: consumed,
         scopeLabel,
         isEventGroup,
-        errorHint: "Could not save right now — please tap a payment method to try again.",
+        errorHint: ownerActor
+          ? `Could not save right now (${reason}) — please tap a payment method to try again.`
+          : "Could not save right now — please tap a payment method to try again.",
       });
     }
     return new Response("OK");
@@ -988,7 +1019,7 @@ export async function handleDraftCallbacks(params: {
 
     if (spec.startsWith("T:")) {
       if (!ownerActor || activeMirror) {
-        await tg.answerCallbackQuery(cq.id, "Personal Trackers are Owner-only.", true);
+        await tg.answerCallbackQuery(cq.id, "Long-Term Ledgers are Owner-only.", true);
         return true;
       }
       const trackerId = Number.parseInt(spec.slice(2), 10);
@@ -996,7 +1027,7 @@ export async function handleDraftCallbacks(params: {
         ? await new TrackersRepo(env.DB).getById(trackerId)
         : null;
       if (!tracker) {
-        await tg.answerCallbackQuery(cq.id, "Tracker is archived or unavailable.", true);
+        await tg.answerCallbackQuery(cq.id, "Ledger is archived or unavailable.", true);
         return true;
       }
 
@@ -1180,7 +1211,23 @@ export async function handleDraftCallbacks(params: {
       await drafts.restoreDraft(consumed).catch((restoreErr) => {
         console.error("Failed to restore draft after callback commit error:", restoreErr);
       });
-      await tg.answerCallbackQuery(cq.id, "Could not save right now — please tap again.", true);
+      if (ownerActor) {
+        const reason = summarizeCommitError(err);
+        ctx.waitUntil(
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_SAVE_ERR",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: consumed.token,
+            details: `save failed (${reason})`,
+          }).catch(() => {})
+        );
+      }
+      await tg.answerCallbackQuery(cq.id, formatSaveFailureAlert(err, ownerActor), true);
     }
     return true;
   }

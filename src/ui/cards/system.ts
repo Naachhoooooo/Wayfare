@@ -98,7 +98,7 @@ export function renderSplitReminderCard(params: {
     rows.push({ label: "Schedule", value: formatCadenceLabel(params.cadenceHours) });
   }
   return [
-    `<b>Settlement Reminder</b> · <code>${escapeHTML(params.eventTag)}</code>${muteSuffix}`,
+    `<b>⏰ Settlement Reminder</b> · <code>${escapeHTML(params.eventTag)}</code>${muteSuffix}`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b>`,
     `<code>${escapeHTML(params.debtorLabel)}</code> → <code>${escapeHTML(params.creditorLabel)}</code>`,
@@ -141,7 +141,7 @@ export function renderIouReminderCard(params: {
   }
 
   return [
-    `<b>Collection Reminder</b> · <code>${escapeHTML(iou.id)}</code>`,
+    `<b>⏰ Collection Reminder</b> · <code>${escapeHTML(iou.id)}</code>`,
     ``,
     ...heroLines,
     ``,
@@ -174,7 +174,7 @@ export function renderManualReminderCard(params: {
     { label: "Schedule", value: badge },
   ];
 
-  const lines: string[] = [`<b>Reminder</b> · <code>${escapeHTML(badge)}</code>`, ``];
+  const lines: string[] = [`<b>⏰ Reminder</b> · <code>${escapeHTML(badge)}</code>`, ``];
   if (params.amountPaise > 0) {
     lines.push(
       `<b>${escapeHTML(formatINR(params.amountPaise))}</b>  <i>${escapeHTML(params.title)}</i>`,
@@ -244,7 +244,7 @@ export function renderRemindersSettingsCard(params: {
   }
 
   const lines: string[] = [
-    `<b>Reminders Settings</b> · <code>${escapeHTML(statusLabel)}</code>`,
+    `<b>🔔 Reminder Management</b> · <code>${escapeHTML(statusLabel)}</code>`,
     ``,
     swissTable(rows),
     ``,
@@ -304,7 +304,7 @@ export function renderMonthlyDigestCard(params: {
   }
 
   const lines: string[] = [
-    `<b>Monthly Digest</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
+    `<b>📅 Monthly Digest</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(total))}</b>  <i>total burn (${params.txCount} tx)</i>`,
   ];

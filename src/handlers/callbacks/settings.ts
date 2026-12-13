@@ -536,7 +536,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     const endDate = isToday ? today : isWeek ? today : `${ym}-31`;
     const { totalPaise, entries } = await ledger.getPersonalPeriodEntries(startDate, endDate);
     const text = renderPeriodSummaryCard({
-      title: isToday ? "Today's Spend" : isWeek ? "Last 7 Days" : "Monthly Personal Spend",
+      title: isToday ? "🌞 Today's Expense" : isWeek ? "📅 Last 7 Days" : "📅 Month Overview",
       subtitle: isToday
         ? formatDisplayDate(today)
         : isWeek

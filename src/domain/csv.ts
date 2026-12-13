@@ -94,7 +94,7 @@ export function buildTrackerCsv(trackerTag: string, rows: TrackerCsvRow[]): stri
   const header = [
     "ID",
     "Date",
-    "Tracker",
+    "Ledger",
     "Category",
     "Description",
     "Method",

@@ -4,6 +4,24 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.13.0] - 2026-12-13
+
+### Fixed
+- **Live Cloudflare D1 Guided Expense Save (`[ UPI ]` / `[ Cash ]` / `[ Card ]`)**:
+  - Added full `LedgerRepo.ensureSchema()` self-healing covering all 13 evolutionary `transactions` columns (`tracker_id`, `split_mode`, `approval_status`, `parent_tx_id`, receipt metadata, source/mirror coordinates) plus an automatic 1-time retry inside `recordExpenseAtomic()` whenever D1 reports a missing column on older production databases deployed via GitHub auto-deploy.
+  - Hardened `ensureColumns()` (`src/db/schema.ts`) with quoted `PRAGMA table_info("...")`, case-insensitive column matching, and a `PRAGMA`-free fallback that runs `ALTER TABLE` directly (ignoring only `"duplicate column name"`).
+  - Kept draft auto-restoration on commit failure while logging `TX_SAVE_ERR` to `#Audit Log` and surfacing a concise 1-line diagnostic reason in the Owner's alert popup (while keeping non-owner alerts generic).
+
+### Changed
+- **Renamed `/track` → `/ledger` (`📒 Long-Term Ledgers`) & Removed `/track` Completely**:
+  - Replaced all `/track` and `/tracker` routing, card copy, CSV headers (`Ledger`), filenames (`wayfare-ledger-<slug>.csv`), and button labels (`📒 Ledgers`, `📒 Switch to Long-Term Ledger`, `← Ledgers`) with `/ledger` and **Long-Term Ledgers**, while keeping the underlying D1 `personal_trackers` table and `tracker_id` column intact for zero-downtime upgrades.
+- **Unified Icon-Led Card Headers, Command Guide & Buttons**:
+  - Updated all primary Telegram card headers, `/help` Quick Start & Full Command Guide, inline buttons, and `README.md` BotFather copy-paste list to match the curated 24-command menu (`🍀`, `➕`, `🖥️`, `📒`, `🌞`, `📅`, `🫴`, `💵`, `📝`, `💰`, `💸`, `🎉`, `🌡️`, `⭐`, `💳`, `✅`, `📋`, `⧉`, `📦`, `🔔`, `♻️`, `⚙️`, `⏰`, `❓`) while preserving the Line-1 solid-block pinned progress HUD (`██████░░░░ 60%`).
+
+### Removed
+- **Telegram `setMyCommands` API Method**:
+  - Removed `TelegramClient.setMyCommands()` completely from `src/services/telegram.ts` so your manual BotFather `/` menu is never overwritten by the bot.
+
 ## [3.12.1] - 2026-12-13
 
 ### Fixed

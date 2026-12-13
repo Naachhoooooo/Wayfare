@@ -21,7 +21,7 @@ export function renderIouRecordedCard(iou: PersonalIouRecord): string {
   }
 
   return [
-    `<b>IOU Recorded</b> · <code>${escapeHTML(iou.id)}</code>`,
+    `<b>🫴 Money Lent</b> · <code>${escapeHTML(iou.id)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(remaining))}</b>`,
     `<code>${escapeHTML(iou.person_label)}</code> owes you`,
@@ -44,7 +44,7 @@ export function renderOwedListCard(params: {
 
   if (ious.length === 0) {
     return [
-      `<b>Owed to You</b>${titleSuffix}`,
+      `<b>💵 Owed to You</b>${titleSuffix}`,
       ``,
       `<b>₹0.00</b>`,
       filterPerson
@@ -67,7 +67,7 @@ export function renderOwedListCard(params: {
   const pageNote = totalPages > 1 ? `Page ${page} of ${totalPages} · ` : "";
 
   return [
-    `<b>Owed to You</b>${titleSuffix}`,
+    `<b>💵 Owed to You</b>${titleSuffix}`,
     ``,
     `<b>${escapeHTML(formatINR(totalRemaining))}</b>  <i>across ${pluralize(grouped.length, "person", "people")}</i>`,
     ``,
@@ -101,7 +101,7 @@ export function renderIouPersonCard(params: {
   });
 
   return [
-    `<b>Owed by ${escapeHTML(personLabel)}</b> · <code>${ious.length} open</code>`,
+    `<b>💵 Owed by ${escapeHTML(personLabel)}</b> · <code>${ious.length} open</code>`,
     ``,
     `<b>${escapeHTML(formatINR(totalRemaining))}</b>  <i>total outstanding</i>`,
     ``,
@@ -139,7 +139,7 @@ export function renderIndividualIouCard(iou: PersonalIouRecord): string {
   }
 
   return [
-    `<b>IOU</b> · <code>${escapeHTML(iou.id)}</code>`,
+    `<b>💵 IOU</b> · <code>${escapeHTML(iou.id)}</code>`,
     ``,
     ...heroLines,
     ``,
@@ -161,7 +161,7 @@ export function renderIouClearedCard(params: {
       : `${pluralize(openRemainingCount, "open IOU", "open IOUs")} · ${formatINR(totalRemainingPaise)} remaining.`;
 
   return [
-    `<b>IOU Repaid</b> · <code>${escapeHTML(iou.id)}</code>`,
+    `<b>✅ IOU Repaid</b> · <code>${escapeHTML(iou.id)}</code>`,
     ``,
     `<s><b>${escapeHTML(formatINR(iou.amount_paise))}</b> · ${escapeHTML(iou.person_label)}</s>`,
     ``,
@@ -193,7 +193,7 @@ export function renderIouRepaymentAppliedCard(params: {
   }
 
   return [
-    `<b>Repayment Recorded</b>${ref}`,
+    `<b>📝 Repayment Recorded</b>${ref}`,
     ``,
     `<b>${escapeHTML(formatINR(params.appliedPaise))}</b>  <i>received from ${escapeHTML(params.personLabel)}</i>`,
     ``,

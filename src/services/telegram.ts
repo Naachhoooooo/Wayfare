@@ -72,18 +72,6 @@ export class TelegramClient {
     return this.call<boolean>("leaveChat", { chat_id });
   }
 
-  async setMyCommands(
-    commands: { command: string; description: string }[],
-    scope?:
-      | { type: "default" | "all_private_chats" | "all_group_chats" | "all_chat_administrators" }
-      | { type: "chat"; chat_id: string | number }
-  ) {
-    return this.call<boolean>("setMyCommands", {
-      commands,
-      ...(scope ? { scope } : {}),
-    });
-  }
-
   async setWebhook(params: {
     url: string;
     secret_token: string;

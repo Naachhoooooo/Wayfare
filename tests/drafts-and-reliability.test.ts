@@ -8,20 +8,23 @@ import { TrackersRepo } from "../src/db/trackers";
 import { handleCallbackQuery } from "../src/handlers/callbacks";
 import { handleIouCallbacks } from "../src/handlers/callbacks/ious";
 import { handleSettingsAndDashboardCallbacks } from "../src/handlers/callbacks/settings";
+import { handleTrackerCommands } from "../src/handlers/commands/trackers";
 import { handleDraftCallbacks } from "../src/handlers/drafts";
 import { TelegramClient } from "../src/services/telegram";
 import { TxDraftRecord, UserRecord, WorkspaceConfig } from "../src/types/domain";
 import { Env } from "../src/types/env";
-import { TelegramCallbackQuery } from "../src/types/telegram";
+import { TelegramCallbackQuery, TelegramMessage } from "../src/types/telegram";
 
 // Lightweight D1 test harness that models Cloudflare D1's real constraints:
 // - Rejects `ALTER TABLE ... ADD COLUMN ... REFERENCES ...` (matching live D1 with foreign_keys = ON)
-// - Tracks table columns via PRAGMA table_info
+// - Tracks table columns via PRAGMA table_info (quoted or unquoted)
+// - Validates required INSERT columns against current tableColumns
 // - Supports tx_drafts, transactions, users, personal_trackers, personal_ious, and workspaces
 interface MockD1Options {
   initialColumns?: Record<string, string[]>;
   failNextInsertTx?: boolean;
   failNextAlterError?: string | null;
+  failPragma?: boolean;
 }
 
 function createMockD1(options: MockD1Options = {}) {
@@ -117,15 +120,18 @@ function createMockD1(options: MockD1Options = {}) {
     const sql = rawSql.trim().replace(/\s+/g, " ");
     executedSql.push(sql);
 
-    // PRAGMA table_info(<table>)
-    const pragmaMatch = /^PRAGMA table_info\(([a-zA-Z0-9_]+)\)$/i.exec(sql);
+    // PRAGMA table_info("<table>" | <table>)
+    const pragmaMatch = /^PRAGMA table_info\("?([a-zA-Z0-9_]+)"?\)$/i.exec(sql);
     if (pragmaMatch) {
+      if (options.failPragma) {
+        throw new Error("D1_ERROR: PRAGMA table_info not permitted in this context");
+      }
       const cols = tableColumns.get(pragmaMatch[1]) ?? [];
       return { rows: cols.map((name) => ({ name })) };
     }
 
-    // ALTER TABLE <table> ADD COLUMN <col> <def>
-    const alterMatch = /^ALTER TABLE ([a-zA-Z0-9_]+) ADD COLUMN ([a-zA-Z0-9_]+) (.+)$/i.exec(sql);
+    // ALTER TABLE "<table>" ADD COLUMN "<col>" <def> (quoted or unquoted)
+    const alterMatch = /^ALTER TABLE "?([a-zA-Z0-9_]+)"? ADD COLUMN "?([a-zA-Z0-9_]+)"? (.+)$/i.exec(sql);
     if (alterMatch) {
       const [, table, col, def] = alterMatch;
       if (failNextAlterError) {
@@ -241,8 +247,10 @@ function createMockD1(options: MockD1Options = {}) {
     // transactions insert / update
     if (/^INSERT INTO transactions/i.test(sql)) {
       const cols = tableColumns.get("transactions") ?? [];
-      if (sql.includes("tracker_id") && !cols.includes("tracker_id")) {
-        throw new Error("D1_ERROR: table transactions has no column named tracker_id");
+      for (const reqCol of ["tracker_id", "split_mode", "approval_status", "parent_tx_id", "source_chat_id", "source_thread_id"]) {
+        if (sql.includes(reqCol) && !cols.includes(reqCol)) {
+          throw new Error(`D1_ERROR: table transactions has no column named ${reqCol}`);
+        }
       }
       if (failNextInsertTx) {
         failNextInsertTx = false;
@@ -453,7 +461,7 @@ describe("Wayfare v3.12.1 — Self-Healing D1 Schema, Draft Recovery & Reliabili
     // 2. Next attempt on the exact same DB succeeds and adds tracker_id cleanly (no inline REFERENCES)
     await repo1.ensureSchema();
     expect(failingMock.tableColumns.get("transactions")).toContain("tracker_id");
-    const alterSqls = failingMock.executedSql.filter((s) => s.startsWith("ALTER TABLE transactions"));
+    const alterSqls = failingMock.executedSql.filter((s) => /^ALTER TABLE "?transactions"?/i.test(s));
     expect(alterSqls.every((s) => !/\bREFERENCES\b/i.test(s))).toBe(true);
 
     // 3. Genuine duplicate column race is ignored cleanly
@@ -552,7 +560,12 @@ describe("Wayfare v3.12.1 — Self-Healing D1 Schema, Draft Recovery & Reliabili
     expect(mock.drafts.has(draft.token)).toBe(true);
     expect(tg.answerCallbackQuery).toHaveBeenLastCalledWith(
       "cq-123",
-      "Could not save right now — please tap again.",
+      expect.stringContaining("Could not save right now — please tap again."),
+      true
+    );
+    expect(tg.answerCallbackQuery).toHaveBeenLastCalledWith(
+      "cq-123",
+      expect.stringContaining("transient database timeout"),
       true
     );
 
@@ -739,5 +752,145 @@ describe("Wayfare v3.12.1 — Self-Healing D1 Schema, Draft Recovery & Reliabili
     expect(fetched!.token).toBe("DFT-KEEPME11");
     expect(fetched!.amount_paise).toBe(35000);
     expect(fetched!.draft_message_id).toBe(888);
+  });
+
+  it("self-heals pre-v3.2 transactions missing both split_mode and tracker_id when tapping [ UPI ]", async () => {
+    const legacyMock = createMockD1({
+      initialColumns: {
+        transactions: [
+          "id",
+          "event_id",
+          "paid_by_participant_id",
+          "created_by_user_id",
+          "payment_source",
+          "payment_method",
+          "amount_paise",
+          "category",
+          "description",
+          "is_personal",
+          "expense_date",
+          "is_active",
+        ],
+        tx_drafts: [
+          "token",
+          "chat_id",
+          "thread_id",
+          "actor_telegram_id",
+          "scope",
+          "event_id",
+          "step",
+          "amount_paise",
+          "purpose",
+          "category",
+          "payment_source",
+          "payment_method",
+          "draft_message_id",
+          "expires_at",
+        ],
+      },
+    });
+    const { tg } = createFakeTelegram();
+    const env = { DB: legacyMock.db, OWNER_TELEGRAM_ID: "555000" } as unknown as Env;
+
+    const draft: TxDraftRecord = {
+      token: "DFT-LEGACY01",
+      chat_id: "555000",
+      thread_id: 0,
+      actor_telegram_id: 555000,
+      scope: "PERSONAL",
+      event_id: null,
+      tracker_id: null,
+      step: "METHOD",
+      amount_paise: 5600,
+      purpose: "Groceries",
+      category: "Groceries",
+      payment_source: "PERSONAL",
+      payment_method: "UPI",
+      draft_message_id: 777,
+      expires_at: Math.floor(Date.now() / 1000) + 1800,
+    };
+    legacyMock.drafts.set(draft.token, draft);
+
+    await handleDraftCallbacks({
+      cq: makeCallback(`${CB.DFT_SAVE}${draft.token}:PU`),
+      data: `${CB.DFT_SAVE}${draft.token}:PU`,
+      env,
+      tg,
+      ctx: makeCtx(),
+      ws: sampleWorkspace,
+      actor: sampleOwner,
+      actorLabel: "@owner",
+      ownerActor: true,
+      activeMirror: null,
+    });
+
+    expect(legacyMock.transactions.size).toBe(1);
+    expect(legacyMock.tableColumns.get("transactions")).toContain("split_mode");
+    expect(legacyMock.tableColumns.get("transactions")).toContain("tracker_id");
+    expect(tg.answerCallbackQuery).toHaveBeenCalledWith("cq-123", "Saved ₹56.00", false);
+  });
+
+  it("falls back to direct ALTER TABLE when PRAGMA table_info fails on D1", async () => {
+    const pragmaFailMock = createMockD1({ failPragma: true });
+    await expect(
+      ensureColumns(pragmaFailMock.db, "transactions", [
+        { name: "split_mode", definition: "TEXT NOT NULL DEFAULT 'FULL'" },
+        { name: "tracker_id", definition: "INTEGER" },
+      ])
+    ).resolves.toBeUndefined();
+    expect(pragmaFailMock.tableColumns.get("transactions")).toContain("tracker_id");
+  });
+
+  it("routes /ledger to Long-Term Ledgers and rejects legacy /track completely", async () => {
+    const mock = createMockD1();
+    const { tg } = createFakeTelegram();
+    const env = { DB: mock.db, OWNER_TELEGRAM_ID: "555000" } as unknown as Env;
+    const repos = {
+      trackers: new TrackersRepo(mock.db),
+      ledger: new LedgerRepo(mock.db),
+    } as unknown as import("../src/handlers/commands/context").CommandRepos;
+
+    const makeMsg = (text: string): TelegramMessage => ({
+      message_id: 10,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: 555000, type: "private" },
+      from: { id: 555000, is_bot: false, first_name: "Owner", username: "owner" },
+      text,
+    });
+
+    const oldTrack = await handleTrackerCommands({
+      cmd: "/track",
+      args: [],
+      msg: makeMsg("/track"),
+      env,
+      tg,
+      ctx: makeCtx(),
+      ws: sampleWorkspace,
+      actor: sampleOwner,
+      actorLabel: "@owner",
+      repos,
+    });
+    expect(oldTrack).toBeNull();
+
+    const newLedger = await handleTrackerCommands({
+      cmd: "/ledger",
+      args: [],
+      msg: makeMsg("/ledger"),
+      env,
+      tg,
+      ctx: makeCtx(),
+      ws: sampleWorkspace,
+      actor: sampleOwner,
+      actorLabel: "@owner",
+      repos,
+    });
+    expect(newLedger).not.toBeNull();
+    const payload = (await newLedger!.json()) as { method: string; text: string };
+    expect(payload.method).toBe("sendMessage");
+    expect(payload.text).toContain("📒 Long-Term Ledgers");
+  });
+
+  it("removes Telegram setMyCommands API sync completely from TelegramClient", () => {
+    expect("setMyCommands" in TelegramClient.prototype).toBe(false);
   });
 });

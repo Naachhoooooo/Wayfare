@@ -48,7 +48,7 @@ export async function handleTrackerCallbacks(params: {
   if (!isTrackerCallback) return false;
 
   if (!ownerActor) {
-    await tg.answerCallbackQuery(cq.id, "Personal Trackers are Owner-only.", true);
+    await tg.answerCallbackQuery(cq.id, "Long-Term Ledgers are Owner-only.", true);
     return true;
   }
 
@@ -107,16 +107,16 @@ export async function handleTrackerCallbacks(params: {
           actorLabel,
           refType: "TRACKER",
           refId: String(tracker.id),
-          details: `converted topic ${tracker.tag} into a Personal Tracker`,
+          details: `converted topic ${tracker.tag} into a Long-Term Ledger`,
         }),
       ])
     );
 
-    await tg.answerCallbackQuery(cq.id, `Switched ${tracker.tag} to Personal Tracker`);
+    await tg.answerCallbackQuery(cq.id, `Switched ${tracker.tag} to Long-Term Ledger`);
     return true;
   }
 
-  // 2. Open / Refresh Personal Trackers Overview
+  // 2. Open / Refresh Long-Term Ledgers Overview
   if (data === CB.TRK_LIST) {
     const list = await trackers.listActive();
     const text = renderTrackersOverviewCard(list);
@@ -126,6 +126,7 @@ export async function handleTrackerCallbacks(params: {
         msg.message_id === ws.dashboard_message_id ||
         msg.message_id === ws.dm_dashboard_message_id ||
         (msg.text || "").includes("Wayfare") ||
+        (msg.text || "").includes("Live Dashboard") ||
         (msg.text || "").includes("Personal Ledger") ||
         (msg.text || "").includes("Monthly Ledger") ||
         (msg.text || "").includes("Left to Spend");
@@ -157,7 +158,7 @@ export async function handleTrackerCallbacks(params: {
       ? await trackers.getSummary(trackerId, istYearMonth())
       : null;
     if (!summary) {
-      await tg.answerCallbackQuery(cq.id, "Tracker unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
       return true;
     }
     if (msg) {
@@ -172,14 +173,14 @@ export async function handleTrackerCallbacks(params: {
     return true;
   }
 
-  // 4. Refresh Tracker Dashboard Card
+  // 4. Refresh Ledger Dashboard Card
   if (data.startsWith(CB.TRK_REF)) {
     const trackerId = Number.parseInt(data.slice(CB.TRK_REF.length), 10);
     const summary = Number.isInteger(trackerId)
       ? await trackers.getSummary(trackerId, istYearMonth())
       : null;
     if (!summary) {
-      await tg.answerCallbackQuery(cq.id, "Tracker unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
       return true;
     }
     const isPinnedSelf =
@@ -209,7 +210,7 @@ export async function handleTrackerCallbacks(params: {
       ? await trackers.toggleIncludeInMonthly(trackerId)
       : null;
     if (!updated) {
-      await tg.answerCallbackQuery(cq.id, "Tracker unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
       return true;
     }
     const summary = await trackers.getSummary(updated.id, istYearMonth());
@@ -243,25 +244,25 @@ export async function handleTrackerCallbacks(params: {
     return true;
   }
 
-  // 6. Export Lifetime Tracker CSV
+  // 6. Export Long-Term Ledger CSV
   if (data.startsWith(CB.TRK_CSV)) {
     const trackerId = Number.parseInt(data.slice(CB.TRK_CSV.length), 10);
     const tracker = Number.isInteger(trackerId) ? await trackers.getById(trackerId, true) : null;
     if (!tracker || !msg) {
-      await tg.answerCallbackQuery(cq.id, "Tracker unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
       return true;
     }
     const rows = await trackers.exportRows(tracker.id);
     const totalPaise = rows.reduce((sum, r) => sum + r.amount_paise, 0);
-    const slug = tracker.tag.replace(/^#+/, "").toLowerCase() || "tracker";
+    const slug = tracker.tag.replace(/^#+/, "").toLowerCase() || "ledger";
     await tg.sendTextFile({
       chat_id: msg.chat.id,
       message_thread_id: msg.message_thread_id,
-      filename: `wayfare-tracker-${slug}.csv`,
+      filename: `wayfare-ledger-${slug}.csv`,
       content: buildTrackerCsv(tracker.tag, rows),
       caption: renderCsvExportCaption({
         label: tracker.tag,
-        scope: "Lifetime Personal Tracker",
+        scope: "Long-Term Ledger",
         rowCount: rows.length,
         rowUnit: rows.length === 1 ? "entry" : "entries",
         totalPaise,
@@ -272,7 +273,7 @@ export async function handleTrackerCallbacks(params: {
     return true;
   }
 
-  // 7. Archive Tracker
+  // 7. Archive Long-Term Ledger
   if (data.startsWith(CB.TRK_ARCHIVE)) {
     const trackerId = Number.parseInt(data.slice(CB.TRK_ARCHIVE.length), 10);
     const tracker = Number.isInteger(trackerId) ? await trackers.getById(trackerId) : null;
@@ -285,7 +286,7 @@ export async function handleTrackerCallbacks(params: {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: `<b>Personal Tracker Archived</b> · <code>${escapeHTML(tracker.tag)}</code>\n<i>History remains preserved in your database. Recreate with <code>/track new ${escapeHTML(tracker.name)}</code> to reactivate anytime.</i>`,
+        text: `<b>📒 Long-Term Ledger Archived</b> · <code>${escapeHTML(tracker.tag)}</code>\n<i>History remains preserved in your database. Recreate with <code>/ledger new ${escapeHTML(tracker.name)}</code> to reactivate anytime.</i>`,
         reply_markup: { inline_keyboard: [] },
       });
     }
@@ -299,10 +300,10 @@ export async function handleTrackerCallbacks(params: {
         actorLabel,
         refType: "TRACKER",
         refId: String(tracker.id),
-        details: `archived personal tracker ${tracker.tag}`,
+        details: `archived long-term ledger ${tracker.tag}`,
       })
     );
-    await tg.answerCallbackQuery(cq.id, "Tracker archived");
+    await tg.answerCallbackQuery(cq.id, "Ledger archived");
     return true;
   }
 

@@ -117,7 +117,7 @@ describe("Personal IOU helpers & Swiss editorial cards", () => {
   it("renders IOU cards cleanly with zero standard purple blockquotes and expandable >6 lists", () => {
     const sample = makeIou();
     const recorded = renderIouRecordedCard(sample);
-    expect(recorded).toContain("IOU Recorded</b> · <code>IOU-AB12CD34</code>");
+    expect(recorded).toContain("🫴 Money Lent</b> · <code>IOU-AB12CD34</code>");
     expect(recorded).toContain("₹1,500.00");
     expect(recorded).toContain("<code>Jo</code> owes you");
     expect(recorded).not.toContain("<blockquote");

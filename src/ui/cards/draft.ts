@@ -17,7 +17,7 @@ export function renderTxDraftCard(params: {
   const bar = progressBar(stepNum / 3, 10);
 
   const lines: string[] = [
-    `<b>Record Expense</b> · <code>${escapeHTML(scopeLabel)}</code>`,
+    `<b>➕ Record Expense</b> · <code>${escapeHTML(scopeLabel)}</code>`,
     `<code>${bar}</code>  Step ${stepNum}/3 · ${stepName}`,
     ``,
   ];

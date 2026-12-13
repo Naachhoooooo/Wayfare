@@ -43,7 +43,7 @@ export function renderMembersPanelCard(params: {
   }
 
   return [
-    `<b>Event Members</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    `<b>⭐ Event Members</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
     `<b>Active Ledger Members (${params.members.length})</b>`,
     memberLines.join("\n"),

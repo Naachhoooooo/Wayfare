@@ -194,13 +194,13 @@ export const CB = {
   BAL_UNDO: "bl:un:",          // bl:un:BAL-XXXXXXXX (18B)
   BAL_RESTORE: "bl:re:",       // bl:re:BAL-XXXXXXXX (18B)
 
-  // Long-History Personal Trackers (/track & solo topics)
-  TRK_LIST: "tk:ls",           // Open Personal Trackers overview
+  // Long-Term Ledgers (/ledger & solo topics)
+  TRK_LIST: "tk:ls",           // Open Long-Term Ledgers overview
   TRK_VIEW: "tk:vw:",          // tk:vw:<trackerId>
   TRK_REF: "tk:rf:",           // tk:rf:<trackerId>
   TRK_MONTHLY: "tk:mo:",       // tk:mo:<trackerId> (Toggle include in monthly spend)
-  TRK_CSV: "tk:cv:",           // tk:cv:<trackerId> (Export lifetime tracker CSV)
-  TRK_ARCHIVE: "tk:ar:",       // tk:ar:<trackerId> (Archive tracker)
+  TRK_CSV: "tk:cv:",           // tk:cv:<trackerId> (Export lifetime ledger CSV)
+  TRK_ARCHIVE: "tk:ar:",       // tk:ar:<trackerId> (Archive ledger)
 
   // Interactive 3-Step Transaction Wizard (Amount -> Purpose -> Payment Method)
   REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> | rc:go:T:<trackerId>

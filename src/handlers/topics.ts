@@ -30,12 +30,12 @@ export async function handleForumTopicLifecycle(
   const events = new EventsRepo(env.DB);
   const trackers = new TrackersRepo(env.DB);
 
-  // 1. Manually created #Topic -> Auto-register Event (with 1-tap Switch to Personal Tracker option)
+  // 1. Manually created #Topic -> Auto-register Event (with 1-tap Switch to Long-Term Ledger option)
   if (msg.forum_topic_created) {
     const rawName = msg.forum_topic_created.name.trim();
     if (!rawName.startsWith("#")) return new Response("OK");
 
-    // If this topic was just created programmatically by /track new, skip Event onboarding!
+    // If this topic was just created programmatically by /ledger new, skip Event onboarding!
     const existingTracker = await trackers.getByThreadId(threadId, true);
     if (existingTracker) return new Response("OK");
 

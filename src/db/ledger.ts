@@ -1,4 +1,5 @@
 import { generateShortId } from "./client";
+import { ColumnSpec, ensureColumns, isMissingColumnError } from "./schema";
 import { TrackersRepo } from "./trackers";
 import { splitEvenlyPaise } from "../domain/splitter";
 import {
@@ -87,8 +88,33 @@ export interface AdjustmentRecord {
   is_active: number;
 }
 
+const ensuredLedgerDbs = new WeakSet<D1Database>();
+
+const TRANSACTION_EVOLUTION_COLUMNS: readonly ColumnSpec[] = [
+  { name: "tracker_id", definition: "INTEGER" },
+  { name: "split_mode", definition: "TEXT NOT NULL DEFAULT 'ALL'" },
+  { name: "approval_status", definition: "TEXT NOT NULL DEFAULT 'APPROVED'" },
+  { name: "parent_tx_id", definition: "TEXT" },
+  { name: "receipt_file_id", definition: "TEXT" },
+  { name: "receipt_kind", definition: "TEXT" },
+  { name: "receipt_topic_msg_id", definition: "INTEGER" },
+  { name: "mirror_receipt_msg_id", definition: "INTEGER" },
+  { name: "last_mirror_rcpt_at", definition: "INTEGER" },
+  { name: "source_chat_id", definition: "TEXT" },
+  { name: "source_thread_id", definition: "INTEGER" },
+  { name: "source_message_id", definition: "INTEGER" },
+  { name: "mirror_message_id", definition: "INTEGER" },
+];
+
 export class LedgerRepo {
   constructor(private db: D1Database) {}
+
+  async ensureSchema(force = false): Promise<void> {
+    if (!force && ensuredLedgerDbs.has(this.db)) return;
+    await new TrackersRepo(this.db).ensureSchema(force);
+    await ensureColumns(this.db, "transactions", TRANSACTION_EVOLUTION_COLUMNS);
+    ensuredLedgerDbs.add(this.db);
+  }
 
   async recordExpenseAtomic(params: {
     eventId: number | null;
@@ -109,7 +135,7 @@ export class LedgerRepo {
     sourceThreadId?: number;
     parentTxId?: string | null;
   }): Promise<{ txId: string; splits: SplitAllocation[] }> {
-    await new TrackersRepo(this.db).ensureSchema();
+    await this.ensureSchema();
     const txId = generateShortId("TX");
     const status = params.approvalStatus ?? "APPROVED";
     const splitMode: SplitMode = params.splitMode ?? "ALL";
@@ -167,7 +193,16 @@ export class LedgerRepo {
       }
     }
 
-    await this.db.batch(stmts);
+    try {
+      await this.db.batch(stmts);
+    } catch (err) {
+      if (isMissingColumnError(err)) {
+        await this.ensureSchema(true);
+        await this.db.batch(stmts);
+      } else {
+        throw err;
+      }
+    }
     return { txId, splits };
   }
 
@@ -186,7 +221,7 @@ export class LedgerRepo {
   }
 
   async getTransaction(txId: string): Promise<TxRecord | null> {
-    await new TrackersRepo(this.db).ensureSchema();
+    await this.ensureSchema();
     return this.db
       .prepare(
         `SELECT t.*, e.tag as event_tag, pt.tag as tracker_tag, ep.display_name as payer_label,

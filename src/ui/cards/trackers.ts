@@ -21,14 +21,14 @@ export function renderTrackersOverviewCard(
 ): string {
   if (trackers.length === 0) {
     return [
-      `<b>Personal Trackers</b> · <code>0 active</code>`,
+      `<b>📒 Long-Term Ledgers</b> · <code>0 active</code>`,
       ``,
       `Track ongoing multi-month personal expenses separately from group events — like <code>Doctor</code>, <code>Advocate</code>, or <code>Home</code>.`,
       ``,
       `<b>Start One</b>`,
-      `• <code>/track new Doctor</code> — Create a lifetime tracker`,
-      `• <code>/track new Advocate 50000</code> — With optional budget`,
-      `• Or create a <code>#Topic</code> in your Supergroup and tap <b>Personal Tracker</b>.`,
+      `• <code>/ledger new Doctor</code> — Create a long-term ledger`,
+      `• <code>/ledger new Advocate 50000</code> — With optional budget`,
+      `• Or create a <code>#Topic</code> in your Supergroup and tap <b>📒 Switch to Long-Term Ledger</b>.`,
     ].join("\n");
   }
 
@@ -40,13 +40,13 @@ export function renderTrackersOverviewCard(
   });
 
   return [
-    `<b>Personal Trackers</b> · <code>${trackers.length} active</code>`,
+    `<b>📒 Long-Term Ledgers</b> · <code>${trackers.length} active</code>`,
     ``,
     `<b>${escapeHTML(formatINR(grandTotal))}</b>  <i>cumulative lifetime total</i>`,
     ``,
     ...rows,
     ``,
-    `<i>Tap any tracker below to inspect history, add an entry, or export CSV.</i>`,
+    `<i>Tap any ledger below to inspect history, add an entry, or export CSV.</i>`,
   ].join("\n");
 }
 
@@ -60,11 +60,11 @@ export function renderTrackerDashboardCard(summary: TrackerSummary): string {
   const headerLines: string[] = hasBudget
     ? [
         `<code>${progressBar(ratio)}</code> <b>${pctInt}%</b> · ${escapeHTML(tracker.tag)} · ${escapeHTML(formatINRCompact(totalPaise))}/${escapeHTML(formatINRCompact(tracker.target_budget_paise))}`,
-        `<b>Personal Tracker</b> · <code>${escapeHTML(tracker.tag)}</code>`,
+        `<b>📒 Long-Term Ledger</b> · <code>${escapeHTML(tracker.tag)}</code>`,
       ]
     : [
-        `<b>${escapeHTML(tracker.tag)}</b> · ${escapeHTML(formatINRCompact(totalPaise))} · ${pluralize(entryCount, "entry", "entries")}`,
-        `<b>Personal Tracker</b> · <code>Lifetime Ledger</code>`,
+        `<b>📒 ${escapeHTML(tracker.tag)}</b> · ${escapeHTML(formatINRCompact(totalPaise))} · ${pluralize(entryCount, "entry", "entries")}`,
+        `<b>Long-Term Ledger</b> · <code>Lifetime History</code>`,
       ];
 
   const heroLine = hasBudget
@@ -110,7 +110,7 @@ export function renderTrackerDashboardCard(summary: TrackerSummary): string {
         : entryLines.join("\n")
     );
   } else {
-    lines.push(``, `<i>Log anytime with + Add Entry, send an amount (500), or type "1500 consultation".</i>`);
+    lines.push(``, `<i>Log anytime with ➕ Add Entry, send an amount (500), or type "1500 consultation".</i>`);
   }
 
   lines.push(``, `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
@@ -123,8 +123,8 @@ export function renderTrackerCreatedCard(params: {
 }): string {
   const { tracker, hasSoloTopic } = params;
   const rows: SwissTableRow[] = [
-    { label: "Tracker", value: tracker.tag },
-    { label: "Mode", value: hasSoloTopic ? "Solo Topic + /track" : "Personal Folder (/track)" },
+    { label: "Ledger", value: tracker.tag },
+    { label: "Mode", value: hasSoloTopic ? "Solo Topic + /ledger" : "Personal Folder (/ledger)" },
     {
       label: "Budget",
       value: tracker.target_budget_paise > 0 ? formatINR(tracker.target_budget_paise) : "Not set",
@@ -136,10 +136,10 @@ export function renderTrackerCreatedCard(params: {
   ];
 
   return [
-    `<b>Personal Tracker Ready</b> · <code>${escapeHTML(tracker.tag)}</code>`,
+    `<b>📒 Long-Term Ledger Ready</b> · <code>${escapeHTML(tracker.tag)}</code>`,
     ``,
     swissTable(rows),
     ``,
-    `<i>Log with + Add Entry, <code>/track ${escapeHTML(tracker.name)} 1500 consultation</code>, or directly inside its topic.</i>`,
+    `<i>Log with ➕ Add Entry, <code>/ledger ${escapeHTML(tracker.name)} 1500 consultation</code>, or directly inside its topic.</i>`,
   ].join("\n");
 }

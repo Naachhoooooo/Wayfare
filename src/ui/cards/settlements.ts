@@ -48,7 +48,7 @@ export function renderSettlementOverviewCard(params: {
       : `<i>Tap Settlements to open and clear each pending transfer.</i>`;
 
   return [
-    `<b>Settlement Summary</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    `<b>✅ Settlement Summary</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
     focalHeadline,
     `<i>${pluralize(params.memberLabels.length, "Event Member", "Event Members")} · Rounding Dust: ${escapeHTML(dustText)}</i>`,
@@ -67,7 +67,7 @@ export function renderSettlementsListCard(params: {
 }): string {
   if (params.totalCount === 0) {
     return [
-      `<b>Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+      `<b>✅ Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
       ``,
       `<b>All Settled</b>`,
       `<i>No pending transfers remain for this event.</i>`,
@@ -77,7 +77,7 @@ export function renderSettlementsListCard(params: {
   const pageSuffix = params.totalPages > 1 ? `  <i>Page ${params.page} of ${params.totalPages}</i>` : "";
 
   return [
-    `<b>Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    `<b>✅ Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
     `<b>${pluralize(params.totalCount, "Transfer", "Transfers")}</b>${pageSuffix}`,
     `<i>Select a transfer below to view details, mark paid, or mute.</i>`,
@@ -103,7 +103,7 @@ export function renderIndividualSettlementCard(
     : [{ label: "Event", value: settlement.event_tag }];
 
   return [
-    `<b>Settlement</b> · <code>${escapeHTML(settlement.id)}</code>${muteSuffix}`,
+    `<b>✅ Settlement</b> · <code>${escapeHTML(settlement.id)}</code>${muteSuffix}`,
     ``,
     `<b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
     `<code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code>  <i>(${escapeHTML(settlement.event_tag)})</i>`,
@@ -118,7 +118,7 @@ export function renderSplitDetailClearedCard(
   remainingOpenCount?: number
 ): string {
   const lines = [
-    `<b>Settlement Cleared</b> · <code>${escapeHTML(settlement.id)}</code>`,
+    `<b>✅ Settlement Cleared</b> · <code>${escapeHTML(settlement.id)}</code>`,
     ``,
     `<s><b>${escapeHTML(formatINR(settlement.amount_paise))}</b> · ${escapeHTML(settlement.from_label)} → ${escapeHTML(settlement.to_label)}</s>`,
     ``,

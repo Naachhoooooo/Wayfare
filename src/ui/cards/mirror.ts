@@ -14,7 +14,7 @@ export function renderMirrorPairingCard(params: {
       : `Event members view live updates; only the Event Manager logs.`;
 
   return [
-    `<b>Link Event Group</b> · <code>${escapeHTML(params.eventTag)}</code>`,
+    `<b>⧉ Link Event Group</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
     swissTable([
       { label: "Mode", value: modeLabel },
@@ -29,7 +29,7 @@ export function renderMirrorPairingCard(params: {
 export function renderMirrorActiveCard(eventTag: string, mirror: EventMirrorRecord): string {
   const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
   return [
-    `<b>Event Group Connected</b> · <code>${escapeHTML(eventTag)}</code>`,
+    `<b>⧉ Event Group Connected</b> · <code>${escapeHTML(eventTag)}</code>`,
     ``,
     swissTable([
       { label: "Event Group", value: mirror.mirror_title },

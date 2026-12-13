@@ -1,5 +1,5 @@
-// Wayfare v3.12.1 — Cloudflare Workers Free Tier Entrypoint
-// Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Personal Trackers + Live Event Groups
+// Wayfare v3.13.0 — Cloudflare Workers Free Tier Entrypoint
+// Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Long-Term Ledgers + Live Event Groups
 
 import { claimUpdateId } from "./db/client";
 import { DraftsRepo } from "./db/drafts";
@@ -34,7 +34,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.12.1 Online", { status: 200 });
+      return new Response("Wayfare v3.13.0 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check

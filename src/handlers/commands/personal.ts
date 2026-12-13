@@ -444,7 +444,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: renderPeriodSummaryCard({
-        title: "Today's Spend",
+        title: "🌞 Today's Expense",
         subtitle: formatDisplayDate(today),
         totalPaise,
         entries,
@@ -460,7 +460,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: renderPeriodSummaryCard({
-        title: cmd === "/recent" ? "Recent Personal Spends" : "Monthly Personal Spend",
+        title: cmd === "/recent" ? "📅 Recent Expenses" : "📅 Month Overview",
         subtitle: formatYearMonthShort(ym),
         totalPaise,
         entries,
@@ -499,11 +499,11 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       await tg.sendTextFile({
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        filename: `wayfare-tracker-${activeTracker.tag.replace(/^#+/, "").toLowerCase()}.csv`,
+        filename: `wayfare-ledger-${activeTracker.tag.replace(/^#+/, "").toLowerCase()}.csv`,
         content: csv,
         caption: renderCsvExportCaption({
           label: activeTracker.tag,
-          scope: "Lifetime Personal Tracker",
+          scope: "Long-Term Ledger",
           rowCount: rows.length,
           rowUnit: rows.length === 1 ? "entry" : "entries",
           totalPaise: total,
@@ -559,7 +559,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: ok
-        ? `Restored <code>${escapeHTML(refId)}</code> and reposted its card.`
+        ? `<b>♻️ Restored</b> · <code>${escapeHTML(refId)}</code>\n<i>Record is active again and its card has been reposted.</i>`
         : `Record <code>${escapeHTML(refId)}</code> not found or already active.`,
     });
   }

@@ -18,7 +18,7 @@ export function renderPersonalExpenseSlip(params: {
     { label: "Date", value: formatDisplayDate(params.expenseDate) },
   ];
   if (params.trackerTag) {
-    rows.unshift({ label: "Tracker", value: params.trackerTag });
+    rows.unshift({ label: "Ledger", value: params.trackerTag });
   }
   if (params.hasReceipt) {
     rows.push({ label: "Receipt", value: "Attached" });

@@ -59,11 +59,11 @@ export function renderMonthlyDashboardCard(params: {
     const compactBudget = escapeHTML(formatINRCompact(effectiveBudget));
     headerLines.push(
       `<code>${progressBar(ratio)}</code> <b>${pctInt}%</b> · ${compactSpent}/${compactBudget}`,
-      `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Ledger${headerSuffix}`
+      `<b>🖥️ Live Dashboard</b> · <code>${escapeHTML(formatYearMonthLong(yearMonth))}</code>${headerSuffix}`
     );
   } else {
     headerLines.push(
-      `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Ledger`
+      `<b>🖥️ Live Dashboard</b> · <code>${escapeHTML(formatYearMonthLong(yearMonth))}</code>`
     );
   }
 
@@ -164,7 +164,7 @@ export function renderMonthlyDashboardCard(params: {
 export function renderActiveEventsCard(events: EventRecord[]): string {
   if (events.length === 0) {
     return [
-      `<b>Active Events</b> · <code>0</code>`,
+      `<b>🎉 Active Events</b> · <code>0</code>`,
       ``,
       `<i>No active events yet. Create any #Topic in your Supergroup to start one.</i>`,
     ].join("\n");
@@ -176,7 +176,7 @@ export function renderActiveEventsCard(events: EventRecord[]): string {
   }));
 
   return [
-    `<b>Active Events</b> · <code>${events.length}</code>`,
+    `<b>🎉 Active Events</b> · <code>${events.length}</code>`,
     ``,
     swissTable(rows),
     ``,
@@ -191,7 +191,7 @@ export function renderBalanceAddedCard(params: {
 }): string {
   const { credit, pocketPaise, remainingPaise } = params;
   return [
-    `<b>Balance Added</b> · <code>${escapeHTML(credit.id)}</code>`,
+    `<b>💰 Balance Added</b> · <code>${escapeHTML(credit.id)}</code>`,
     ``,
     `<b>+${escapeHTML(formatINR(credit.amount_paise))}</b>  <i>${escapeHTML(credit.note)}</i>`,
     ``,
@@ -225,7 +225,7 @@ export function renderBudgetUpdatedCard(params: {
     });
   }
   const lines: string[] = [
-    `<b>Budget Updated</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
+    `<b>💸 Budget Updated</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
   ];
   if (params.deltaNote) {
     lines.push(`<i>${escapeHTML(params.deltaNote)}</i>`);
@@ -245,7 +245,7 @@ export function renderBudgetThresholdAlertCard(params: {
   const rem = params.capPaise - params.spentPaise;
 
   return [
-    `<b>Budget Notice</b> · <code>${escapeHTML(params.category)}</code>`,
+    `<b>💸 Budget Notice</b> · <code>${escapeHTML(params.category)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.spentPaise))}</b>  <i>of ${escapeHTML(formatINR(params.capPaise))} budget</i>`,
     `<code>${progressBar(ratio)}</code>  <b>${pct}%</b>`,

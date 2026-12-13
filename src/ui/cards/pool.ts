@@ -15,7 +15,7 @@ export function renderDepositCard(params: {
 }): string {
   const totalLeft = params.upiLeft + params.cashLeft;
   return [
-    `<b>Pool Deposit</b> · <code>${escapeHTML(params.depId)}</code>`,
+    `<b>💳 Pool Deposit</b> · <code>${escapeHTML(params.depId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b>  <i>${params.paymentMethod} from ${escapeHTML(params.depositorLabel)}</i>`,
     ``,
@@ -41,7 +41,7 @@ export function renderKittySwapCard(params: {
 }): string {
   const totalLeft = params.upiLeft + params.cashLeft;
   return [
-    `<b>Pool Swap</b> · <code>${escapeHTML(params.swapId)}</code>`,
+    `<b>🌡️ Pool Swap</b> · <code>${escapeHTML(params.swapId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b>  <i>${params.fromMethod} → ${params.toMethod} (${escapeHTML(params.eventTag)})</i>`,
     ``,
@@ -144,7 +144,7 @@ export function renderTopicOnboardingCard(params: {
 }): string {
   const budgetText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
   return [
-    `<b>${escapeHTML(params.tag)}</b> · Event Active`,
+    `<b>🎉 ${escapeHTML(params.tag)}</b> · Event Active`,
     ``,
     swissTable([
       { label: "Mode", value: "Shared Event" },
@@ -153,7 +153,7 @@ export function renderTopicOnboardingCard(params: {
       { label: "Target Budget", value: budgetText },
     ]),
     ``,
-    `<i>Tracking solo ongoing expenses (e.g. Doctor or Advocate)? Tap Switch to Personal Tracker below.</i>`,
+    `<i>Tracking solo ongoing expenses (e.g. Doctor or Advocate)? Tap 📒 Switch to Long-Term Ledger below.</i>`,
   ].join("\n");
 }
 
@@ -168,15 +168,15 @@ export function renderPoolStatusCard(summary: PoolSummary): string {
   if (summary.targetBudget > 0) {
     headerLines.push(
       `<code>${progressBar(budgetRatio)}</code> <b>${budgetPctInt}%</b> · ${escapeHTML(summary.tag)} · ${escapeHTML(formatINRCompact(summary.totalSpent))}/${escapeHTML(formatINRCompact(summary.targetBudget))}`,
-      `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`
+      `<b>🌡️ Event Pool</b> · <code>${escapeHTML(summary.tag)}</code>`
     );
   } else if (summary.totalDeposited > 0) {
     headerLines.push(
       `<code>${progressBar(poolRatio)}</code> <b>${Math.round(poolRatio * 100)}%</b> · ${escapeHTML(summary.tag)} Pool`,
-      `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`
+      `<b>🌡️ Event Pool</b> · <code>${escapeHTML(summary.tag)}</code>`
     );
   } else {
-    headerLines.push(`<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`);
+    headerLines.push(`<b>🌡️ Event Pool</b> · <code>${escapeHTML(summary.tag)}</code>`);
   }
 
   const spendLine =

@@ -210,7 +210,7 @@ export async function handleExpenseMessage(
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `<b>Event or Tracker Not Found</b>\nNo active event or personal tracker matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> or run <code>/track new ${escapeHTML(parsed.tag.replace(/^#/, ""))}</code>.`,
+          text: `<b>Event or Ledger Not Found</b>\nNo active event or long-term ledger matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> or run <code>/ledger new ${escapeHTML(parsed.tag.replace(/^#/, ""))}</code>.`,
         });
       }
     }
