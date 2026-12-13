@@ -62,28 +62,59 @@ function layoutPickerButtons(
   return rows;
 }
 
-// 4 buttons -> strictly vertical
-export function dashboardKeyboard(activeEventsCount: number): InlineKeyboardMarkup {
+// 4 vertical buttons (5 when open IOUs exist)
+export function dashboardKeyboard(activeEventsCount: number, owedOpenCount = 0): InlineKeyboardMarkup {
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: "Refresh", callback_data: CB.DASH_REF }],
+    [{ text: "This Month Log", callback_data: CB.DASH_MONTH }],
+    [{ text: `Active Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS }],
+  ];
+  if (owedOpenCount > 0) {
+    rows.push([{ text: `Owed to You (${owedOpenCount})`, callback_data: CB.DASH_OWED }]);
+  }
+  rows.push([{ text: "Export CSV", callback_data: CB.DASH_CSV }]);
+  return { inline_keyboard: rows };
+}
+
+// Unified Main Menu Hub -> 5 ergonomic vertical buttons
+export function mainMenuKeyboard(params: {
+  activeEventsCount: number;
+  owedOpenCount: number;
+}): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "Refresh", callback_data: CB.DASH_REF }],
-      [{ text: "This Month Log", callback_data: CB.DASH_MONTH }],
-      [{ text: `Active Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS }],
-      [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
+      [{ text: "Personal Spend", callback_data: CB.MENU_PERIOD }],
+      [
+        {
+          text: params.owedOpenCount > 0 ? `Owed to You (${params.owedOpenCount})` : "Owed to You",
+          callback_data: CB.MENU_OWED,
+        },
+      ],
+      [
+        {
+          text: params.activeEventsCount > 0 ? `Active Events (${params.activeEventsCount})` : "Active Events",
+          callback_data: CB.MENU_EVENTS,
+        },
+      ],
+      [{ text: "Settings & Setup", callback_data: CB.MENU_SETTINGS }],
+      [{ text: "Help & Commands", callback_data: CB.MENU_HELP }],
     ],
   };
 }
 
 // Interactive Active Events picker (full-width rows -> opens Event Status in place)
-export function activeEventsKeyboard(events: EventRecord[]): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: events.slice(0, 10).map((e) => [
-      {
-        text: e.target_budget_paise > 0 ? `${e.tag} · ${formatINR(e.target_budget_paise)}` : e.tag,
-        callback_data: `${CB.NAV_POOL}${e.id}`,
-      },
-    ]),
-  };
+export function activeEventsKeyboard(events: EventRecord[], fromMainMenu = false): InlineKeyboardMarkup {
+  const suffix = fromMainMenu ? ":a" : "";
+  const rows: InlineKeyboardButton[][] = events.slice(0, 10).map((e) => [
+    {
+      text: e.target_budget_paise > 0 ? `${e.tag} · ${formatINR(e.target_budget_paise)}` : e.tag,
+      callback_data: `${CB.NAV_POOL}${e.id}${suffix}`,
+    },
+  ]);
+  if (fromMainMenu) {
+    rows.push([{ text: "← Main Menu", callback_data: CB.MENU_HOME }]);
+  }
+  return { inline_keyboard: rows };
 }
 
 // Configured /start launchpad -> 3 buttons -> strictly vertical
@@ -97,14 +128,94 @@ export function startActiveKeyboard(): InlineKeyboardMarkup {
   };
 }
 
-// 3 buttons -> strictly vertical
-export function periodSummaryKeyboard(): InlineKeyboardMarkup {
+// 4 vertical buttons (5 when opened from Main Menu with ← Main Menu back button)
+export function periodSummaryKeyboard(fromMainMenu = false): InlineKeyboardMarkup {
+  const suffix = fromMainMenu ? ":m" : "";
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: "Today", callback_data: `${CB.VIEW_TODAY}${suffix}` }],
+    [{ text: "This Week", callback_data: `${CB.VIEW_WEEK}${suffix}` }],
+    [{ text: "This Month", callback_data: `${CB.VIEW_MONTH}${suffix}` }],
+    [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
+  ];
+  if (fromMainMenu) {
+    rows.push([{ text: "← Main Menu", callback_data: CB.MENU_HOME }]);
+  }
+  return { inline_keyboard: rows };
+}
+
+// Two-Tier /help Quick-Start -> 3 buttons -> strictly vertical
+export function helpQuickKeyboard(fromMainMenu = false): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "This Week", callback_data: CB.VIEW_WEEK }],
-      [{ text: "This Month", callback_data: CB.VIEW_MONTH }],
-      [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
+      [
+        {
+          text: "Expand Full Command Guide",
+          callback_data: fromMainMenu ? CB.MENU_HELP_FULL : CB.OPEN_HELP_FULL,
+        },
+      ],
+      [{ text: "Settings & Setup", callback_data: CB.MENU_SETTINGS }],
+      [{ text: "← Main Menu", callback_data: CB.MENU_HOME }],
     ],
+  };
+}
+
+// Two-Tier /help Full Command Guide -> 2 short back buttons side-by-side
+export function helpFullKeyboard(fromMainMenu = false): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: layoutTwoButtons(
+      { text: "← Quick Start", callback_data: fromMainMenu ? CB.MENU_HELP : CB.OPEN_HELP },
+      { text: "← Main Menu", callback_data: CB.MENU_HOME }
+    ),
+  };
+}
+
+// Interactive Settings & Setup Hub -> 5 ergonomic vertical buttons
+export function settingsHubKeyboard(params: {
+  tone: Tone;
+  remindersOn: boolean;
+}): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: `Voice Tone: ${params.tone}`, callback_data: CB.SET_TONE_MENU }],
+      [{ text: `Split Nudges: ${params.remindersOn ? "ON" : "OFF"} ↻`, callback_data: CB.SET_NUDGE_TOGGLE }],
+      [{ text: "Sync Telegram / Menu", callback_data: CB.SET_SYNC_CMD }],
+      [{ text: "Setup & Permissions", callback_data: CB.SET_SETUP_GUIDE }],
+      [{ text: "← Main Menu", callback_data: CB.MENU_HOME }],
+    ],
+  };
+}
+
+// Workspace Setup Guide -> 2 short back buttons side-by-side
+export function setupGuideKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: layoutTwoButtons(
+      { text: "← Settings", callback_data: CB.MENU_SETTINGS },
+      { text: "← Main Menu", callback_data: CB.MENU_HOME }
+    ),
+  };
+}
+
+// /config Ready card -> 2 vertical buttons (long action labels)
+export function configReadyKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Open Main Menu", callback_data: CB.MENU_HOME_NEW }],
+      [{ text: "Quick Start & Commands", callback_data: CB.OPEN_HELP }],
+    ],
+  };
+}
+
+// /config Setup Incomplete -> 1-tap re-verification
+export function configFailedKeyboard(targetChatId: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "Re-check Setup", callback_data: `${CB.CFG_RECHECK}${targetChatId}` }]],
+  };
+}
+
+// Personal /pocket & /budget Undo button
+export function budgetUndoKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "Undo", callback_data: `${CB.BUDGET_UNDO}${token}` }]],
   };
 }
 
@@ -366,8 +477,12 @@ export function undoWipeKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// Event Status / Pool -> 4 vertical buttons in Owner Vault (includes Event Members), 3 vertical buttons in Event Groups
-export function poolStatusKeyboard(eventId: number, isOwnerContext = true): InlineKeyboardMarkup {
+// Event Status / Pool -> 4 vertical buttons in Owner Vault (+ optional ← Active Events), 3 vertical buttons in Event Groups
+export function poolStatusKeyboard(
+  eventId: number,
+  isOwnerContext = true,
+  fromActiveEvents = false
+): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
     [{ text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
   ];
@@ -376,8 +491,11 @@ export function poolStatusKeyboard(eventId: number, isOwnerContext = true): Inli
   }
   rows.push(
     [{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
-    [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }]
+    [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}${fromActiveEvents ? ":a" : ""}` }]
   );
+  if (isOwnerContext && fromActiveEvents) {
+    rows.push([{ text: "← Active Events", callback_data: CB.MENU_EVENTS }]);
+  }
   return { inline_keyboard: rows };
 }
 
@@ -587,16 +705,19 @@ export function topicClosedKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-export function toneSelectorKeyboard(activeTone: Tone): InlineKeyboardMarkup {
+export function toneSelectorKeyboard(activeTone: Tone, fromSettings = false): InlineKeyboardMarkup {
   const tones: Tone[] = ["MINIMAL", "BOLD", "GENZ"];
-  return {
-    inline_keyboard: tones.map((t) => [
-      {
-        text: t === activeTone ? `${t} (Active)` : t,
-        callback_data: `${CB.TONE}${t}`,
-      },
-    ]),
-  };
+  const suffix = fromSettings ? ":s" : "";
+  const rows: InlineKeyboardButton[][] = tones.map((t) => [
+    {
+      text: t === activeTone ? `${t} (Active)` : t,
+      callback_data: `${CB.TONE}${t}${suffix}`,
+    },
+  ]);
+  if (fromSettings) {
+    rows.push([{ text: "← Settings", callback_data: CB.MENU_SETTINGS }]);
+  }
+  return { inline_keyboard: rows };
 }
 
 // Automated Settlement Reminder Card -> 2 vertical buttons (NO Mute All; clean per-settlement Mute only)
@@ -641,7 +762,10 @@ export function iouRecordedKeyboard(iou: PersonalIouRecord): InlineKeyboardMarku
 export function owedPickerKeyboard(params: {
   ious: PersonalIouRecord[];
   page: number;
+  fromMainMenu?: boolean;
 }): { markup: InlineKeyboardMarkup; page: number; totalPages: number } {
+  const fromMenu = Boolean(params.fromMainMenu);
+  const menuSuffix = fromMenu ? ":m" : "";
   const totalPages = Math.max(1, Math.ceil(params.ious.length / IOU_PAGE_SIZE));
   const safePage = Math.min(Math.max(1, params.page), totalPages);
   const start = (safePage - 1) * IOU_PAGE_SIZE;
@@ -653,7 +777,7 @@ export function owedPickerKeyboard(params: {
     return [
       {
         text: `${iou.person_label} · ${formatINR(rem)} — ${shortNote}`,
-        callback_data: `${CB.IOU_VIEW}${iou.id}:${safePage}`,
+        callback_data: `${CB.IOU_VIEW}${iou.id}:${safePage}${menuSuffix}`,
       },
     ];
   });
@@ -661,44 +785,78 @@ export function owedPickerKeyboard(params: {
   if (totalPages > 1) {
     const pager: InlineKeyboardButton[] = [];
     if (safePage > 1) {
-      pager.push({ text: "← Prev", callback_data: `${CB.IOU_LIST}${safePage - 1}` });
+      pager.push({ text: "← Prev", callback_data: `${CB.IOU_LIST}${safePage - 1}${menuSuffix}` });
     }
     pager.push({ text: `Page ${safePage} / ${totalPages}`, callback_data: CB.IOU_PAGE_NOOP });
     if (safePage < totalPages) {
-      pager.push({ text: "Next →", callback_data: `${CB.IOU_LIST}${safePage + 1}` });
+      pager.push({ text: "Next →", callback_data: `${CB.IOU_LIST}${safePage + 1}${menuSuffix}` });
     }
     rows.push(pager);
   }
 
-  rows.push([{ text: "Refresh", callback_data: `${CB.IOU_LIST}${safePage}` }]);
+  const refreshBtn: InlineKeyboardButton = {
+    text: "Refresh",
+    callback_data: `${CB.IOU_LIST}${safePage}${menuSuffix}`,
+  };
+  if (fromMenu) {
+    if (params.ious.length === 0) {
+      rows.push([{ text: "← Main Menu", callback_data: CB.MENU_HOME }]);
+    } else {
+      rows.push(
+        ...layoutTwoButtons({ text: "← Main Menu", callback_data: CB.MENU_HOME }, refreshBtn)
+      );
+    }
+  } else {
+    rows.push([refreshBtn]);
+  }
   return { markup: { inline_keyboard: rows }, page: safePage, totalPages };
 }
 
 // Individual IOU Card -> 3 buttons -> strictly vertical
-export function individualIouKeyboard(iou: PersonalIouRecord, page = 1): InlineKeyboardMarkup {
+export function individualIouKeyboard(
+  iou: PersonalIouRecord,
+  page = 1,
+  fromMainMenu = false
+): InlineKeyboardMarkup {
   const rem = iouRemainingPaise(iou);
+  const menuSuffix = fromMainMenu ? ":m" : "";
   return {
     inline_keyboard: [
-      [{ text: `Mark Repaid · ${formatINR(rem)}`, callback_data: `${CB.IOU_PAID}${iou.id}:${page}` }],
+      [{ text: `Mark Repaid · ${formatINR(rem)}`, callback_data: `${CB.IOU_PAID}${iou.id}:${page}${menuSuffix}` }],
       [{ text: "Remind in Reminders", callback_data: `${CB.IOU_REMIND}${iou.id}` }],
-      [{ text: "← Owed to You", callback_data: `${CB.IOU_LIST}${page}` }],
+      [{ text: "← Owed to You", callback_data: `${CB.IOU_LIST}${page}${menuSuffix}` }],
     ],
   };
 }
 
 // IOU Repaid Confirmation -> 2 short non-destructive buttons side-by-side when opened from /owed, or single Undo
-export function iouClearedKeyboard(iouId: string, page?: number): InlineKeyboardMarkup {
+export function iouClearedKeyboard(
+  iouId: string,
+  page?: number,
+  fromMainMenu = false
+): InlineKeyboardMarkup {
+  const menuSuffix = fromMainMenu ? ":m" : "";
   const undoBtn: InlineKeyboardButton = {
     text: "Undo",
-    callback_data: page ? `${CB.IOU_UNPAID}${iouId}:${page}` : `${CB.IOU_UNPAID}${iouId}`,
+    callback_data: page ? `${CB.IOU_UNPAID}${iouId}:${page}${menuSuffix}` : `${CB.IOU_UNPAID}${iouId}`,
   };
   if (page !== undefined) {
     return {
       inline_keyboard: layoutTwoButtons(undoBtn, {
         text: "← Owed to You",
-        callback_data: `${CB.IOU_LIST}${page}`,
+        callback_data: `${CB.IOU_LIST}${page}${menuSuffix}`,
       }),
     };
   }
   return { inline_keyboard: [[undoBtn]] };
+}
+
+// /repaid Confirmation -> Undo Repayment + View Owed to You (vertical, destructive-adjacent)
+export function iouRepaymentUndoKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Undo Repayment", callback_data: `${CB.IOU_REPAY_UNDO}${token}` }],
+      [{ text: "View Owed to You", callback_data: CB.MENU_OWED }],
+    ],
+  };
 }

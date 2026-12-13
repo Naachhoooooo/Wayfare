@@ -4,6 +4,18 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.8.0] - 2026-12-13
+
+### Added
+- **Unified In-Place Main Menu Hub (`/menu`, `/start`)**: Live snapshot card showing monthly spend, open receivables (`Owed to You`), active events, workspace status, and voice/nudge preferences with 5 vertically stacked navigation buttons that edit cleanly in place across **Personal Spend** (`Today` / `This Week` / `This Month` / `Export CSV`), **Owed to You**, **Active Events → Pool → Members / Settlements**, **Settings & Setup**, and **Help & Commands**—with consistent `← Back` trails everywhere.
+- **Two-Tier `/help` Command Reference**: `/help` now opens a scannable **Quick Start** card with syntax legend (`<required>` / `[optional]`) and core everyday examples, paired with an in-place **`Expand Full Command Guide`** button revealing all 25+ commands and syntaxes with **`← Quick Start`** and **`← Main Menu`** navigation (`/help full` opens the full guide directly).
+- **Interactive Settings & Setup Hub (`/settings`)**: One-tap in-place controls for **Voice Tone** (with `← Settings` back navigation), live **Split Nudges ON/OFF** toggle, on-demand **Sync Telegram `/` Menu**, and **Setup & Permissions** guide—plus **`Re-check Setup`** on `/config` failure cards and **`Open Main Menu`** on `/config` ready cards.
+- **Universal One-Tap Undo**: Added atomic 24-hour snapshot Undo buttons to `/repaid` repayments (supporting single-IOU and multi-IOU FIFO rollback via `restoreRepaymentSnapshots`) and personal `/pocket` & `/budget` (monthly and category) updates, alongside an automatic **`Owed to You (N)`** shortcut button on the pinned Monthly Dashboard whenever receivables are open.
+
+### Changed
+- Added `/menu` and `/settings` to `OWNER_BOT_COMMANDS` native Telegram slash-command autocomplete menu.
+- Updated Worker healthcheck response to `Wayfare v3.8 Online`.
+
 ## [3.7.0] - 2026-12-13
 
 ### Added

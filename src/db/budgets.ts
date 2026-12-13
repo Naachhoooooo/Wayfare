@@ -91,4 +91,30 @@ export class BudgetsRepo {
       .bind(yearMonth, category)
       .run();
   }
+
+  async restoreMonthlyBudget(
+    yearMonth: string,
+    pocketPaise: number,
+    spendCapPaise: number
+  ): Promise<MonthlyBudgetRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO monthly_budgets (year_month, pocket_paise, spend_cap_paise, updated_at)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(year_month) DO UPDATE SET
+           pocket_paise = excluded.pocket_paise,
+           spend_cap_paise = excluded.spend_cap_paise,
+           updated_at = CURRENT_TIMESTAMP`
+      )
+      .bind(yearMonth, pocketPaise, spendCapPaise)
+      .run();
+    return { year_month: yearMonth, pocket_paise: pocketPaise, spend_cap_paise: spendCapPaise };
+  }
+
+  async deleteCategoryCap(yearMonth: string, category: Category): Promise<void> {
+    await this.db
+      .prepare("DELETE FROM category_budgets WHERE year_month = ? AND category = ?")
+      .bind(yearMonth, category)
+      .run();
+  }
 }

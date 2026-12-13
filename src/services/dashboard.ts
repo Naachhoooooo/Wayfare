@@ -60,7 +60,7 @@ export async function refreshPinnedDashboard(
     owedOpenCount: iouSummary.openCount,
   });
 
-  const markup = dashboardKeyboard(overview.activeTripsCount);
+  const markup = dashboardKeyboard(overview.activeTripsCount, iouSummary.openCount);
 
   if (ws.dashboard_message_id) {
     const edited = await tg.safeEditMessageText({

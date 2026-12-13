@@ -2,47 +2,31 @@ import { syncTelegramCommandMenu } from "../config/commands";
 import { TOPIC_COLORS } from "../config/constants";
 import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
-import { Env } from "../types/env";
-import { WorkspaceConfig } from "../types/domain";
-import { TelegramMessage } from "../types/telegram";
 import { refreshPinnedDashboard } from "../services/dashboard";
 import { TelegramClient } from "../services/telegram";
+import { WorkspaceConfig } from "../types/domain";
+import { Env } from "../types/env";
+import { InlineKeyboardMarkup, TelegramMessage, TelegramUser } from "../types/telegram";
 import { renderConfigFailedCard, renderConfigReadyCard } from "../ui/cards";
+import { configFailedKeyboard, configReadyKeyboard } from "../ui/keyboards";
 
-export async function handleConfigCommand(
-  msg: TelegramMessage,
-  args: string[],
-  env: Env,
-  tg: TelegramClient,
-  ws: WorkspaceConfig
-): Promise<Response> {
-  if (!msg.from) return new Response("OK");
-
-  // Resolve target supergroup ID: explicit arg in DM, or current supergroup
-  const targetChatId =
-    args[0] && /^-100\d+$/.test(args[0].trim())
-      ? args[0].trim()
-      : msg.chat.type === "supergroup"
-        ? String(msg.chat.id)
-        : null;
-
-  if (!targetChatId) {
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
-      text: `Run <code>/config</code> inside your Forum-enabled Supergroup, or send <code>/config -100xxxxxxxxxx</code> in DM.`,
-    });
-  }
+export async function runWorkspaceProvisioning(params: {
+  targetChatId: string;
+  actorUser: TelegramUser;
+  env: Env;
+  tg: TelegramClient;
+  ws: WorkspaceConfig;
+}): Promise<{ ok: boolean; text: string; replyMarkup?: InlineKeyboardMarkup }> {
+  const { targetChatId, actorUser, env, tg, ws } = params;
 
   const meRes = await tg.getMe();
   const botId = meRes.result?.id;
   const botUsername = meRes.result?.username ?? ws.bot_username ?? null;
   if (!botId) {
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
+    return {
+      ok: false,
       text: `<b>Telegram API Error</b>\nCould not fetch bot identity. Check <code>TELEGRAM_BOT_TOKEN</code>.`,
-    });
+    };
   }
 
   const [chatRes, memberRes] = await Promise.all([
@@ -59,9 +43,8 @@ export async function handleConfigCommand(
   const canPinMessages = Boolean(member?.can_pin_messages || member?.status === "creator");
 
   if (!isForum || !isAdmin || !canManageTopics || !canDeleteMessages || !canPinMessages) {
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
+    return {
+      ok: false,
       text: renderConfigFailedCard(chatTitle, targetChatId, {
         isForum,
         isAdmin,
@@ -69,14 +52,15 @@ export async function handleConfigCommand(
         canDeleteMessages,
         canPinMessages,
       }),
-    });
+      replyMarkup: configFailedKeyboard(targetChatId),
+    };
   }
 
   const sameGroup = ws.supergroup_id === targetChatId;
 
   async function ensureTopic(existingId: number | null, name: string, color: number): Promise<number> {
     if (sameGroup && existingId) return existingId;
-    const created = await tg.createForumTopic(targetChatId!, name, color);
+    const created = await tg.createForumTopic(targetChatId, name, color);
     if (!created.ok || !created.result?.message_thread_id) {
       throw new Error(`Failed to create topic "${name}": ${created.description ?? "unknown error"}`);
     }
@@ -91,7 +75,7 @@ export async function handleConfigCommand(
     const topicReminders = await ensureTopic(ws.topic_reminders, "Reminders", TOPIC_COLORS.RED);
 
     const users = new UsersRepo(env.DB);
-    await users.syncUser(msg.from);
+    await users.syncUser(actorUser);
 
     const wsRepo = new WorkspaceRepo(env.DB);
     await wsRepo.saveProvisionedTopics({
@@ -111,17 +95,57 @@ export async function handleConfigCommand(
       syncTelegramCommandMenu(tg, targetChatId).catch(() => false),
     ]);
 
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
+    return {
+      ok: true,
       text: renderConfigReadyCard(chatTitle, refreshedWs.tone, commandsSynced),
-    });
+      replyMarkup: configReadyKeyboard(),
+    };
   } catch (err) {
     console.error("/config provisioning failed:", err);
+    return {
+      ok: false,
+      text: `<b>Provisioning Error</b>\nCould not create all 5 topics. Verify bot admin permissions and tap <b>Re-check Setup</b>.`,
+      replyMarkup: configFailedKeyboard(targetChatId),
+    };
+  }
+}
+
+export async function handleConfigCommand(
+  msg: TelegramMessage,
+  args: string[],
+  env: Env,
+  tg: TelegramClient,
+  ws: WorkspaceConfig
+): Promise<Response> {
+  if (!msg.from) return new Response("OK");
+
+  const targetChatId =
+    args[0] && /^-100\d+$/.test(args[0].trim())
+      ? args[0].trim()
+      : msg.chat.type === "supergroup"
+        ? String(msg.chat.id)
+        : null;
+
+  if (!targetChatId) {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: msg.message_thread_id,
-      text: `<b>Provisioning Error</b>\nCould not create all 5 topics. Verify bot admin permissions and retry <code>/config</code>.`,
+      text: `Run <code>/config</code> inside your Forum-enabled Supergroup, or send <code>/config -100xxxxxxxxxx</code> in DM.`,
     });
   }
+
+  const outcome = await runWorkspaceProvisioning({
+    targetChatId,
+    actorUser: msg.from,
+    env,
+    tg,
+    ws,
+  });
+
+  return TelegramClient.webhookResponse("sendMessage", {
+    chat_id: msg.chat.id,
+    message_thread_id: msg.message_thread_id,
+    text: outcome.text,
+    ...(outcome.replyMarkup ? { reply_markup: outcome.replyMarkup } : {}),
+  });
 }

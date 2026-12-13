@@ -1,13 +1,16 @@
 import { normalizeCategory } from "../../config/categories";
+import { UNDO_TTL_SECONDS } from "../../config/constants";
 import { buildPersonalCsv, buildTripCsv } from "../../domain/csv";
 import { parseRupeesToPaise } from "../../domain/money";
 import { refreshPinnedDashboard } from "../../services/dashboard";
+import { buildMainMenuView, buildSettingsHubView } from "../../services/menu";
 import { TelegramClient } from "../../services/telegram";
 import { Tone } from "../../types/domain";
 import {
   renderBudgetUpdatedCard,
   renderCsvExportCaption,
   renderHelpCard,
+  renderHelpQuickCard,
   renderManualReminderCard,
   renderPeriodSummaryCard,
   renderStartCard,
@@ -15,10 +18,12 @@ import {
 } from "../../ui/cards";
 import { escapeHTML, formatDisplayDate, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
 import {
+  budgetUndoKeyboard,
+  helpFullKeyboard,
+  helpQuickKeyboard,
   manualReminderKeyboard,
   optInRestoreKeyboard,
   periodSummaryKeyboard,
-  startActiveKeyboard,
   toneSelectorKeyboard,
 } from "../../ui/keyboards";
 import { voiceLine } from "../../ui/tones";
@@ -28,23 +33,55 @@ import { OwnerCommandContext } from "./context";
 
 export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext): Promise<Response | null> {
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
-  const { budgets, events, ledger, reminders, users, wsRepo } = repos;
+  const { actions, budgets, events, ledger, reminders, users, wsRepo } = repos;
 
-  if (cmd === "/start") {
-    const configured = Boolean(ws.supergroup_id);
+  if (cmd === "/menu") {
+    const view = await buildMainMenuView(env, ws, actor);
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: renderStartCard(configured),
-      ...(configured ? { reply_markup: startActiveKeyboard() } : {}),
+      text: view.text,
+      reply_markup: view.replyMarkup,
+    });
+  }
+
+  if (cmd === "/start") {
+    const configured = Boolean(ws.supergroup_id);
+    if (configured) {
+      const view = await buildMainMenuView(env, ws, actor);
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: view.text,
+        reply_markup: view.replyMarkup,
+      });
+    }
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: renderStartCard(false),
+      reply_markup: helpQuickKeyboard(false),
+    });
+  }
+
+  if (cmd === "/settings") {
+    const view = await buildSettingsHubView(env, ws, actor);
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: view.text,
+      reply_markup: view.replyMarkup,
     });
   }
 
   if (cmd === "/help") {
+    const mode = (args[0] || "").toLowerCase();
+    const showFull = mode === "full" || mode === "all";
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: renderHelpCard(),
+      text: showFull ? renderHelpCard() : renderHelpQuickCard(),
+      reply_markup: showFull ? helpFullKeyboard(false) : helpQuickKeyboard(false),
     });
   }
 
@@ -62,7 +99,20 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       });
     }
     const ym = istYearMonth();
+    const prev = await budgets.getMonthlyBudget(ym);
     const updated = await budgets.setPocket(ym, amt);
+    const undoToken = await actions.stagePendingAction({
+      actionType: "UNDO_BUDGET",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        kind: "MONTHLY",
+        yearMonth: ym,
+        prevPocketPaise: prev.pocket_paise,
+        prevSpendCapPaise: prev.spend_cap_paise,
+        label: "Monthly Pocket",
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
     ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
@@ -72,6 +122,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         pocketPaise: updated.pocket_paise,
         spendCapPaise: updated.spend_cap_paise,
       }),
+      reply_markup: budgetUndoKeyboard(undoToken),
     });
   }
 
@@ -90,7 +141,20 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           text: `Syntax: <code>/budget 18000</code> or <code>/budget food 6000</code>`,
         });
       }
+      const prev = await budgets.getMonthlyBudget(ym);
       const updated = await budgets.setSpendCap(ym, budgetAmt);
+      const undoToken = await actions.stagePendingAction({
+        actionType: "UNDO_BUDGET",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          kind: "MONTHLY",
+          yearMonth: ym,
+          prevPocketPaise: prev.pocket_paise,
+          prevSpendCapPaise: prev.spend_cap_paise,
+          label: "Spend Budget",
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
       ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
@@ -100,6 +164,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           pocketPaise: updated.pocket_paise,
           spendCapPaise: updated.spend_cap_paise,
         }),
+        reply_markup: budgetUndoKeyboard(undoToken),
       });
     }
 
@@ -113,8 +178,20 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           text: `Syntax: <code>/budget food 6000</code> (Categories: Food, Travel, Groceries, Stay, Bills, Health, Shopping, Leisure, General)`,
         });
       }
+      const prevCat = await budgets.getCategoryBudget(ym, cat);
       await budgets.setCategoryCap(ym, cat, budgetAmt);
       const monthly = await budgets.getMonthlyBudget(ym);
+      const undoToken = await actions.stagePendingAction({
+        actionType: "UNDO_BUDGET",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          kind: "CATEGORY",
+          yearMonth: ym,
+          category: cat,
+          prevCapPaise: prevCat ? prevCat.cap_paise : null,
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
       ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
@@ -125,6 +202,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           spendCapPaise: monthly.spend_cap_paise,
           categoryUpdate: { category: cat, capPaise: budgetAmt },
         }),
+        reply_markup: budgetUndoKeyboard(undoToken),
       });
     }
 

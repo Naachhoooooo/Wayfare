@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.7.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.8.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -203,9 +203,9 @@ Event Manager confirms payment below.
 - **Natural-language logging**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `20 nov 500 cab`, `🍕 650`.
 - **Auto-categorization** across 9 categories tuned for everyday Indian spending (`blinkit`, `kirana`, `rapido`, `jio recharge`, etc.) plus emoji hints.
 - **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
-- **Native Telegram `/` autocomplete menu & quick navigation**: `/setup` and `/config` automatically sync separate Telegram command menus for private Event Manager chats and linked Event Groups via `setMyCommands`, while `/start` and `Event Status` provide one-tap navigation between **Active Events**, **This Month Log**, **Event Pool**, **Event Members**, **Settlements**, and **Command Reference**.
-- **Category budgets** with automatic 80% / 100% alerts in `Reminders`.
-- **Personal Money Lent & IOUs (`/lent`, `/owed`, `/repaid`)**: Track anyone who owes you money separately from your monthly personal spend—with FIFO partial repayments, paginated one-tap `Mark Repaid` cards, `Remind in Reminders`, `Audit Log` restore, and a quiet `Owed to You` row on your pinned Monthly Dashboard whenever receivables are open.
+- **Unified in-place Main Menu, two-tier `/help` & Settings Hub**: `/menu` and `/start` open a live Main Menu that navigates in place across **Personal Spend**, **Owed to You**, **Active Events**, **Settings & Setup** (Voice Tone, live Split Nudges toggle, on-demand `/` menu sync, Setup guide), and **Quick Start → Full Command Guide** with consistent `← Back` trails and ergonomic vertical buttons.
+- **Category budgets & universal Undo**: automatic 80% / 100% alerts in `Reminders`, plus one-tap **Undo** on expenses, deposits, swaps, event budget adjustments, personal `/pocket` & `/budget` changes, `/repaid` repayments, and settlements.
+- **Personal Money Lent & IOUs (`/lent`, `/owed`, `/repaid`)**: Track anyone who owes you money separately from your monthly personal spend—with FIFO partial repayments, paginated one-tap `Mark Repaid` cards, `Remind in Reminders`, `Audit Log` restore, and an automatic `Owed to You` row + shortcut button on your pinned Monthly Dashboard whenever receivables are open.
 - **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
 - `/today`, `/month`, `/recent`, `/help` (complete private command reference), and RFC-4180 `/export` CSV downloads.
 - **AI monthly digest**: automated monthly summary with **Top Categories percentages** and a concise 2-sentence audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
@@ -313,7 +313,8 @@ yesterday 300 cab               → backdated by 1 day
 
 | Command | Scope | Description |
 |---|---|---|
-| `/start` · `/help` | Owner Vault | Quick workspace launchpad and complete private command reference |
+| `/menu` · `/start` · `/settings` | Owner Vault | Open live in-place Main Menu hub or interactive Settings & Setup panel |
+| `/help [full]` | Owner Vault | Scannable Quick-Start card with one-tap Expand Full Command Guide |
 | `/config` | Private Supergroup | Provision the 5 workspace topics, pin the live dashboard, and sync Telegram `/` menus |
 | `/pocket 25000` | Owner Vault | Set monthly pocket / income |
 | `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget |
@@ -343,8 +344,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.7.0 -m "Wayfare v3.7.0"
-git push origin v3.7.0
+git tag -a v3.8.0 -m "Wayfare v3.8.0"
+git push origin v3.8.0
 ```
 
 ---

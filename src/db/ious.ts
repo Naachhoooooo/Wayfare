@@ -2,7 +2,7 @@
 // Includes an idempotent once-per-isolate schema guard so Workers deployed with
 // plain `npx wrangler deploy` work immediately without manual migration steps.
 
-import { IouPersonSummary, PaymentMethod, PersonalIouRecord } from "../types/domain";
+import { IouPersonSummary, IouRepaymentSnapshot, PaymentMethod, PersonalIouRecord } from "../types/domain";
 import { generateShortId } from "./client";
 
 const ensuredDbs = new WeakSet<D1Database>();
@@ -234,7 +234,11 @@ export class IousRepo {
   async applyRepaymentToId(
     id: string,
     repaymentPaise: number
-  ): Promise<{ updated: PersonalIouRecord; appliedPaise: number } | null> {
+  ): Promise<{
+    updated: PersonalIouRecord;
+    appliedPaise: number;
+    snapshots: IouRepaymentSnapshot[];
+  } | null> {
     await this.ensureSchema();
     const current = await this.getById(id);
     if (!current || current.status !== "OPEN" || repaymentPaise <= 0) return null;
@@ -243,6 +247,12 @@ export class IousRepo {
     const applied = Math.min(rem, repaymentPaise);
     const newPaid = current.paid_paise + applied;
     const settled = newPaid >= current.amount_paise;
+    const snapshot: IouRepaymentSnapshot = {
+      id: current.id,
+      paid_paise: current.paid_paise,
+      status: current.status,
+      settled_at: current.settled_at,
+    };
 
     await this.db
       .prepare(
@@ -256,7 +266,7 @@ export class IousRepo {
       .run();
 
     const updated = await this.getById(current.id);
-    return updated ? { updated, appliedPaise: applied } : null;
+    return updated ? { updated, appliedPaise: applied, snapshots: [snapshot] } : null;
   }
 
   // Applies a partial or full repayment FIFO across a person's oldest open IOUs.
@@ -269,6 +279,7 @@ export class IousRepo {
     settledCount: number;
     updatedIds: string[];
     remainingForPersonPaise: number;
+    snapshots: IouRepaymentSnapshot[];
   } | null> {
     await this.ensureSchema();
     const key = normalizePersonKey(personQuery);
@@ -290,6 +301,7 @@ export class IousRepo {
     let totalApplied = 0;
     let settledCount = 0;
     const updatedIds: string[] = [];
+    const snapshots: IouRepaymentSnapshot[] = [];
     const stmts: D1PreparedStatement[] = [];
 
     for (const iou of results) {
@@ -300,6 +312,13 @@ export class IousRepo {
       const applied = Math.min(rem, leftToApply);
       const newPaid = iou.paid_paise + applied;
       const settled = newPaid >= iou.amount_paise;
+
+      snapshots.push({
+        id: iou.id,
+        paid_paise: iou.paid_paise,
+        status: iou.status,
+        settled_at: iou.settled_at,
+      });
 
       stmts.push(
         this.db
@@ -331,6 +350,24 @@ export class IousRepo {
       settledCount,
       updatedIds,
       remainingForPersonPaise,
+      snapshots,
     };
+  }
+
+  // Atomically reverts a /repaid batch back to each IOU's exact prior paid_paise/status.
+  async restoreRepaymentSnapshots(snapshots: IouRepaymentSnapshot[]): Promise<number> {
+    await this.ensureSchema();
+    if (snapshots.length === 0) return 0;
+    const stmts = snapshots.map((s) =>
+      this.db
+        .prepare(
+          `UPDATE personal_ious
+           SET paid_paise = ?, status = ?, settled_at = ?
+           WHERE id = ? AND status != 'VOID'`
+        )
+        .bind(s.paid_paise, s.status, s.settled_at, s.id)
+    );
+    const results = await this.db.batch(stmts);
+    return results.reduce((sum, res) => sum + Number(res.meta.changes ?? 0), 0);
   }
 }

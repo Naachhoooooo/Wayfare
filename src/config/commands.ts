@@ -9,6 +9,7 @@ export interface BotCommandSpec {
 }
 
 export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
+  { command: "menu", description: "Open interactive Main Menu" },
   { command: "today", description: "Today's personal spend" },
   { command: "month", description: "Current month personal log" },
   { command: "recent", description: "Recent personal expenses" },
@@ -26,10 +27,11 @@ export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
   { command: "export", description: "Download monthly or event CSV" },
   { command: "remind", description: "Post a manual reminder" },
   { command: "reminders", description: "Toggle automated split nudges" },
+  { command: "settings", description: "Voice tone, nudges & workspace setup" },
   { command: "tone", description: "Switch reply voice tone" },
   { command: "restore", description: "Restore an undone record by ID" },
   { command: "wipe", description: "Archive the current event" },
-  { command: "help", description: "Complete command reference" },
+  { command: "help", description: "Quick-start & full command syntax guide" },
   { command: "config", description: "Provision workspace topics & menu" },
 ];
 

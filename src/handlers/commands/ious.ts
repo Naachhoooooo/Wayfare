@@ -1,3 +1,4 @@
+import { UNDO_TTL_SECONDS } from "../../config/constants";
 import { iouRemainingPaise } from "../../db/ious";
 import { parseLentCommand, parseRepaidCommand } from "../../domain/iou-parser";
 import { formatINR } from "../../domain/money";
@@ -10,12 +11,12 @@ import {
   renderOwedListCard,
 } from "../../ui/cards";
 import { escapeHTML, istDateString } from "../../ui/html";
-import { iouRecordedKeyboard, owedPickerKeyboard } from "../../ui/keyboards";
+import { iouRecordedKeyboard, iouRepaymentUndoKeyboard, owedPickerKeyboard } from "../../ui/keyboards";
 import { OwnerCommandContext } from "./context";
 
 export async function handleIouCommands(c: OwnerCommandContext): Promise<Response | null> {
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
-  const { ious } = repos;
+  const { actions, ious } = repos;
 
   if (cmd === "/lent") {
     const body = (msg.text || "").replace(/^\/lent(?:@\S+)?/i, "").trim();
@@ -119,6 +120,17 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
         0
       );
 
+      const undoToken = await actions.stagePendingAction({
+        actionType: "UNDO_IOU_REPAY",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          personLabel: res.updated.person_label,
+          appliedPaise: res.appliedPaise,
+          snapshots: res.snapshots,
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
+
       ctx.waitUntil(
         Promise.all([
           refreshPinnedDashboard(env, tg, ws),
@@ -146,6 +158,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
           settledCount: res.updated.status === "SETTLED" ? 1 : 0,
           iouId: res.updated.id,
         }),
+        reply_markup: iouRepaymentUndoKeyboard(undoToken),
       });
     }
 
@@ -169,6 +182,17 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
           text: `No open IOUs found for <code>${escapeHTML(parsed.personQuery)}</code>.`,
         });
       }
+
+      const undoToken = await actions.stagePendingAction({
+        actionType: "UNDO_IOU_REPAY",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          personLabel: res.personLabel,
+          appliedPaise: res.appliedPaise,
+          snapshots: res.snapshots,
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
 
       ctx.waitUntil(
         Promise.all([
@@ -197,6 +221,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
           settledCount: res.settledCount,
           iouId: res.updatedIds.length === 1 ? res.updatedIds[0] : undefined,
         }),
+        reply_markup: iouRepaymentUndoKeyboard(undoToken),
       });
     }
   }

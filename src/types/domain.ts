@@ -16,7 +16,9 @@ export type PendingActionType =
   | "MIRROR_PAIR"
   | "RECEIPT_VERIFY"
   | "SHORTFALL"
-  | "ADD_RETRO";
+  | "ADD_RETRO"
+  | "UNDO_IOU_REPAY"
+  | "UNDO_BUDGET";
 
 export type Category =
   | "Food"
@@ -221,4 +223,11 @@ export interface IouPersonSummary {
   personLabel: string;
   remainingPaise: number;
   openCount: number;
+}
+
+export interface IouRepaymentSnapshot {
+  id: string;
+  paid_paise: number;
+  status: IouStatus;
+  settled_at: string | null;
 }

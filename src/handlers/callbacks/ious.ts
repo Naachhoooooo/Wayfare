@@ -1,17 +1,24 @@
 import { CB } from "../../config/constants";
+import { ActionsRepo } from "../../db/actions";
 import { IousRepo, iouRemainingPaise } from "../../db/ious";
 import { RemindersRepo } from "../../db/reminders";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
 import { refreshPinnedDashboard } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
-import { EventMirrorRecord, UserRecord, WorkspaceConfig } from "../../types/domain";
+import {
+  EventMirrorRecord,
+  IouRepaymentSnapshot,
+  UserRecord,
+  WorkspaceConfig,
+} from "../../types/domain";
 import { Env } from "../../types/env";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderIndividualIouCard,
   renderIouClearedCard,
   renderIouRecordedCard,
+  renderIouRepaymentUndoneCard,
   renderManualReminderCard,
   renderOwedListCard,
 } from "../../ui/cards";
@@ -24,13 +31,24 @@ import {
 } from "../../ui/keyboards";
 import { restoreEntityById } from "./tx";
 
-function parseIdAndPage(raw: string): { id: string; page?: number } {
+function parseIdPageAndMenu(raw: string): { id: string; page?: number; fromMainMenu: boolean } {
   const parts = raw.split(":");
   const id = parts[0];
   const parsedPage = parts[1] ? Number.parseInt(parts[1], 10) : Number.NaN;
+  const fromMainMenu = parts[2] === "m" || parts[1] === "m";
   return {
     id,
     page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : undefined,
+    fromMainMenu,
+  };
+}
+
+function parsePageAndMenu(raw: string): { page: number; fromMainMenu: boolean } {
+  const parts = raw.split(":");
+  const parsedPage = Number.parseInt(parts[0], 10);
+  return {
+    page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
+    fromMainMenu: parts[1] === "m",
   };
 }
 
@@ -65,15 +83,19 @@ export async function handleIouCallbacks(params: {
 
   // Paginated /owed list navigation & refresh
   if (data.startsWith(CB.IOU_LIST)) {
-    const requestedPage = Number.parseInt(data.slice(CB.IOU_LIST.length), 10) || 1;
+    const { page: requestedPage, fromMainMenu } = parsePageAndMenu(data.slice(CB.IOU_LIST.length));
     const openIous = await ious.listOpen();
-    const { markup, page, totalPages } = owedPickerKeyboard({ ious: openIous, page: requestedPage });
+    const { markup, page, totalPages } = owedPickerKeyboard({
+      ious: openIous,
+      page: requestedPage,
+      fromMainMenu,
+    });
     if (msg) {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: renderOwedListCard({ ious: openIous, page, totalPages }),
-        ...(openIous.length > 0 ? { reply_markup: markup } : {}),
+        ...(openIous.length > 0 || fromMainMenu ? { reply_markup: markup } : {}),
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -82,7 +104,7 @@ export async function handleIouCallbacks(params: {
 
   // Inspect single IOU from /owed picker
   if (data.startsWith(CB.IOU_VIEW)) {
-    const { id, page } = parseIdAndPage(data.slice(CB.IOU_VIEW.length));
+    const { id, page, fromMainMenu } = parseIdPageAndMenu(data.slice(CB.IOU_VIEW.length));
     const iou = await ious.getById(id);
     if (!iou || iou.status !== "OPEN") {
       await tg.answerCallbackQuery(cq.id, "IOU already settled or removed.", true);
@@ -93,7 +115,7 @@ export async function handleIouCallbacks(params: {
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: renderIndividualIouCard(iou),
-        reply_markup: individualIouKeyboard(iou, page ?? 1),
+        reply_markup: individualIouKeyboard(iou, page ?? 1, fromMainMenu),
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -122,7 +144,7 @@ export async function handleIouCallbacks(params: {
 
   // Mark IOU fully repaid
   if (data.startsWith(CB.IOU_PAID)) {
-    const { id, page } = parseIdAndPage(data.slice(CB.IOU_PAID.length));
+    const { id, page, fromMainMenu } = parseIdPageAndMenu(data.slice(CB.IOU_PAID.length));
     const settled = await ious.markSettled(id);
     if (!settled) {
       await tg.answerCallbackQuery(cq.id, "Already repaid or removed.");
@@ -138,7 +160,7 @@ export async function handleIouCallbacks(params: {
           openRemainingCount: summary.openCount,
           totalRemainingPaise: summary.totalRemainingPaise,
         }),
-        reply_markup: iouClearedKeyboard(settled.id, page),
+        reply_markup: iouClearedKeyboard(settled.id, page, fromMainMenu),
       });
     }
     ctx.waitUntil(
@@ -163,7 +185,7 @@ export async function handleIouCallbacks(params: {
 
   // Undo repaid confirmation -> reopen IOU
   if (data.startsWith(CB.IOU_UNPAID)) {
-    const { id, page } = parseIdAndPage(data.slice(CB.IOU_UNPAID.length));
+    const { id, page, fromMainMenu } = parseIdPageAndMenu(data.slice(CB.IOU_UNPAID.length));
     const reopened = await ious.undoSettled(id);
     if (!reopened) {
       await tg.answerCallbackQuery(cq.id, "Could not reopen IOU.");
@@ -174,11 +196,71 @@ export async function handleIouCallbacks(params: {
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: page !== undefined ? renderIndividualIouCard(reopened) : renderIouRecordedCard(reopened),
-        reply_markup: page !== undefined ? individualIouKeyboard(reopened, page) : iouRecordedKeyboard(reopened),
+        reply_markup:
+          page !== undefined
+            ? individualIouKeyboard(reopened, page, fromMainMenu)
+            : iouRecordedKeyboard(reopened),
       });
     }
     ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
     await tg.answerCallbackQuery(cq.id, "Reopened");
+    return true;
+  }
+
+  // Atomic Undo for /repaid partial or FIFO batch repayments
+  if (data.startsWith(CB.IOU_REPAY_UNDO)) {
+    const token = data.slice(CB.IOU_REPAY_UNDO.length);
+    const actions = new ActionsRepo(env.DB);
+    const pending = await actions.consumePendingAction(token, cq.from.id);
+    if (!pending || pending.action_type !== "UNDO_IOU_REPAY") {
+      if (msg) {
+        await tg.safeEditReplyMarkup({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          reply_markup: { inline_keyboard: [] },
+        });
+      }
+      await tg.answerCallbackQuery(cq.id, "Undo window expired or already undone.", true);
+      return true;
+    }
+
+    const payload = JSON.parse(pending.payload_json) as {
+      personLabel: string;
+      appliedPaise: number;
+      snapshots: IouRepaymentSnapshot[];
+    };
+    const restoredCount = await ious.restoreRepaymentSnapshots(payload.snapshots);
+    if (msg) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderIouRepaymentUndoneCard({
+          personLabel: payload.personLabel,
+          revertedPaise: payload.appliedPaise,
+          restoredCount: Math.max(1, restoredCount),
+        }),
+        reply_markup: {
+          inline_keyboard: [[{ text: "View Owed to You", callback_data: CB.MENU_OWED }]],
+        },
+      });
+    }
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "IOU_REPAY_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "IOU",
+          refId: payload.snapshots[0]?.id,
+          details: `undid ${formatINR(payload.appliedPaise)} repayment from ${payload.personLabel}`,
+        }),
+      ])
+    );
+    await tg.answerCallbackQuery(cq.id, "Repayment undone");
     return true;
   }
 

@@ -1,4 +1,4 @@
-// Wayfare v3.7 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v3.8 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Optional Live-Mirrored Event Group Chats
 
 import { claimUpdateId } from "./db/client";
@@ -30,7 +30,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.7 Online", { status: 200 });
+      return new Response("Wayfare v3.8 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check

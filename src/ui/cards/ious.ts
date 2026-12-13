@@ -166,3 +166,22 @@ export function renderIouRepaymentAppliedCard(params: {
       : `<i>Use /owed ${escapeHTML(params.personLabel)} to review remaining entries.</i>`,
   ].join("\n");
 }
+
+export function renderIouRepaymentUndoneCard(params: {
+  personLabel: string;
+  revertedPaise: number;
+  restoredCount: number;
+}): string {
+  return [
+    `<b>Repayment Undone</b>`,
+    ``,
+    `<b>${escapeHTML(formatINR(params.revertedPaise))}</b>  <i>restored to ${escapeHTML(params.personLabel)}</i>`,
+    ``,
+    swissTable([
+      { label: "Borrower", value: params.personLabel },
+      { label: "Entries Restored", value: pluralize(params.restoredCount, "IOU", "IOUs") },
+      { label: "Status", value: "Open" },
+    ]),
+    `<i>Use /owed ${escapeHTML(params.personLabel)} to view updated open balances.</i>`,
+  ].join("\n");
+}

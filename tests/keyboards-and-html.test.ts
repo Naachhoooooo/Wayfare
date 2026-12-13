@@ -6,6 +6,7 @@ import { EventRecord, ParticipantRecord, PersonalIouRecord, SettlementRecord, Un
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
   renderActiveEventsCard,
+  renderBudgetUndoneCard,
   renderCapAppliedCard,
   renderCapConfirmCard,
   renderCollabPendingAck,
@@ -13,9 +14,12 @@ import {
   renderCsvExportCaption,
   renderDepositCard,
   renderHelpCard,
+  renderHelpQuickCard,
   renderIndividualSettlementCard,
+  renderIouRepaymentUndoneCard,
   renderKittySwapCard,
   renderLowKittyAlertCard,
+  renderMainMenuCard,
   renderMembersPanelCard,
   renderMirrorModeNotice,
   renderMirrorPairingCard,
@@ -25,8 +29,10 @@ import {
   renderPeriodSummaryCard,
   renderPoolStatusCard,
   renderRetroSplitPromptCard,
+  renderSettingsHubCard,
   renderSettlementOverviewCard,
   renderSettlementsListCard,
+  renderSetupGuideCard,
   renderSplitDetailClearedCard,
   renderSplitReminderCard,
   renderStartCard,
@@ -46,15 +52,22 @@ import {
 import {
   activeEventsKeyboard,
   auditRestoreKeyboard,
+  budgetUndoKeyboard,
   categoryPickerKeyboard,
+  configFailedKeyboard,
+  configReadyKeyboard,
   confirmKeyboard,
   dashboardKeyboard,
   depositOwnerKeyboard,
   expenseShortfallKeyboard,
+  helpFullKeyboard,
+  helpQuickKeyboard,
   individualIouKeyboard,
   individualSettlementKeyboard,
   iouClearedKeyboard,
   iouRecordedKeyboard,
+  iouRepaymentUndoKeyboard,
+  mainMenuKeyboard,
   membersPanelKeyboard,
   mirrorActiveKeyboard,
   mirrorPairingKeyboard,
@@ -65,8 +78,10 @@ import {
   poolStatusKeyboard,
   receiptVerifyKeyboard,
   retroSplitKeyboard,
+  settingsHubKeyboard,
   settlementOverviewKeyboard,
   settlementsPickerKeyboard,
+  setupGuideKeyboard,
   shortfallMemberPickerKeyboard,
   splitDetailClearedKeyboard,
   splitReminderKeyboard,
@@ -238,8 +253,24 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
           2
         ),
       ],
-      ["iouClearedKeyboard(fromList)", iouClearedKeyboard("IOU-AB12CD34", 2)],
+      ["iouClearedKeyboard(fromList)", iouClearedKeyboard("IOU-AB12CD34", 2, true)],
       ["iouClearedKeyboard(direct)", iouClearedKeyboard("IOU-AB12CD34")],
+      ["iouRepaymentUndoKeyboard", iouRepaymentUndoKeyboard(sampleAct)],
+      ["mainMenuKeyboard", mainMenuKeyboard({ activeEventsCount: 2, owedOpenCount: 3 })],
+      ["dashboardKeyboard(withOwed)", dashboardKeyboard(2, 3)],
+      ["activeEventsKeyboard(fromMenu)", activeEventsKeyboard(sampleEvents, true)],
+      ["periodSummaryKeyboard(fromMenu)", periodSummaryKeyboard(true)],
+      ["helpQuickKeyboard(direct)", helpQuickKeyboard(false)],
+      ["helpQuickKeyboard(fromMenu)", helpQuickKeyboard(true)],
+      ["helpFullKeyboard(direct)", helpFullKeyboard(false)],
+      ["helpFullKeyboard(fromMenu)", helpFullKeyboard(true)],
+      ["settingsHubKeyboard", settingsHubKeyboard({ tone: "MINIMAL", remindersOn: true })],
+      ["setupGuideKeyboard", setupGuideKeyboard()],
+      ["configReadyKeyboard", configReadyKeyboard()],
+      ["configFailedKeyboard", configFailedKeyboard("-1001234567890")],
+      ["toneSelectorKeyboard(fromSettings)", toneSelectorKeyboard("BOLD", true)],
+      ["poolStatusKeyboard(owner,fromActive)", poolStatusKeyboard(9999, true, true)],
+      ["budgetUndoKeyboard", budgetUndoKeyboard(sampleAct)],
     ];
 
     for (const [name, board] of boards) {
@@ -737,6 +768,8 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
 
     const requiredCommands = [
       "/start",
+      "/menu",
+      "/settings",
       "/help",
       "/config",
       "/pocket",
@@ -945,6 +978,133 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     ]);
     expect(fromPoolMembersKb.inline_keyboard[0][0].callback_data).toBe(`${CB.NAV_POOL}9999`);
     expect(fromPoolMembersKb.inline_keyboard[0][1].callback_data).toBe(`${CB.MEM_REF}9999:back`);
+  });
+});
+
+describe("Wayfare v3.8 Unified In-Place Menu System, Two-Tier /help, Settings Hub & Universal Undo", () => {
+  it("renders live Main Menu, Settings Hub, Setup Guide, and Undo cards with zero purple blockquotes", () => {
+    const mainMenu = renderMainMenuCard({
+      yearMonth: "2026-12",
+      monthSpentPaise: 1450000,
+      effectiveBudgetPaise: 2500000,
+      owedPaise: 150000,
+      owedOpenCount: 2,
+      activeEventsCount: 1,
+      tone: "MINIMAL",
+      remindersOn: true,
+      configured: true,
+    });
+    expect(mainMenu).toContain("Wayfare</b> · <code>Main Menu</code>");
+    expect(mainMenu).toContain("₹14,500.00");
+    expect(mainMenu).toContain("Owed to You (2)");
+    expect(mainMenu).toContain("MINIMAL · ON");
+    expect(mainMenu).not.toContain("<blockquote");
+
+    const settingsCard = renderSettingsHubCard({
+      configured: true,
+      tone: "BOLD",
+      remindersOn: false,
+      pocketPaise: 3000000,
+      spendCapPaise: 2000000,
+      yearMonth: "2026-12",
+      notice: "Telegram / command menu synced.",
+    });
+    expect(settingsCard).toContain("Settings &amp; Setup");
+    expect(settingsCard).toContain("BOLD");
+    expect(settingsCard).toContain("OFF");
+    expect(settingsCard).toContain("Telegram / command menu synced.");
+    expect(settingsCard).not.toContain("<blockquote");
+
+    const setupGuide = renderSetupGuideCard(false);
+    expect(setupGuide).toContain("Workspace Setup");
+    expect(setupGuide).toContain("/config");
+    expect(setupGuide).not.toContain("<blockquote");
+
+    const budgetUndone = renderBudgetUndoneCard({
+      yearMonth: "2026-12",
+      label: "Monthly Pocket",
+      restoredValue: "₹25,000.00",
+    });
+    expect(budgetUndone).toContain("Budget Change Undone");
+    expect(budgetUndone).toContain("₹25,000.00");
+    expect(budgetUndone).not.toContain("<blockquote");
+
+    const repayUndone = renderIouRepaymentUndoneCard({
+      personLabel: "Jo",
+      revertedPaise: 50000,
+      restoredCount: 2,
+    });
+    expect(repayUndone).toContain("Repayment Undone");
+    expect(repayUndone).toContain("2 IOUs");
+    expect(repayUndone).not.toContain("<blockquote");
+  });
+
+  it("renders compact two-tier /help Quick-Start and Full Command Guide with consistent Back trails", () => {
+    const quick = renderHelpQuickCard();
+    expect(quick.length).toBeLessThan(1500);
+    expect(quick).toContain("Quick Start");
+    expect(quick).toContain("/lent");
+    expect(quick).toContain("/owed");
+    expect(quick).toContain("/repaid");
+    expect(quick).toContain("/pocket");
+    expect(quick).toContain("/settle");
+    expect(quick).not.toContain("<blockquote");
+
+    const quickKb = helpQuickKeyboard(true);
+    expect(allButtonLabels(quickKb)).toEqual([
+      "Expand Full Command Guide",
+      "Settings & Setup",
+      "← Main Menu",
+    ]);
+
+    const fullKb = helpFullKeyboard(true);
+    expect(fullKb.inline_keyboard).toHaveLength(1);
+    expect(allButtonLabels(fullKb)).toEqual(["← Quick Start", "← Main Menu"]);
+  });
+
+  it("wires Main Menu, Settings, Dashboard Owed shortcut, and Back trails cleanly", () => {
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("menu");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("settings");
+    expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).not.toContain("menu");
+
+    const dashWithOwed = dashboardKeyboard(2, 3);
+    expect(allButtonLabels(dashWithOwed)).toEqual([
+      "Refresh",
+      "This Month Log",
+      "Active Events (2)",
+      "Owed to You (3)",
+      "Export CSV",
+    ]);
+
+    const menuKb = mainMenuKeyboard({ activeEventsCount: 2, owedOpenCount: 3 });
+    expect(menuKb.inline_keyboard).toHaveLength(5);
+    expect(allButtonLabels(menuKb)).toEqual([
+      "Personal Spend",
+      "Owed to You (3)",
+      "Active Events (2)",
+      "Settings & Setup",
+      "Help & Commands",
+    ]);
+
+    const toneFromSettings = toneSelectorKeyboard("MINIMAL", true);
+    expect(toneFromSettings.inline_keyboard).toHaveLength(4);
+    expect(allButtonLabels(toneFromSettings)[3]).toBe("← Settings");
+
+    const poolFromActive = poolStatusKeyboard(9999, true, true);
+    expect(allButtonLabels(poolFromActive)).toEqual([
+      "Calculate Settlement",
+      "Event Members",
+      "Shareable Report",
+      "Refresh",
+      "← Active Events",
+    ]);
+
+    const owedFromMenu = owedPickerKeyboard({ ious: [], page: 1, fromMainMenu: true }).markup;
+    expect(allButtonLabels(owedFromMenu)).toEqual(["← Main Menu"]);
+
+    const repayUndoKb = iouRepaymentUndoKeyboard("ACT-99Z8Y7X6");
+    expect(repayUndoKb.inline_keyboard).toHaveLength(2);
+    expect(allButtonLabels(repayUndoKb)).toEqual(["Undo Repayment", "View Owed to You"]);
   });
 });
 

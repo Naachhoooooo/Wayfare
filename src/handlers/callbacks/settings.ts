@@ -1,6 +1,9 @@
+import { syncTelegramCommandMenu } from "../../config/commands";
 import { CB } from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
+import { BudgetsRepo } from "../../db/budgets";
 import { EventsRepo } from "../../db/events";
+import { IousRepo } from "../../db/ious";
 import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { RemindersRepo } from "../../db/reminders";
@@ -10,33 +13,49 @@ import { buildPersonalCsv } from "../../domain/csv";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
 import { refreshPinnedDashboard } from "../../services/dashboard";
+import { buildMainMenuView, buildSettingsHubView } from "../../services/menu";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
-import { Tone, UserRecord, WorkspaceConfig } from "../../types/domain";
+import { Category, Tone, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderActiveEventsCard,
+  renderBudgetUndoneCard,
   renderCapAppliedCard,
   renderCsvExportCaption,
   renderHelpCard,
+  renderHelpQuickCard,
   renderMembersPanelCard,
+  renderOwedListCard,
   renderPeriodSummaryCard,
+  renderSetupGuideCard,
   renderToneSettingsCard,
   renderTopicOnboardingCard,
   renderWipedEventCard,
 } from "../../ui/cards";
-import { escapeHTML, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
+import {
+  escapeHTML,
+  formatDisplayDate,
+  formatYearMonthShort,
+  istDateString,
+  istYearMonth,
+} from "../../ui/html";
 import {
   activeEventsKeyboard,
   adjustmentOwnerKeyboard,
+  helpFullKeyboard,
+  helpQuickKeyboard,
   membersPanelKeyboard,
+  owedPickerKeyboard,
   periodSummaryKeyboard,
+  setupGuideKeyboard,
   toneSelectorKeyboard,
   topicOnboardingKeyboard,
   undoWipeKeyboard,
 } from "../../ui/keyboards";
 import { voiceLine } from "../../ui/tones";
+import { runWorkspaceProvisioning } from "../config";
 
 export async function handleSettingsAndDashboardCallbacks(params: {
   cq: TelegramCallbackQuery;
@@ -54,12 +73,254 @@ export async function handleSettingsAndDashboardCallbacks(params: {
   if (!ownerActor || !msg) return false;
 
   const actions = new ActionsRepo(env.DB);
+  const budgets = new BudgetsRepo(env.DB);
   const events = new EventsRepo(env.DB);
+  const ious = new IousRepo(env.DB);
   const ledger = new LedgerRepo(env.DB);
   const mirrors = new MirrorsRepo(env.DB);
   const reminders = new RemindersRepo(env.DB);
   const users = new UsersRepo(env.DB);
   const wsRepo = new WorkspaceRepo(env.DB);
+
+  // Unified In-Place Main Menu Hub
+  if (data === CB.MENU_HOME || data === CB.MENU_HOME_NEW) {
+    const view = await buildMainMenuView(env, ws, actor);
+    if (data === CB.MENU_HOME_NEW) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text: view.text,
+        reply_markup: view.replyMarkup,
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: view.text,
+        reply_markup: view.replyMarkup,
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.MENU_PERIOD) {
+    const ym = istYearMonth();
+    const { totalPaise, entries } = await ledger.getPersonalPeriodEntries(`${ym}-01`, `${ym}-31`);
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderPeriodSummaryCard({
+        title: "Monthly Personal Spend",
+        subtitle: formatYearMonthShort(ym),
+        totalPaise,
+        entries,
+      }),
+      reply_markup: periodSummaryKeyboard(true),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.MENU_OWED || data === CB.DASH_OWED) {
+    const fromMainMenu = data === CB.MENU_OWED;
+    const openIous = await ious.listOpen();
+    const { markup, page, totalPages } = owedPickerKeyboard({
+      ious: openIous,
+      page: 1,
+      fromMainMenu,
+    });
+    const text = renderOwedListCard({ ious: openIous, page, totalPages });
+    if (fromMainMenu) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: markup,
+      });
+    } else {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text,
+        ...(openIous.length > 0 ? { reply_markup: markup } : {}),
+        silent: true,
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.MENU_EVENTS) {
+    const active = await events.listActive();
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderActiveEventsCard(active),
+      reply_markup: activeEventsKeyboard(active, true),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.MENU_SETTINGS) {
+    const view = await buildSettingsHubView(env, ws, actor);
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: view.text,
+      reply_markup: view.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.SET_TONE_MENU) {
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderToneSettingsCard(ws.tone),
+      reply_markup: toneSelectorKeyboard(ws.tone, true),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.SET_NUDGE_TOGGLE) {
+    const nextEnabled = actor.reminder_opt_in !== 1;
+    await users.setGlobalReminderOptIn(actor.id, nextEnabled);
+    const updatedActor: UserRecord = { ...actor, reminder_opt_in: nextEnabled ? 1 : 0 };
+    const view = await buildSettingsHubView(
+      env,
+      ws,
+      updatedActor,
+      `Automated split nudges are now ${nextEnabled ? "ON" : "OFF"}.`
+    );
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: view.text,
+      reply_markup: view.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id, `Split nudges ${nextEnabled ? "ON" : "OFF"}`);
+    return true;
+  }
+
+  if (data === CB.SET_SYNC_CMD) {
+    const ok = await syncTelegramCommandMenu(tg, ws.supergroup_id).catch(() => false);
+    const view = await buildSettingsHubView(
+      env,
+      ws,
+      actor,
+      ok ? "Telegram / command menu synced." : "Could not sync menu right now. Retry shortly."
+    );
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: view.text,
+      reply_markup: view.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id, ok ? "Command menu synced" : "Sync failed", !ok);
+    return true;
+  }
+
+  if (data === CB.SET_SETUP_GUIDE) {
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderSetupGuideCard(Boolean(ws.supergroup_id)),
+      reply_markup: setupGuideKeyboard(),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data.startsWith(CB.CFG_RECHECK)) {
+    const targetChatId = data.slice(CB.CFG_RECHECK.length).trim();
+    if (!/^-100\d+$/.test(targetChatId)) {
+      await tg.answerCallbackQuery(cq.id, "Invalid chat ID.", true);
+      return true;
+    }
+    const outcome = await runWorkspaceProvisioning({
+      targetChatId,
+      actorUser: cq.from,
+      env,
+      tg,
+      ws,
+    });
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: outcome.text,
+      ...(outcome.replyMarkup ? { reply_markup: outcome.replyMarkup } : {}),
+    });
+    await tg.answerCallbackQuery(cq.id, outcome.ok ? "Workspace ready!" : "Permissions still missing");
+    return true;
+  }
+
+  // Personal /pocket and /budget one-tap Undo
+  if (data.startsWith(CB.BUDGET_UNDO)) {
+    const token = data.slice(CB.BUDGET_UNDO.length);
+    const pending = await actions.consumePendingAction(token, cq.from.id);
+    if (!pending || pending.action_type !== "UNDO_BUDGET") {
+      await tg.safeEditReplyMarkup({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Undo window expired or already undone.", true);
+      return true;
+    }
+
+    const payload = JSON.parse(pending.payload_json) as
+      | {
+          kind: "MONTHLY";
+          yearMonth: string;
+          prevPocketPaise: number;
+          prevSpendCapPaise: number;
+          label: string;
+        }
+      | {
+          kind: "CATEGORY";
+          yearMonth: string;
+          category: Category;
+          prevCapPaise: number | null;
+        };
+
+    let undoneCard: string;
+    if (payload.kind === "MONTHLY") {
+      await budgets.restoreMonthlyBudget(payload.yearMonth, payload.prevPocketPaise, payload.prevSpendCapPaise);
+      const restoredPaise =
+        payload.label === "Monthly Pocket" ? payload.prevPocketPaise : payload.prevSpendCapPaise;
+      undoneCard = renderBudgetUndoneCard({
+        yearMonth: payload.yearMonth,
+        label: payload.label,
+        restoredValue: restoredPaise > 0 ? formatINR(restoredPaise) : "Not set",
+      });
+    } else {
+      if (payload.prevCapPaise !== null && payload.prevCapPaise > 0) {
+        await budgets.setCategoryCap(payload.yearMonth, payload.category, payload.prevCapPaise);
+      } else {
+        await budgets.deleteCategoryCap(payload.yearMonth, payload.category);
+      }
+      undoneCard = renderBudgetUndoneCard({
+        yearMonth: payload.yearMonth,
+        label: `${payload.category} Budget`,
+        restoredValue: payload.prevCapPaise ? formatINR(payload.prevCapPaise) : "Cleared",
+      });
+    }
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: undoneCard,
+      reply_markup: { inline_keyboard: [] },
+    });
+    ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
+    await tg.answerCallbackQuery(cq.id, "Budget change undone");
+    return true;
+  }
 
   // Dashboard buttons
   if (data === CB.DASH_REF) {
@@ -68,15 +329,28 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
-  if (data === CB.DASH_MONTH || data === CB.VIEW_MONTH || data === CB.VIEW_WEEK) {
-    const isWeek = data === CB.VIEW_WEEK;
+  if (
+    data === CB.DASH_MONTH ||
+    data.startsWith(CB.VIEW_TODAY) ||
+    data.startsWith(CB.VIEW_WEEK) ||
+    data.startsWith(CB.VIEW_MONTH)
+  ) {
+    const fromMainMenu = data.endsWith(":m");
+    const base = fromMainMenu ? data.slice(0, -2) : data;
+    const isToday = base === CB.VIEW_TODAY;
+    const isWeek = base === CB.VIEW_WEEK;
     const ym = istYearMonth();
-    const startDate = isWeek ? istDateString(-6) : `${ym}-01`;
-    const endDate = isWeek ? istDateString(0) : `${ym}-31`;
+    const today = istDateString(0);
+    const startDate = isToday ? today : isWeek ? istDateString(-6) : `${ym}-01`;
+    const endDate = isToday ? today : isWeek ? today : `${ym}-31`;
     const { totalPaise, entries } = await ledger.getPersonalPeriodEntries(startDate, endDate);
     const text = renderPeriodSummaryCard({
-      title: isWeek ? "Last 7 Days" : "Monthly Personal Spend",
-      subtitle: isWeek ? `${startDate.slice(5)} – ${endDate.slice(5)}` : formatYearMonthShort(ym),
+      title: isToday ? "Today's Spend" : isWeek ? "Last 7 Days" : "Monthly Personal Spend",
+      subtitle: isToday
+        ? formatDisplayDate(today)
+        : isWeek
+          ? `${startDate.slice(5)} – ${endDate.slice(5)}`
+          : formatYearMonthShort(ym),
       totalPaise,
       entries,
     });
@@ -85,7 +359,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         chat_id: msg.chat.id,
         message_thread_id: ws.topic_personal ?? msg.message_thread_id,
         text,
-        reply_markup: periodSummaryKeyboard(),
+        reply_markup: periodSummaryKeyboard(false),
         silent: true,
       });
     } else {
@@ -93,7 +367,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text,
-        reply_markup: periodSummaryKeyboard(),
+        reply_markup: periodSummaryKeyboard(fromMainMenu),
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -107,20 +381,34 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       chat_id: msg.chat.id,
       message_thread_id: msg.message_thread_id,
       text: renderActiveEventsCard(active),
-      reply_markup: active.length > 0 ? activeEventsKeyboard(active) : undefined,
+      reply_markup: active.length > 0 ? activeEventsKeyboard(active, false) : undefined,
       silent: true,
     });
     return true;
   }
 
-  if (data === CB.OPEN_HELP) {
-    await tg.answerCallbackQuery(cq.id);
-    await tg.sendMessage({
+  // Two-Tier /help Quick-Start <-> Expandable Full Command Guide
+  if (data === CB.OPEN_HELP || data === CB.MENU_HELP) {
+    const fromMainMenu = data === CB.MENU_HELP;
+    await tg.safeEditMessageText({
       chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
-      text: renderHelpCard(),
-      silent: true,
+      message_id: msg.message_id,
+      text: renderHelpQuickCard(),
+      reply_markup: helpQuickKeyboard(fromMainMenu),
     });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.OPEN_HELP_FULL || data === CB.MENU_HELP_FULL) {
+    const fromMainMenu = data === CB.MENU_HELP_FULL;
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderHelpCard(),
+      reply_markup: helpFullKeyboard(fromMainMenu),
+    });
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
@@ -473,16 +761,19 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
-  // Tone selector
+  // Tone selector (preserves ← Settings when opened from Settings Hub)
   if (data.startsWith(CB.TONE)) {
-    const tone = data.slice(CB.TONE.length) as Tone;
+    const rawTone = data.slice(CB.TONE.length);
+    const [tonePart, flag] = rawTone.split(":");
+    const tone = tonePart as Tone;
+    const fromSettings = flag === "s";
     if (tone === "MINIMAL" || tone === "BOLD" || tone === "GENZ") {
       await wsRepo.setTone(tone);
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: renderToneSettingsCard(tone, voiceLine(tone, "tone_switched")),
-        reply_markup: toneSelectorKeyboard(tone),
+        reply_markup: toneSelectorKeyboard(tone, fromSettings),
       });
       await tg.answerCallbackQuery(cq.id, `Voice: ${tone}`);
     }

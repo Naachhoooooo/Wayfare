@@ -1,6 +1,7 @@
 export const CONFIRM_TTL_SECONDS = 60;
 export const MIRROR_PAIR_TTL_SECONDS = 120;
 export const RECEIPT_VERIFY_TTL_SECONDS = 86_400; // 24h
+export const UNDO_TTL_SECONDS = 86_400;           // 24h
 export const SHORTFALL_TTL_SECONDS = 3_600;       // 1h
 export const REMINDER_COOLDOWN_HOURS = 72;
 export const MIRROR_RECEIPT_DEDUP_SECONDS = 60;
@@ -56,20 +57,40 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "LOW_KITTY_ALERT",
   "IOU_ADD",
   "IOU_REPAY",
+  "IOU_REPAY_UNDO",
   "IOU_UNDO",
   "IOU_RESTORE",
 ]);
 
 // All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
 export const CB = {
-  // Dashboard & Personal Views
+  // Dashboard, Main Menu & Personal Views
   DASH_REF: "d:ref",
   DASH_MONTH: "d:mo",
   DASH_TRIPS: "d:tr",
+  DASH_OWED: "d:ow",
   DASH_CSV: "d:csv",
+  VIEW_TODAY: "v:td",
   VIEW_WEEK: "v:wk",
   VIEW_MONTH: "v:mo",
   OPEN_HELP: "nv:hlp",
+  OPEN_HELP_FULL: "nv:hlf",
+
+  // Unified In-Place Main Menu & Settings Hub
+  MENU_HOME: "mn:hm",
+  MENU_HOME_NEW: "mn:nw",
+  MENU_PERIOD: "mn:pr",
+  MENU_OWED: "mn:ow",
+  MENU_EVENTS: "mn:ev",
+  MENU_SETTINGS: "mn:st",
+  MENU_HELP: "mn:hl",
+  MENU_HELP_FULL: "mn:hf",
+  SET_TONE_MENU: "st:tn",
+  SET_NUDGE_TOGGLE: "st:nd",
+  SET_SYNC_CMD: "st:cm",
+  SET_SETUP_GUIDE: "st:sg",
+  CFG_RECHECK: "cfg:ck:",
+  BUDGET_UNDO: "bg:un:",
 
   // Transaction inline controls (Owner private vault)
   TX_CAT_OPEN: "tx:co:",       // tx:co:TX-XXXXXXXX (17B)
@@ -159,5 +180,6 @@ export const CB = {
   IOU_UNDO: "io:un:",          // io:un:IOU-XXXXXXXX
   IOU_RESTORE: "io:re:",       // io:re:IOU-XXXXXXXX
   IOU_REMIND: "io:rm:",        // io:rm:IOU-XXXXXXXX
+  IOU_REPAY_UNDO: "io:ur:",    // io:ur:ACT-XXXXXXXX
   IOU_PAGE_NOOP: "io:pg",      // non-responsive page number indicator
 } as const;
