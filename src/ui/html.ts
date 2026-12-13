@@ -46,10 +46,59 @@ export function escapeHTML(input: string): string {
     .replace(/"/g, "&quot;");
 }
 
+export const SWISS_TABLE_WIDTH = 30;
+
+export type SwissTableRow = { label: string; value: string } | "---";
+
 export function progressBar(ratio: number, width = 10): string {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
   const filled = Math.round(clamped * width);
-  return "█".repeat(filled) + "░".repeat(width - filled);
+  return "━".repeat(filled) + "─".repeat(width - filled);
+}
+
+export function truncateLabel(input: string, maxLen: number): string {
+  const clean = input.replace(/\s+/g, " ").trim();
+  if (maxLen <= 1) return clean.slice(0, Math.max(0, maxLen));
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+export function swissDivider(width = SWISS_TABLE_WIDTH): string {
+  return "─".repeat(Math.max(4, width));
+}
+
+// Formats a mobile-safe right-aligned tabular ledger inside a Telegram <pre> block.
+// Every rendered line stays <= width characters (default 30) to prevent mobile wrapping.
+export function swissTable(rows: SwissTableRow[], width = SWISS_TABLE_WIDTH): string {
+  const w = Math.max(16, width);
+  const lines = rows.map((row) => {
+    if (row === "---") return swissDivider(w);
+    const val = row.value.trim();
+    const minGap = 2;
+    const maxLabel = Math.max(4, w - val.length - minGap);
+    const lbl = truncateLabel(row.label, maxLabel);
+    const gap = Math.max(1, w - lbl.length - val.length);
+    return `${escapeHTML(lbl)}${" ".repeat(gap)}${escapeHTML(val)}`;
+  });
+  return `<pre>${lines.join("\n")}</pre>`;
+}
+
+// Formats category spend share + amount in a strict 3-column mobile-safe <pre> grid:
+// Category (left) · Share % (middle-right) · INR Amount (flush-right)
+export function swissCategoryTable(
+  rows: { category: string; pct: number; amount: string }[],
+  width = SWISS_TABLE_WIDTH
+): string {
+  const w = Math.max(20, width);
+  const lines = rows.map((r) => {
+    const pctStr = `${r.pct}%`.padStart(4, " ");
+    const rightCol = `${pctStr}  ${r.amount.trim()}`;
+    const maxCat = Math.max(4, w - rightCol.length - 2);
+    const cat = truncateLabel(r.category, maxCat);
+    const gap = Math.max(1, w - cat.length - rightCol.length);
+    return `${escapeHTML(cat)}${" ".repeat(gap)}${escapeHTML(rightCol)}`;
+  });
+  return `<pre>${lines.join("\n")}</pre>`;
 }
 
 export function formatISTNow(nowMs = Date.now()): string {

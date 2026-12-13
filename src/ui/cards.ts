@@ -1,9 +1,11 @@
-// Wayfare v3.3 Telegram HTML Card Catalog
+// Wayfare v3.4 — Swiss-Grade Minimalist Telegram HTML Card Catalog
+// 4-Zone Editorial Grammar: Quiet Header · Focal Anchor · 30-char Tabular Grid · Quiet Footer.
 // Data & Ledger Layer stays strictly tone-free; Voice Layer applies only to conversational subtitles.
 
 import { displayHandle, formatINR } from "../domain/money";
 import {
   EventMirrorRecord,
+  EventRecord,
   EventStats,
   KittyMethod,
   MirrorMode,
@@ -25,6 +27,10 @@ import {
   formatYearMonthLong,
   formatYearMonthShort,
   progressBar,
+  swissCategoryTable,
+  swissTable,
+  SwissTableRow,
+  truncateLabel,
 } from "./html";
 import { voiceLine } from "./tones";
 
@@ -38,30 +44,24 @@ function sharePercent(partPaise: number, totalPaise: number): number {
 }
 
 // ==========================================
-// Group 1: Onboarding & Setup
+// Group 1: Onboarding & Reference
 // ==========================================
 export function renderStartCard(configured: boolean): string {
   if (configured) {
     return [
-      `<b>Wayfare</b>`,
-      `Your personal expense ledger &amp; event accountant is active.`,
+      `<b>Wayfare</b> · Active`,
       ``,
-      `• Drop daily spends in <b>Personal</b> (or right here in DM).`,
-      `• Create any <code>#Topic</code> in your Supergroup to track an event.`,
-      `• Run <code>/help</code> for the full command reference.`,
+      `Personal expense ledger &amp; event accountant.`,
+      `<blockquote>• Log daily spends in <b>Personal</b> or directly in DM.\n• Create any <code>#Topic</code> in your Supergroup to start an event.\n• Run <code>/help</code> for the command reference.</blockquote>`,
     ].join("\n");
   }
 
   return [
-    `<b>Wayfare</b>`,
+    `<b>Wayfare</b> · Setup`,
+    ``,
     `Personal expense ledger &amp; event accountant.`,
-    ``,
-    `<b>Quick Setup</b>`,
-    `1. Create a private Supergroup and enable <b>Topics</b> in Group Settings.`,
-    `2. Add this bot as Admin with <b>Manage Topics</b>, <b>Delete Messages</b>, and <b>Pin Messages</b>.`,
-    `3. Run <code>/config</code> inside that group (or send <code>/config -100xxxxxxxxxx</code> here).`,
-    ``,
-    `<i>Your workspace is strictly locked to your Event Manager account.</i>`,
+    `<blockquote>1. Create a private Supergroup and enable <b>Topics</b>.\n2. Add this bot as Admin with <b>Manage Topics</b>, <b>Delete Messages</b>, and <b>Pin Messages</b>.\n3. Run <code>/config</code> inside that group (or send <code>/config -100xxxxxxxxxx</code> here).</blockquote>`,
+    `<i>Locked exclusively to your Event Manager account.</i>`,
   ].join("\n");
 }
 
@@ -76,54 +76,68 @@ export function renderConfigFailedCard(
     canPinMessages: boolean;
   }
 ): string {
-  const mark = (ok: boolean) => (ok ? "<b>OK</b>" : "<b>Missing</b>");
+  const mark = (ok: boolean) => (ok ? "OK" : "Missing");
   return [
-    `<b>Setup Incomplete</b>`,
-    `Cannot initialize workspace for <code>${escapeHTML(chatTitle)}</code> (<code>${escapeHTML(chatId)}</code>).`,
-    `<blockquote>• Forum Topics enabled: ${mark(checks.isForum)}\n• Bot is Admin: ${mark(checks.isAdmin)}\n• Manage Topics right: ${mark(checks.canManageTopics)}\n• Delete Messages right: ${mark(checks.canDeleteMessages)}\n• Pin Messages right: ${mark(checks.canPinMessages)}</blockquote>`,
-    `<i>Grant the missing rights in Group Settings and run /config again.</i>`,
+    `<b>Setup Incomplete</b> · <code>${escapeHTML(chatTitle)}</code>`,
+    `<i>Chat ID: ${escapeHTML(chatId)}</i>`,
+    ``,
+    swissTable([
+      { label: "Forum Topics", value: mark(checks.isForum) },
+      { label: "Bot is Admin", value: mark(checks.isAdmin) },
+      { label: "Manage Topics", value: mark(checks.canManageTopics) },
+      { label: "Delete Messages", value: mark(checks.canDeleteMessages) },
+      { label: "Pin Messages", value: mark(checks.canPinMessages) },
+    ]),
+    `<i>Grant missing permissions in Group Settings and run /config again.</i>`,
   ].join("\n");
 }
 
 export function renderConfigReadyCard(chatTitle: string, tone: Tone): string {
   return [
     `<b>Workspace Ready</b> · <code>${escapeHTML(chatTitle)}</code>`,
-    `<blockquote><b>Dashboard:</b> Created &amp; Pinned\n<b>Personal:</b> Ready for daily spends (default UPI)\n<b>Receipts:</b> Ready for photo &amp; PDF archiving\n<b>Audit Log:</b> Ready for full ledger history\n<b>Reminders:</b> Ready for alerts &amp; split nudges\n<b>Voice Tone:</b> <code>${tone}</code></blockquote>`,
-    `<i>Next: Set your monthly pocket with /pocket 25000 or log your first spend in Personal (e.g., 2 shawarma 240).</i>`,
+    ``,
+    swissTable([
+      { label: "Dashboard", value: "Pinned" },
+      { label: "Personal", value: "Default UPI" },
+      { label: "Receipts", value: "Photo & PDF" },
+      { label: "Audit Log", value: "Active" },
+      { label: "Reminders", value: "Active" },
+      "---",
+      { label: "Voice Tone", value: tone },
+    ]),
+    `<i>Set your monthly pocket with /pocket 25000 or log in Personal (e.g. 2 shawarma 240).</i>`,
   ].join("\n");
 }
 
 export function renderHelpCard(): string {
   return [
-    `<b>Wayfare Reference</b>`,
+    `<b>Wayfare</b> · Command Reference`,
     ``,
-    `<b>Personal Logging</b> <i>(Personal topic or DM)</i>`,
+    `<b>Personal Ledger</b> <i>(Personal topic or DM)</i>`,
     `• <code>2 shawarma 240</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code>`,
     `• <code>/today</code> · <code>/month</code> · <code>/recent</code> · <code>/export</code>`,
     ``,
-    `<b>Pocket &amp; Personal Budgets</b>`,
-    `• <code>/pocket 25000</code> — Set monthly income / pocket`,
-    `• <code>/budget 18000</code> — Set monthly spend budget`,
-    `• <code>/budget food 6000</code> — Set category budget`,
+    `<b>Pocket &amp; Budgets</b>`,
+    `• <code>/pocket 25000</code> — Monthly pocket`,
+    `• <code>/budget 18000</code> · <code>/budget food 6000</code>`,
     ``,
-    `<b>Events &amp; Event Groups</b> <i>(create any #Topic, e.g. #Goa2026)</i>`,
+    `<b>Events &amp; Event Groups</b> <i>(any #Topic, e.g. #Goa2026)</i>`,
     `• <code>/members</code> · <code>/member add Jo, Viz</code> · <code>/member remove jo</code> · <code>/member merge jo @jo</code>`,
     `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks pool cash</code>`,
     `• <code>900 cab @jo @viz</code> · <code>900 cab only:@jo @viz</code>`,
-    `• <code>/deposit Jo 5000 [cash|upi]</code> — Add pool deposit`,
+    `• <code>/deposit Jo 5000 [cash|upi]</code> — Pool deposit`,
     `• <code>/pool</code> · <code>/pool swap 3000 upi cash</code> · <code>/pool atm 3000</code> · <code>/pool bank 2000</code>`,
-    `• <code>/budget 20000</code> · <code>/budget +5000</code> — Set or adjust event budget`,
+    `• <code>/budget 20000</code> · <code>/budget +5000</code> — Event budget`,
     `• <code>/settle</code> · <code>/report</code> · <code>/mirror</code>`,
     ``,
-    `<b>Controls &amp; Settings</b>`,
-    `• <code>/restore TX-XXXXXXXX</code> — Restore an undone record`,
-    `• <code>/wipe</code> · <code>/hardwipe #Tag</code> — Archive or purge an event`,
+    `<b>Controls</b>`,
+    `• <code>/restore TX-XXXXXXXX</code> · <code>/wipe</code> · <code>/hardwipe #Tag</code>`,
     `• <code>/tone</code> · <code>/reminders on|off</code> · <code>/remind 850 note</code> · <code>/config</code>`,
   ].join("\n");
 }
 
 // ==========================================
-// Group 2: Dynamic Pinned Dashboard & Budgets
+// Group 2: Pinned Monthly Dashboard, Active Events & Budgets
 // ==========================================
 export function renderMonthlyDashboardCard(params: {
   yearMonth: string;
@@ -155,74 +169,115 @@ export function renderMonthlyDashboardCard(params: {
   const ratio = effectiveBudget > 0 ? totalSpent / effectiveBudget : 0;
   const pct = effectiveBudget > 0 ? (ratio * 100).toFixed(1) : "0.0";
 
-  const targetSave =
-    pocketPaise > 0 && spendCapPaise > 0 && pocketPaise > spendCapPaise
-      ? ` <i>(Target Save: ${escapeHTML(formatINR(pocketPaise - spendCapPaise))})</i>`
-      : "";
-
-  const statsLines: string[] = [];
-  if (pocketPaise > 0) {
-    statsLines.push(`<b>Monthly Pocket:</b> <code>${escapeHTML(formatINR(pocketPaise))}</code>`);
-  }
-  if (spendCapPaise > 0) {
-    statsLines.push(`<b>Spend Budget:</b> <code>${escapeHTML(formatINR(spendCapPaise))}</code>${targetSave}`);
-  } else if (pocketPaise === 0) {
-    statsLines.push(`<b>Monthly Pocket:</b> <i>Not set (/pocket &lt;amount&gt;)</i>`);
-  }
-
+  // Zone 2: Dominant Focal Anchor
+  const heroLines: string[] = [];
   if (overBudget) {
-    statsLines.push(
-      `<b>Total Spent:</b> <code>${escapeHTML(formatINR(totalSpent))}</code> (<code>+${escapeHTML(formatINR(totalSpent - effectiveBudget))}</code> over budget)`
+    heroLines.push(
+      `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>+${escapeHTML(formatINR(totalSpent - effectiveBudget))} over budget</i>`
+    );
+  } else if (effectiveBudget > 0) {
+    heroLines.push(
+      `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>of ${escapeHTML(formatINR(effectiveBudget))}</i>`
     );
   } else {
-    const pctStr = effectiveBudget > 0 ? ` (<code>${pct}%</code> of budget)` : "";
-    statsLines.push(`<b>Total Spent:</b> <code>${escapeHTML(formatINR(totalSpent))}</code>${pctStr}`);
+    heroLines.push(`<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>total spent</i>`);
   }
 
-  statsLines.push(
-    `• Personal: <code>${escapeHTML(formatINR(personalPaise))}</code> (${personalCount} tx)`,
-    `• Event Shares: <code>${escapeHTML(formatINR(tripSharePaise))}</code> (${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"})`
-  );
+  if (effectiveBudget > 0) {
+    heroLines.push(`<code>${progressBar(ratio)}</code>  ${pct}%`);
+  }
+
+  // Zone 3: Swiss 30-char Tabular Ledger
+  const ledgerRows: SwissTableRow[] = [
+    { label: `Personal (${personalCount} tx)`, value: formatINR(personalPaise) },
+    {
+      label: `Event Shares (${activeTripsCount})`,
+      value: formatINR(tripSharePaise),
+    },
+  ];
+
+  if (pocketPaise > 0 && spendCapPaise > 0) {
+    ledgerRows.push("---");
+    ledgerRows.push({ label: "Monthly Pocket", value: formatINR(pocketPaise) });
+    if (pocketPaise > spendCapPaise) {
+      ledgerRows.push({ label: "Target Save", value: formatINR(pocketPaise - spendCapPaise) });
+    }
+  }
 
   if (overBudget && pocketPaise > 0) {
     const pocketRem = pocketPaise - totalSpent;
     const safeDaily = Math.max(0, Math.floor(pocketRem / Math.max(1, daysLeft)));
-    statsLines.push(
-      `<b>Pocket Remaining:</b> <code>${escapeHTML(formatINR(pocketRem))}</code>`,
-      `<b>Safe Daily (Pocket):</b> <code>${escapeHTML(formatINR(safeDaily))}/day</code> <i>(${daysLeft}d left)</i>`
+    ledgerRows.push(
+      "---",
+      { label: "Pocket Left", value: formatINR(pocketRem) },
+      { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
     );
   } else if (effectiveBudget > 0) {
     const rem = Math.max(0, effectiveBudget - totalSpent);
     const safeDaily = Math.floor(rem / Math.max(1, daysLeft));
-    statsLines.push(
-      `<b>Budget Remaining:</b> <code>${escapeHTML(formatINR(rem))}</code>`,
-      `<b>Safe Daily Spend:</b> <code>${escapeHTML(formatINR(safeDaily))}/day</code> <i>(${daysLeft}d left)</i>`
+    ledgerRows.push(
+      "---",
+      { label: "Budget Left", value: formatINR(rem) },
+      { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
     );
+  } else {
+    ledgerRows.push("---", { label: "Monthly Pocket", value: "Not set" });
   }
 
   const lines: string[] = [
-    `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Overview${headerSuffix}`,
-    `<blockquote>${statsLines.join("\n")}</blockquote>`,
+    `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Ledger${headerSuffix}`,
+    ``,
+    ...heroLines,
+    ``,
+    swissTable(ledgerRows),
   ];
 
-  if (effectiveBudget > 0) {
-    lines.push(`<b>Budget:</b> <code>${progressBar(ratio)}</code> ${pct}%`);
-  }
-
   if (topCategories.length > 0) {
-    const catLines = topCategories.slice(0, 4).map((c) => {
-      const share = sharePercent(c.spent_paise, totalSpent);
-      if (c.cap_paise && c.cap_paise > 0) {
-        const budgetPct = Math.round((c.spent_paise / c.cap_paise) * 100);
-        return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%) · ${budgetPct}% of <code>${escapeHTML(formatINR(c.cap_paise))}</code> budget`;
-      }
-      return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%)`;
-    });
-    lines.push(``, `<b>Top Categories</b>`, ...catLines);
+    const top4 = topCategories.slice(0, 4);
+    const catTable = swissCategoryTable(
+      top4.map((c) => ({
+        category: c.category,
+        pct: sharePercent(c.spent_paise, totalSpent),
+        amount: formatINR(c.spent_paise),
+      }))
+    );
+    lines.push(``, `<b>Top Categories</b>`, catTable);
+
+    const budgeted = top4.filter((c) => c.cap_paise && c.cap_paise > 0);
+    if (budgeted.length > 0) {
+      const capNotes = budgeted.map((c) => {
+        const capPct = Math.round((c.spent_paise / (c.cap_paise as number)) * 100);
+        return `${escapeHTML(c.category)} ${capPct}% of ${escapeHTML(formatINR(c.cap_paise as number))}`;
+      });
+      lines.push(`<i>Budgets: ${capNotes.join(" · ")}</i>`);
+    }
   }
 
-  lines.push(``, `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
+  const pocketHint = effectiveBudget === 0 ? ` · Set /pocket &lt;amount&gt;` : "";
+  lines.push(``, `<i>${daysLeft}d left · ${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"} · Updated ${escapeHTML(formatISTTimeOnly())}${pocketHint}</i>`);
   return lines.join("\n");
+}
+
+export function renderActiveEventsCard(events: EventRecord[]): string {
+  if (events.length === 0) {
+    return [
+      `<b>Active Events</b> · <code>0</code>`,
+      ``,
+      `<i>No active events yet. Create any #Topic in your Supergroup to start one.</i>`,
+    ].join("\n");
+  }
+
+  const rows: SwissTableRow[] = events.slice(0, 10).map((e) => ({
+    label: e.tag,
+    value: e.target_budget_paise > 0 ? formatINR(e.target_budget_paise) : "No budget",
+  }));
+
+  return [
+    `<b>Active Events</b> · <code>${events.length}</code>`,
+    ``,
+    swissTable(rows),
+    `<i>Select an event below to open its live pool and settlements.</i>`,
+  ].join("\n");
 }
 
 export function renderBudgetUpdatedCard(params: {
@@ -231,18 +286,20 @@ export function renderBudgetUpdatedCard(params: {
   spendCapPaise: number;
   categoryUpdate?: { category: string; capPaise: number };
 }): string {
-  const lines = [
-    `<b>Monthly Pocket:</b> <code>${escapeHTML(formatINR(params.pocketPaise))}</code>`,
-    `<b>Monthly Spend Budget:</b> <code>${escapeHTML(formatINR(params.spendCapPaise))}</code>`,
+  const rows: SwissTableRow[] = [
+    { label: "Monthly Pocket", value: formatINR(params.pocketPaise) },
+    { label: "Spend Budget", value: formatINR(params.spendCapPaise) },
   ];
   if (params.categoryUpdate) {
-    lines.push(
-      `<b>${escapeHTML(params.categoryUpdate.category)} Budget:</b> <code>${escapeHTML(formatINR(params.categoryUpdate.capPaise))}</code>`
-    );
+    rows.push("---", {
+      label: `${params.categoryUpdate.category} Budget`,
+      value: formatINR(params.categoryUpdate.capPaise),
+    });
   }
   return [
     `<b>Budget Updated</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
-    `<blockquote>${lines.join("\n")}</blockquote>`,
+    ``,
+    swissTable(rows),
     `<i>Pinned dashboard updated.</i>`,
   ].join("\n");
 }
@@ -253,15 +310,22 @@ export function renderBudgetThresholdAlertCard(params: {
   capPaise: number;
   daysLeft: number;
 }): string {
-  const pct = ((params.spentPaise / Math.max(1, params.capPaise)) * 100).toFixed(1);
+  const ratio = params.spentPaise / Math.max(1, params.capPaise);
+  const pct = (ratio * 100).toFixed(1);
   const rem = params.capPaise - params.spentPaise;
-  const remLabel =
-    rem >= 0
-      ? `<b>Remaining:</b> <code>${escapeHTML(formatINR(rem))}</code>`
-      : `<b>Over Budget:</b> <code>+${escapeHTML(formatINR(Math.abs(rem)))}</code>`;
+
   return [
     `<b>Budget Notice</b> · <code>${escapeHTML(params.category)}</code>`,
-    `<blockquote><b>Spent:</b> <code>${escapeHTML(formatINR(params.spentPaise))}</code> / <code>${escapeHTML(formatINR(params.capPaise))}</code> (<code>${pct}%</code>)\n${remLabel} <i>(${params.daysLeft}d left)</i></blockquote>`,
+    ``,
+    `<b>${escapeHTML(formatINR(params.spentPaise))}</b>  <i>of ${escapeHTML(formatINR(params.capPaise))} budget</i>`,
+    `<code>${progressBar(ratio)}</code>  ${pct}%`,
+    ``,
+    swissTable([
+      rem >= 0
+        ? { label: "Remaining", value: formatINR(rem) }
+        : { label: "Over Budget", value: `+${formatINR(Math.abs(rem))}` },
+      { label: "Month Left", value: `${params.daysLeft}d` },
+    ]),
   ].join("\n");
 }
 
@@ -277,14 +341,26 @@ export function renderPersonalExpenseSlip(params: {
   expenseDate: string;
   hasReceipt: boolean;
 }): string {
-  const receiptLine = params.hasReceipt ? `\n<b>Receipt:</b> Attached` : "";
-  const footer = params.hasReceipt ? "" : `\n<i>Reply with photo or PDF to archive receipt.</i>`;
-  return [
+  const rows: SwissTableRow[] = [
+    { label: "Category", value: params.category },
+    { label: "Method", value: params.paymentMethod },
+    { label: "Date", value: formatDisplayDate(params.expenseDate) },
+  ];
+  if (params.hasReceipt) {
+    rows.push({ label: "Receipt", value: "Attached" });
+  }
+
+  const lines = [
     `<b>Personal</b> · <code>${escapeHTML(params.txId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)}`,
-    `<blockquote><b>Category:</b> ${escapeHTML(params.category)}\n<b>Method:</b> ${escapeHTML(params.paymentMethod)}\n<b>Date:</b> ${escapeHTML(formatDisplayDate(params.expenseDate))}${receiptLine}</blockquote>${footer}`,
-  ].join("\n");
+    ``,
+    swissTable(rows),
+  ];
+  if (!params.hasReceipt) {
+    lines.push(`<i>Reply with photo or PDF to archive receipt.</i>`);
+  }
+  return lines.join("\n");
 }
 
 export function renderTripExpenseSlip(params: {
@@ -304,33 +380,43 @@ export function renderTripExpenseSlip(params: {
   const count = Math.max(1, params.splitAmountsPaise.length);
   const minAmt = params.splitAmountsPaise.length > 0 ? Math.min(...params.splitAmountsPaise) : params.amountPaise;
   const maxAmt = params.splitAmountsPaise.length > 0 ? Math.max(...params.splitAmountsPaise) : params.amountPaise;
-  const splitSummary =
+  const splitValue =
     minAmt === maxAmt
-      ? `${count} way${count === 1 ? "" : "s"} (${formatINR(minAmt)}/ea)`
-      : `${count} ways (${formatINR(minAmt)} – ${formatINR(maxAmt)})`;
+      ? `${count}× ${formatINR(minAmt)}`
+      : `${count} ways (${formatINR(minAmt)}–${formatINR(maxAmt)})`;
 
-  const sourceLine =
+  const sourceRow: SwissTableRow =
     params.paymentSource === "KITTY"
-      ? `<b>Paid From:</b> Event Pool (${escapeHTML(params.paymentMethod)})`
-      : `<b>Paid By:</b> <code>${escapeHTML(params.payerLabel)}</code> · <i>Out of Pocket</i>`;
+      ? { label: "Paid From", value: `Pool (${params.paymentMethod})` }
+      : { label: "Paid By", value: params.payerLabel };
 
-  const receiptLine = params.hasReceipt ? `\n<b>Receipt:</b> Attached` : "";
+  const rows: SwissTableRow[] = [
+    { label: "Category", value: params.category },
+    sourceRow,
+    { label: "Event", value: params.eventTag },
+    { label: "Split", value: splitValue },
+  ];
+  if (params.hasReceipt) {
+    rows.push({ label: "Receipt", value: "Attached" });
+  }
 
   const header = params.pendingSubmitter
     ? `<b>Pending Verification</b> · <code>${escapeHTML(params.txId)}</code>\n<i>Submitted in Event Group by ${escapeHTML(params.pendingSubmitter)}</i>`
     : `<b>Expense</b> · <code>${escapeHTML(params.txId)}</code>`;
 
-  const footer =
-    params.pendingSubmitter || params.hasReceipt || params.forEventGroup
-      ? ""
-      : `\n<i>Reply with photo or PDF to archive receipt.</i>`;
-
-  return [
+  const lines = [
     header,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)}`,
-    `<blockquote><b>Category:</b> ${escapeHTML(params.category)}\n${sourceLine}\n<b>Event:</b> <code>${escapeHTML(params.eventTag)}</code>\n<b>Split:</b> ${escapeHTML(splitSummary)}${receiptLine}</blockquote>${footer}`,
-  ].join("\n");
+    ``,
+    swissTable(rows),
+  ];
+
+  if (!params.pendingSubmitter && !params.hasReceipt && !params.forEventGroup) {
+    lines.push(`<i>Reply with photo or PDF to archive receipt.</i>`);
+  }
+
+  return lines.join("\n");
 }
 
 export function renderCollabPendingAck(params: {
@@ -341,8 +427,9 @@ export function renderCollabPendingAck(params: {
 }): string {
   return [
     `<b>Submitted for Approval</b> · <code>${escapeHTML(params.txId)}</code>`,
-    `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)} <i>(by ${escapeHTML(params.submitterLabel)})</i>`,
-    `<i>Waiting for Event Manager confirmation.</i>`,
+    ``,
+    `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)}`,
+    `<i>Submitted by ${escapeHTML(params.submitterLabel)} · Waiting for Event Manager confirmation.</i>`,
   ].join("\n");
 }
 
@@ -352,21 +439,33 @@ export function renderPeriodSummaryCard(params: {
   totalPaise: number;
   entries: { expense_date: string; category: string; description: string; amount_paise: number; payment_method: string }[];
 }): string {
-  const rows =
-    params.entries.length > 0
-      ? params.entries
-          .slice(0, 15)
-          .map(
-            (e) =>
-              `• <code>${escapeHTML(e.expense_date.slice(5))}</code> · <b>${escapeHTML(e.category)}</b> — ${escapeHTML(e.description)} · <code>${escapeHTML(formatINR(e.amount_paise))}</code> (${escapeHTML(e.payment_method)})`
-          )
-          .join("\n")
-      : `• No expenses recorded.`;
+  const countLabel = `${params.entries.length} ${params.entries.length === 1 ? "entry" : "entries"}`;
+
+  if (params.entries.length === 0) {
+    return [
+      `<b>${escapeHTML(params.title)}</b> · <code>${escapeHTML(params.subtitle)}</code>`,
+      ``,
+      `<b>${escapeHTML(formatINR(0))}</b>  <i>0 entries</i>`,
+      `<i>No expenses recorded in this period.</i>`,
+    ].join("\n");
+  }
+
+  const rows = params.entries
+    .slice(0, 15)
+    .map(
+      (e) =>
+        `• <code>${escapeHTML(e.expense_date.slice(5))}</code> · ${escapeHTML(truncateLabel(e.description, 22))} · <b>${escapeHTML(formatINR(e.amount_paise))}</b> <i>(${escapeHTML(e.category)})</i>`
+    )
+    .join("\n");
+
+  const quoteTag = params.entries.length > 8 ? "<blockquote expandable>" : "<blockquote>";
 
   return [
     `<b>${escapeHTML(params.title)}</b> · <code>${escapeHTML(params.subtitle)}</code>`,
-    `<blockquote><b>Total:</b> <code>${escapeHTML(formatINR(params.totalPaise))}</code> (${params.entries.length} entr${params.entries.length === 1 ? "y" : "ies"})</blockquote>`,
-    rows,
+    ``,
+    `<b>${escapeHTML(formatINR(params.totalPaise))}</b>  <i>${countLabel}</i>`,
+    ``,
+    `${quoteTag}${rows}</blockquote>`,
   ].join("\n");
 }
 
@@ -442,8 +541,12 @@ export function renderRetroSplitPromptCard(params: {
     `<b>Include in Previous Expenses?</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
     `Should ${who} also bear previous full-group expenses in this event?`,
-    `<blockquote>• ${pluralize(params.expenseCount, "Full-Group Expense", "Full-Group Expenses")}\n• Volume: <code>${escapeHTML(formatINR(params.expenseTotalPaise))}</code></blockquote>`,
-    `<i>Custom partial splits (@mentions / only:) will remain untouched.</i>`,
+    ``,
+    swissTable([
+      { label: "Full-Group Expenses", value: String(params.expenseCount) },
+      { label: "Volume", value: formatINR(params.expenseTotalPaise) },
+    ]),
+    `<i>Custom partial splits (@mentions / only:) remain untouched.</i>`,
   ].join("\n");
 }
 
@@ -464,8 +567,16 @@ export function renderDepositCard(params: {
   return [
     `<b>Pool Deposit</b> · <code>${escapeHTML(params.depId)}</code>`,
     ``,
-    `<b>${escapeHTML(formatINR(params.amountPaise))}</b> (<code>${params.paymentMethod}</code>) from <code>${escapeHTML(params.depositorLabel)}</code> into <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Pool Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code> <i>(UPI ${escapeHTML(formatINR(params.upiLeft))} · Cash ${escapeHTML(formatINR(params.cashLeft))})</i></blockquote>`,
+    `<b>${escapeHTML(formatINR(params.amountPaise))}</b>  <i>${params.paymentMethod} from ${escapeHTML(params.depositorLabel)}</i>`,
+    ``,
+    swissTable([
+      { label: "Event", value: params.eventTag },
+      { label: "Event Manager", value: params.custodianName },
+      "---",
+      { label: "UPI Pool Left", value: formatINR(params.upiLeft) },
+      { label: "Cash in Hand", value: formatINR(params.cashLeft) },
+      { label: "Total Pool Left", value: formatINR(totalLeft) },
+    ]),
   ].join("\n");
 }
 
@@ -482,8 +593,14 @@ export function renderKittySwapCard(params: {
   return [
     `<b>Pool Swap</b> · <code>${escapeHTML(params.swapId)}</code>`,
     ``,
-    `<b>${escapeHTML(formatINR(params.amountPaise))}</b> moved <code>${params.fromMethod}</code> → <code>${params.toMethod}</code> in <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(params.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(params.cashLeft))}</code>\n<b>Total Pool Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code></blockquote>`,
+    `<b>${escapeHTML(formatINR(params.amountPaise))}</b>  <i>${params.fromMethod} → ${params.toMethod} (${escapeHTML(params.eventTag)})</i>`,
+    ``,
+    swissTable([
+      { label: "UPI Pool Left", value: formatINR(params.upiLeft) },
+      { label: "Cash in Hand", value: formatINR(params.cashLeft) },
+      "---",
+      { label: "Total Pool Left", value: formatINR(totalLeft) },
+    ]),
   ].join("\n");
 }
 
@@ -498,7 +615,14 @@ export function renderExpenseShortfallCard(params: {
   return [
     `<b>Pool Shortfall</b> · <code>${bucketLabel}</code>`,
     ``,
-    `<code>${escapeHTML(params.txId)}</code> (<code>${escapeHTML(formatINR(params.txAmountPaise))}</code>) exceeded ${bucketLabel} (<code>${escapeHTML(formatINR(Math.max(0, params.availableBeforePaise)))}</code>) by <b>${escapeHTML(formatINR(params.shortfallPaise))}</b>.`,
+    `<b>${escapeHTML(formatINR(params.shortfallPaise))}</b>  <i>shortfall on ${escapeHTML(params.txId)}</i>`,
+    ``,
+    swissTable([
+      { label: "Expense", value: formatINR(params.txAmountPaise) },
+      { label: bucketLabel, value: formatINR(Math.max(0, params.availableBeforePaise)) },
+      "---",
+      { label: "Shortfall", value: formatINR(params.shortfallPaise) },
+    ]),
     `<i>How was the extra ${escapeHTML(formatINR(params.shortfallPaise))} covered?</i>`,
   ].join("\n");
 }
@@ -513,7 +637,12 @@ export function renderSwapShortfallCard(params: {
   return [
     `<b>Pool Deficit</b> · <code>${bucketLabel}</code>`,
     ``,
-    `Swap moved <code>${escapeHTML(formatINR(params.amountPaise))}</code> to ${params.toMethod}, leaving ${bucketLabel} at <b>-${escapeHTML(formatINR(params.deficitPaise))}</b>.`,
+    `<b>-${escapeHTML(formatINR(params.deficitPaise))}</b>  <i>after ${params.fromMethod} → ${params.toMethod} swap</i>`,
+    ``,
+    swissTable([
+      { label: "Swap Amount", value: formatINR(params.amountPaise) },
+      { label: `${bucketLabel} Deficit`, value: `-${formatINR(params.deficitPaise)}` },
+    ]),
     `<i>Did an event member contribute money that isn't logged yet?</i>`,
   ].join("\n");
 }
@@ -523,7 +652,13 @@ export function renderCapConfirmCard(eventTag: string, currentCap: number, newCa
   const sign = delta >= 0 ? "+" : "";
   return [
     `<b>Confirm Budget Change</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<blockquote><b>Current Budget:</b> <code>${escapeHTML(formatINR(currentCap))}</code>\n<b>Adjustment:</b> <code>${sign}${escapeHTML(formatINR(delta))}</code>\n<b>New Budget:</b> <code>${escapeHTML(formatINR(newCap))}</code></blockquote>`,
+    ``,
+    swissTable([
+      { label: "Current Budget", value: formatINR(currentCap) },
+      { label: "Adjustment", value: `${sign}${formatINR(delta)}` },
+      "---",
+      { label: "New Budget", value: formatINR(newCap) },
+    ]),
     `<i>Expires in 60 Seconds</i>`,
   ].join("\n");
 }
@@ -539,13 +674,17 @@ export function renderCapAppliedCard(params: {
   return [
     `<b>Event Budget Updated</b> · <code>${escapeHTML(params.adjId)}</code>`,
     ``,
-    `<code>${escapeHTML(params.eventTag)}</code> budget changed by <b>${sign}${escapeHTML(formatINR(params.deltaPaise))}</b>`,
-    `<blockquote><b>Previous:</b> <code>${escapeHTML(formatINR(params.prevCap))}</code>\n<b>Current:</b> <code>${escapeHTML(formatINR(params.newCap))}</code></blockquote>`,
+    `<b>${escapeHTML(formatINR(params.newCap))}</b>  <i>${sign}${escapeHTML(formatINR(params.deltaPaise))} (${escapeHTML(params.eventTag)})</i>`,
+    ``,
+    swissTable([
+      { label: "Previous", value: formatINR(params.prevCap) },
+      { label: "Current", value: formatINR(params.newCap) },
+    ]),
   ].join("\n");
 }
 
 // ==========================================
-// Group 6: Event Onboarding, Pool Status & Settlement Cards
+// Group 6: Event Onboarding, Event Status & Settlement Cards
 // ==========================================
 export function renderTopicOnboardingCard(params: {
   tag: string;
@@ -556,10 +695,15 @@ export function renderTopicOnboardingCard(params: {
 }): string {
   const budgetText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
   return [
-    `<b>${escapeHTML(params.tag)}</b> · Event Ledger Active`,
+    `<b>${escapeHTML(params.tag)}</b> · Event Active`,
     `<i>${voiceLine(params.tone, "topic_created")}</i>`,
-    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Event Members (${params.memberNames.length}):</b> ${escapeHTML(params.memberNames.join(", "))}\n<b>Target Budget:</b> <code>${escapeHTML(budgetText)}</code></blockquote>`,
-    `<i>Add event members: /member add Jo, Viz · Log: 1200 dinner · by:jo 500 fuel · 600 snacks pool</i>`,
+    ``,
+    swissTable([
+      { label: "Event Manager", value: params.custodianName },
+      { label: "Event Members", value: String(params.memberNames.length) },
+      { label: "Target Budget", value: budgetText },
+    ]),
+    `<i>Add members: /member add Jo, Viz · Log: 1200 dinner · 600 snacks pool</i>`,
   ].join("\n");
 }
 
@@ -569,13 +713,41 @@ export function renderPoolStatusCard(summary: PoolSummary): string {
   const budgetPct = summary.targetBudget > 0 ? `${(budgetRatio * 100).toFixed(1)}%` : "0.0%";
   const poolPct = summary.totalDeposited > 0 ? `${(poolRatio * 100).toFixed(1)}%` : "0.0%";
 
-  return [
+  const spendLine =
+    summary.targetBudget > 0
+      ? `<b>${escapeHTML(formatINR(summary.totalSpent))}</b>  <i>of ${escapeHTML(formatINR(summary.targetBudget))} budget</i>`
+      : `<b>${escapeHTML(formatINR(summary.totalSpent))}</b>  <i>total spent</i>`;
+
+  const meterLines: string[] = [];
+  if (summary.targetBudget > 0) {
+    meterLines.push(`<code>${progressBar(budgetRatio)}</code>  ${budgetPct}`);
+  }
+
+  const poolTable = swissTable([
+    { label: "Pool Collected", value: formatINR(summary.totalDeposited) },
+    { label: "Pool Spent", value: formatINR(summary.kittySpent) },
+    "---",
+    { label: "UPI Pool Left", value: formatINR(summary.upiLeft) },
+    { label: "Cash in Hand", value: formatINR(summary.cashLeft) },
+    { label: "Total Pool Left", value: formatINR(summary.remainingLiquidity) },
+  ]);
+
+  const lines = [
     `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`,
-    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(summary.custodianName)}</code>\n<b>Event Members (${summary.memberNames.length}):</b> ${escapeHTML(summary.memberNames.join(", "))}\n<b>Target Budget:</b> <code>${escapeHTML(formatINR(summary.targetBudget))}</code>\n<b>Total Spent:</b> <code>${escapeHTML(formatINR(summary.totalSpent))}</code> (${budgetPct})\n\n<b>Pool Collected:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code> <i>(UPI ${escapeHTML(formatINR(summary.depositedUpi))} · Cash ${escapeHTML(formatINR(summary.depositedCash))})</i>\n<b>Pool Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code> <i>(UPI ${escapeHTML(formatINR(summary.kittySpentUpi))} · Cash ${escapeHTML(formatINR(summary.kittySpentCash))})</i>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code>\n<b>Total Pool Left:</b> <code>${escapeHTML(formatINR(summary.remainingLiquidity))}</code></blockquote>`,
-    `<b>Budget:</b> <code>${progressBar(budgetRatio)}</code> ${budgetPct}`,
-    `<b>Pool:</b> <code>${progressBar(poolRatio)}</code> ${poolPct}`,
-    `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
-  ].join("\n");
+    `<i>Event Manager: ${escapeHTML(summary.custodianName)} · ${pluralize(summary.memberNames.length, "Event Member", "Event Members")}</i>`,
+    ``,
+    spendLine,
+    ...meterLines,
+    ``,
+    poolTable,
+  ];
+
+  if (summary.totalDeposited > 0) {
+    lines.push(`Pool Used  <code>${progressBar(poolRatio)}</code>  ${poolPct}`);
+  }
+
+  lines.push(`<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
+  return lines.join("\n");
 }
 
 export function renderSettlementOverviewCard(params: {
@@ -595,12 +767,19 @@ export function renderSettlementOverviewCard(params: {
         ? `${formatINR(Math.abs(params.parityDeltaPaise))} (Within ₹1.00 parity)`
         : `${formatINR(params.parityDeltaPaise)} (Check Ledger)`;
 
+  const focalHeadline =
+    params.transfers.length === 0
+      ? `<b>All Settled</b>  <i>${escapeHTML(formatINR(params.totalSpendPaise))} total spend</i>`
+      : `<b>${pluralize(params.transfers.length, "Pending Transfer", "Pending Transfers")}</b>  <i>${escapeHTML(formatINR(params.totalSpendPaise))} spend</i>`;
+
+  const quoteTag = params.transfers.length > 6 ? "<blockquote expandable>" : "<blockquote>";
+
   const transferSection =
     params.transfers.length > 0
       ? [
           ``,
           `<b>Pending Transfers</b>`,
-          `<blockquote>${params.transfers
+          `${quoteTag}${params.transfers
             .map(
               (t, idx) =>
                 `${idx + 1}. <code>${escapeHTML(t.from_label)}</code> → <code>${escapeHTML(t.to_label)}</code> · <b>${escapeHTML(formatINR(t.amount_paise))}</b>${t.is_muted ? " <i>(Muted)</i>" : ""}`
@@ -616,8 +795,11 @@ export function renderSettlementOverviewCard(params: {
 
   return [
     `<b>Settlement Summary</b> · <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Event Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Rounding Dust:</b> <code>${escapeHTML(dustText)}</code></blockquote>`,
+    ``,
+    focalHeadline,
+    `<i>${pluralize(params.memberLabels.length, "Event Member", "Event Members")} · Rounding Dust: ${escapeHTML(dustText)}</i>`,
     ...transferSection,
+    ``,
     footer,
     `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
   ].join("\n");
@@ -633,16 +815,17 @@ export function renderSettlementsListCard(params: {
     return [
       `<b>Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
       ``,
-      `<i>All settled — no transfers pending.</i>`,
+      `<b>All Settled</b>`,
+      `<i>No pending transfers remain for this event.</i>`,
     ].join("\n");
   }
 
-  const pageLine =
-    params.totalPages > 1 ? `\n<b>Page:</b> ${params.page} of ${params.totalPages}` : "";
+  const pageSuffix = params.totalPages > 1 ? `  <i>Page ${params.page} of ${params.totalPages}</i>` : "";
 
   return [
     `<b>Pending Settlements</b> · <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Pending Transfers:</b> ${params.totalCount}${pageLine}</blockquote>`,
+    ``,
+    `<b>${pluralize(params.totalCount, "Transfer", "Transfers")}</b>${pageSuffix}`,
     `<i>Select a transfer below to view details, mark paid, or mute.</i>`,
   ].join("\n");
 }
@@ -651,38 +834,56 @@ export function renderIndividualSettlementCard(
   settlement: SettlementRecord,
   debtorNet?: ParticipantNet
 ): string {
-  const details = debtorNet
-    ? [
-        `<b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>`,
-        `<b>Paid Out of Pocket:</b> <code>${escapeHTML(formatINR(debtorNet.paidOutOfPocket))}</code>`,
-        `<b>Pool Deposited:</b> <code>${escapeHTML(formatINR(debtorNet.kittyDeposited))}</code>`,
-        `<b>Pool Held (Net):</b> <code>${escapeHTML(formatINR(debtorNet.kittyHeldNet))}</code>`,
-        `<b>Total Event Share:</b> <code>-${escapeHTML(formatINR(debtorNet.totalShare))}</code>`,
-        `<b>Settled So Far:</b> <code>${escapeHTML(formatINR(debtorNet.settledDelta))}</code>`,
-        `<b>Net Balance:</b> <code>${escapeHTML(formatINR(debtorNet.balance))}</code>`,
-      ].join("\n")
-    : `<b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>`;
-
   const muteSuffix = settlement.is_muted ? ` · <i>Muted</i>` : "";
+
+  const breakdownRows: SwissTableRow[] = debtorNet
+    ? [
+        { label: "Out of Pocket", value: formatINR(debtorNet.paidOutOfPocket) },
+        { label: "Pool Deposited", value: formatINR(debtorNet.kittyDeposited) },
+        { label: "Pool Held (Net)", value: formatINR(debtorNet.kittyHeldNet) },
+        { label: "Event Share", value: `-${formatINR(debtorNet.totalShare)}` },
+        { label: "Settled So Far", value: formatINR(debtorNet.settledDelta) },
+        "---",
+        { label: "Net Balance", value: formatINR(debtorNet.balance) },
+      ]
+    : [{ label: "Event", value: settlement.event_tag }];
 
   return [
     `<b>Settlement</b> · <code>${escapeHTML(settlement.id)}</code>${muteSuffix}`,
     ``,
-    `<code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code> · <b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
-    `<blockquote>${details}</blockquote>`,
+    `<b>${escapeHTML(formatINR(settlement.amount_paise))}</b>`,
+    `<code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code>  <i>(${escapeHTML(settlement.event_tag)})</i>`,
+    ``,
+    swissTable(breakdownRows),
   ].join("\n");
 }
 
 export function renderSplitDetailClearedCard(
   settlement: SettlementRecord,
-  markedByLabel: string
+  markedByLabel: string,
+  remainingOpenCount?: number
 ): string {
-  return [
+  const lines = [
     `<b>Settlement Cleared</b> · <code>${escapeHTML(settlement.id)}</code>`,
     ``,
-    `<s><code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code> · ${escapeHTML(formatINR(settlement.amount_paise))}</s>`,
-    `<blockquote><b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>\n<b>Marked Paid By:</b> <code>${escapeHTML(markedByLabel)}</code>\n<b>Cleared At:</b> ${escapeHTML(formatISTNow())}</blockquote>`,
-  ].join("\n");
+    `<s><b>${escapeHTML(formatINR(settlement.amount_paise))}</b> · ${escapeHTML(settlement.from_label)} → ${escapeHTML(settlement.to_label)}</s>`,
+    ``,
+    swissTable([
+      { label: "Event", value: settlement.event_tag },
+      { label: "Marked Paid", value: markedByLabel },
+      { label: "Cleared At", value: formatISTNow() },
+    ]),
+  ];
+
+  if (typeof remainingOpenCount === "number") {
+    lines.push(
+      remainingOpenCount === 0
+        ? `<i>Event fully settled — zero transfers remaining.</i>`
+        : `<i>${pluralize(remainingOpenCount, "transfer", "transfers")} remaining.</i>`
+    );
+  }
+
+  return lines.join("\n");
 }
 
 // ==========================================
@@ -693,17 +894,22 @@ export function renderMirrorPairingCard(params: {
   token: string;
   mode: MirrorMode;
 }): string {
-  const modeDesc =
+  const modeLabel = params.mode === "COLLAB" ? "Collab" : "Read-Only";
+  const modeNote =
     params.mode === "COLLAB"
-      ? "<code>Collab</code> <i>(event members submit via /add or receipt replies; Event Manager verifies)</i>"
-      : "<code>Read-Only</code> <i>(event members view live updates; only the Event Manager logs)</i>";
+      ? `Event members submit via /add or receipt replies; Event Manager verifies.`
+      : `Event members view live updates; only the Event Manager logs.`;
 
   return [
     `<b>Link Event Group</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
-    `Connect an Event Group Chat to mirror live event updates and balances.`,
-    `<blockquote><b>Mode:</b> ${modeDesc}\n<b>Pairing Code:</b> <code>${escapeHTML(params.token)}</code> <i>(expires in 120s)</i></blockquote>`,
-    `<i>Tap <b>Select Event Group</b> below, or add Wayfare manually and send /mirror ${escapeHTML(params.token)} inside the Event Group (or /mirror &lt;group_id&gt; here).</i>`,
+    swissTable([
+      { label: "Mode", value: modeLabel },
+      { label: "Pairing Code", value: params.token },
+      { label: "Expires", value: "120 seconds" },
+    ]),
+    `<i>${modeNote}</i>`,
+    `<i>Tap Select Event Group below, or send /mirror ${escapeHTML(params.token)} inside the Event Group.</i>`,
   ].join("\n");
 }
 
@@ -711,7 +917,13 @@ export function renderMirrorActiveCard(eventTag: string, mirror: EventMirrorReco
   const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
   return [
     `<b>Event Group Connected</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<blockquote><b>Event Group:</b> ${escapeHTML(mirror.mirror_title)} (<code>${escapeHTML(mirror.mirror_chat_id)}</code>)\n<b>Mode:</b> <code>${modeLabel}</code>\n<b>Status:</b> Live</blockquote>`,
+    ``,
+    swissTable([
+      { label: "Event Group", value: mirror.mirror_title },
+      { label: "Chat ID", value: mirror.mirror_chat_id },
+      { label: "Mode", value: modeLabel },
+      { label: "Status", value: "Live" },
+    ]),
   ].join("\n");
 }
 
@@ -719,7 +931,12 @@ export function renderMirrorTestCard(eventTag: string, mirror: EventMirrorRecord
   const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
   return [
     `<b>Wayfare Connection Test</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<blockquote><b>Status:</b> Connected &amp; Ready\n<b>Mode:</b> <code>${modeLabel}</code>\n<b>Checked At:</b> ${escapeHTML(formatISTNow())}</blockquote>`,
+    ``,
+    swissTable([
+      { label: "Status", value: "Connected & Ready" },
+      { label: "Mode", value: modeLabel },
+      { label: "Checked At", value: formatISTTimeOnly() },
+    ]),
     `<i>Live updates from ${escapeHTML(eventTag)} are mirroring here normally.</i>`,
   ].join("\n");
 }
@@ -733,7 +950,7 @@ export function renderMirrorModeNotice(eventTag: string, mode: MirrorMode): stri
   }
   return [
     `<b>${escapeHTML(eventTag)}</b> · Read-Only Mode On`,
-    `Event member submissions paused. Live updates and balances will continue mirroring here.`,
+    `Event member submissions paused. Live updates and balances continue mirroring here.`,
   ].join("\n");
 }
 
@@ -747,7 +964,12 @@ export function renderPendingReceiptVerifyCaption(params: {
   return [
     `<b>Pending Receipt</b> · <code>${escapeHTML(params.txId)}</code>`,
     `<i>Submitted in Event Group by ${escapeHTML(params.submitterLabel)}</i>`,
-    `<blockquote><b>Expense:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code> — ${escapeHTML(params.description)}\n<b>Event:</b> <code>${escapeHTML(params.eventTag)}</code></blockquote>`,
+    ``,
+    swissTable([
+      { label: "Amount", value: formatINR(params.amountPaise) },
+      { label: "Item", value: params.description },
+      { label: "Event", value: params.eventTag },
+    ]),
   ].join("\n");
 }
 
@@ -760,7 +982,14 @@ export function renderReceiptIndexCaption(params: {
 }): string {
   return [
     `<b>Receipt</b> · <code>${escapeHTML(params.txId)}</code>`,
-    `<blockquote><b>Amount:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code>\n<b>Item:</b> ${escapeHTML(params.description)}\n<b>Scope:</b> <code>${escapeHTML(params.scope)}</code>\n<b>Paid By:</b> <code>${escapeHTML(params.payerLabel)}</code>\n<b>Archived:</b> ${escapeHTML(formatISTNow())}</blockquote>`,
+    ``,
+    swissTable([
+      { label: "Amount", value: formatINR(params.amountPaise) },
+      { label: "Item", value: params.description },
+      { label: "Scope", value: params.scope },
+      { label: "Paid By", value: params.payerLabel },
+      { label: "Archived", value: formatISTNow() },
+    ]),
   ].join("\n");
 }
 
@@ -787,11 +1016,11 @@ export function renderWipeConfirmCard(eventTag: string, stats: EventStats, hard:
       ``,
       `What will be permanently removed from the system?`,
       `<blockquote>${scopeItems.join("\n")}</blockquote>`,
-      `<b>Volume:</b> <code>${escapeHTML(formatINR(stats.txTotalPaise))}</code>`,
-      `<b>Recovery:</b> <b>Impossible</b>`,
-      ``,
+      swissTable([
+        { label: "Volume", value: formatINR(stats.txTotalPaise) },
+        { label: "Recovery", value: "Impossible" },
+      ]),
       `<b>This action cannot be undone.</b>`,
-      ``,
       `<i>Expires in 60 Seconds</i>`,
     ].join("\n");
   }
@@ -810,11 +1039,11 @@ export function renderWipeConfirmCard(eventTag: string, stats: EventStats, hard:
     ``,
     `What will be hidden from active balances?`,
     `<blockquote>${archiveItems.join("\n")}</blockquote>`,
-    `<b>Volume:</b> <code>${escapeHTML(formatINR(stats.txTotalPaise))}</code>`,
-    `<b>Recovery:</b> Reversible Anytime`,
-    ``,
+    swissTable([
+      { label: "Volume", value: formatINR(stats.txTotalPaise) },
+      { label: "Recovery", value: "Reversible Anytime" },
+    ]),
     `Archived records can be restored at any time. Any linked Event Group will also be disconnected.`,
-    ``,
     `<i>Expires in 60 Seconds</i>`,
   ].join("\n");
 }
@@ -822,16 +1051,15 @@ export function renderWipeConfirmCard(eventTag: string, stats: EventStats, hard:
 export function renderWipedEventCard(eventTag: string): string {
   return [
     `<b>Event Archived</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<code>${escapeHTML(eventTag)}</code> is archived and hidden from active ledgers.`,
+    `<i>Hidden from active ledgers and recoverable anytime.</i>`,
   ].join("\n");
 }
 
 export function renderToneSettingsCard(activeTone: Tone, notice?: string): string {
   const lines = [
-    `<b>Voice Settings</b>`,
+    `<b>Voice Settings</b> · <code>${activeTone}</code>`,
     ``,
-    `<b>Active Tone:</b> <code>${activeTone}</code>`,
-    `<i>Applies only to conversational replies, nudges, and confirmations. Financial slips, dashboards, and reports always stay clean.</i>`,
+    `<i>Applies only to conversational replies, nudges, and confirmations. Financial slips, dashboards, and reports always stay neutral.</i>`,
   ];
   if (notice) lines.push(``, `<i>${notice}</i>`);
   return lines.join("\n");
@@ -853,7 +1081,14 @@ export function renderSplitReminderCard(params: {
   return [
     `<b>Pending Settlement</b> · <code>${escapeHTML(params.eventTag)}</code>${muteSuffix}`,
     `<i>${voiceLine(params.tone, "nudge_header")}</i>`,
-    `<blockquote><b>From:</b> <code>${escapeHTML(params.debtorLabel)}</code>\n<b>Pay To:</b> <code>${escapeHTML(params.creditorLabel)}</code>\n<b>Amount:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code>\n<b>Age:</b> ${ageText} · <b>Ref:</b> <code>${escapeHTML(params.settlementId)}</code></blockquote>`,
+    ``,
+    `<b>${escapeHTML(formatINR(params.amountPaise))}</b>`,
+    `<code>${escapeHTML(params.debtorLabel)}</code> → <code>${escapeHTML(params.creditorLabel)}</code>`,
+    ``,
+    swissTable([
+      { label: "Age", value: ageText },
+      { label: "Ref", value: params.settlementId },
+    ]),
   ].join("\n");
 }
 
@@ -861,24 +1096,29 @@ export function renderManualReminderCard(params: {
   title: string;
   amountPaise: number;
 }): string {
-  const amtLine =
-    params.amountPaise > 0
-      ? `\n<b>Amount:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code>`
-      : "";
-  return [
-    `<b>Reminder</b>`,
-    `<blockquote><b>Note:</b> ${escapeHTML(params.title)}${amtLine}</blockquote>`,
-  ].join("\n");
+  const lines = [`<b>Reminder</b>`, ``, escapeHTML(params.title)];
+  if (params.amountPaise > 0) {
+    lines.push(``, swissTable([{ label: "Amount", value: formatINR(params.amountPaise) }]));
+  }
+  return lines.join("\n");
 }
 
 export function renderLowKittyAlertCard(summary: PoolSummary): string {
-  const pct =
-    summary.totalDeposited > 0
-      ? ((summary.kittySpent / summary.totalDeposited) * 100).toFixed(0)
-      : "100";
+  const ratio = summary.totalDeposited > 0 ? summary.kittySpent / summary.totalDeposited : 1;
+  const pct = (ratio * 100).toFixed(0);
   return [
     `<b>Low Pool Alert</b> · <code>${escapeHTML(summary.tag)}</code>`,
-    `<blockquote><b>Pool Used:</b> <code>${pct}%</code>\n<b>Deposited:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code>\n<b>Pool Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code></blockquote>`,
+    ``,
+    `<b>${pct}% Pool Used</b>`,
+    `<code>${progressBar(ratio)}</code>  ${pct}%`,
+    ``,
+    swissTable([
+      { label: "Deposited", value: formatINR(summary.totalDeposited) },
+      { label: "Pool Spent", value: formatINR(summary.kittySpent) },
+      "---",
+      { label: "UPI Pool Left", value: formatINR(summary.upiLeft) },
+      { label: "Cash in Hand", value: formatINR(summary.cashLeft) },
+    ]),
     `<i>Top up with /deposit &lt;member&gt; &lt;amount&gt; inside ${escapeHTML(summary.tag)}.</i>`,
   ].join("\n");
 }
@@ -893,35 +1133,43 @@ export function renderMonthlyDigestCard(params: {
   aiAudit: string;
 }): string {
   const total = params.personalPaise + params.eventSharePaise;
-  const savedLine =
-    params.pocketPaise > 0
-      ? `\n<b>Net Saved:</b> <code>${escapeHTML(formatINR(params.pocketPaise - total))}</code> (${(((params.pocketPaise - total) / params.pocketPaise) * 100).toFixed(1)}%)`
-      : "";
-  const pocketLine =
-    params.pocketPaise > 0
-      ? `<b>Monthly Pocket:</b> <code>${escapeHTML(formatINR(params.pocketPaise))}</code>\n`
-      : "";
+  const summaryRows: SwissTableRow[] = [];
+  if (params.pocketPaise > 0) {
+    summaryRows.push({ label: "Monthly Pocket", value: formatINR(params.pocketPaise) });
+  }
+  summaryRows.push(
+    { label: "Personal Spend", value: formatINR(params.personalPaise) },
+    { label: "Event Shares", value: formatINR(params.eventSharePaise) },
+    "---",
+    { label: "Total Burn", value: formatINR(total) }
+  );
+  if (params.pocketPaise > 0) {
+    const saved = params.pocketPaise - total;
+    const savedPct = ((saved / params.pocketPaise) * 100).toFixed(1);
+    summaryRows.push({ label: `Net Saved (${savedPct}%)`, value: formatINR(saved) });
+  }
 
-  const catLines =
-    params.categories.length > 0
-      ? params.categories
-          .slice(0, 5)
-          .map((c) => {
-            const pct = sharePercent(c.total_paise, total);
-            return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.total_paise))}</code> (${pct}% · ${c.tx_count} tx)`;
-          })
-          .join("\n")
-      : "• No expenses recorded.";
-
-  return [
+  const lines: string[] = [
     `<b>Monthly Digest</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
-    `<blockquote>${pocketLine}<b>Personal Spend:</b> <code>${escapeHTML(formatINR(params.personalPaise))}</code>\n<b>Your Event Shares:</b> <code>${escapeHTML(formatINR(params.eventSharePaise))}</code>\n<b>Total Burn:</b> <code>${escapeHTML(formatINR(total))}</code> (${params.txCount} tx)${savedLine}</blockquote>`,
-    `<b>Top Categories</b>`,
-    catLines,
     ``,
-    `<b>Audit Note</b>`,
-    `<blockquote><i>${escapeHTML(params.aiAudit)}</i></blockquote>`,
-  ].join("\n");
+    `<b>${escapeHTML(formatINR(total))}</b>  <i>total burn (${params.txCount} tx)</i>`,
+    ``,
+    swissTable(summaryRows),
+  ];
+
+  if (params.categories.length > 0) {
+    const catTable = swissCategoryTable(
+      params.categories.slice(0, 5).map((c) => ({
+        category: c.category,
+        pct: sharePercent(c.total_paise, total),
+        amount: formatINR(c.total_paise),
+      }))
+    );
+    lines.push(``, `<b>Top Categories</b>`, catTable);
+  }
+
+  lines.push(``, `<b>Audit Note</b>`, `<blockquote><i>${escapeHTML(params.aiAudit)}</i></blockquote>`);
+  return lines.join("\n");
 }
 
 export function renderAuditLine(action: string, actorLabel: string, details: string): string {

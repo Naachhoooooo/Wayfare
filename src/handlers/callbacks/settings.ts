@@ -16,6 +16,7 @@ import { Env } from "../../types/env";
 import { Tone, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
+  renderActiveEventsCard,
   renderCapAppliedCard,
   renderMembersPanelCard,
   renderPeriodSummaryCard,
@@ -25,6 +26,7 @@ import {
 } from "../../ui/cards";
 import { escapeHTML, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
 import {
+  activeEventsKeyboard,
   adjustmentOwnerKeyboard,
   membersPanelKeyboard,
   periodSummaryKeyboard,
@@ -98,15 +100,12 @@ export async function handleSettingsAndDashboardCallbacks(params: {
 
   if (data === CB.DASH_TRIPS) {
     const active = await events.listActive();
-    const text =
-      active.length > 0
-        ? `<b>Active Events (${active.length})</b>\n<blockquote>${active.map((e) => `• <code>${escapeHTML(e.tag)}</code> — Budget: <code>${escapeHTML(formatINR(e.target_budget_paise))}</code>`).join("\n")}</blockquote>`
-        : `<i>No active events. Create any #Topic to start one.</i>`;
     await tg.answerCallbackQuery(cq.id);
     await tg.sendMessage({
       chat_id: msg.chat.id,
       message_thread_id: msg.message_thread_id,
-      text,
+      text: renderActiveEventsCard(active),
+      reply_markup: active.length > 0 ? activeEventsKeyboard(active) : undefined,
       silent: true,
     });
     return true;

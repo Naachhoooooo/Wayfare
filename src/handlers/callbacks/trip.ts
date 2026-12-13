@@ -199,10 +199,11 @@ export async function handleTripCallbacks(params: {
       return true;
     }
     if (s.status === "SETTLED") {
+      const remainingOpen = await settlements.countOpenForEvent(s.event_id);
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: renderSplitDetailClearedCard(s, actorLabel),
+        text: renderSplitDetailClearedCard(s, actorLabel, remainingOpen),
         reply_markup: splitDetailClearedKeyboard({
           settlementId: s.id,
           eventId: s.event_id,
@@ -301,10 +302,11 @@ export async function handleTripCallbacks(params: {
       return true;
     }
     if (s.status === "SETTLED") {
+      const remainingOpen = await settlements.countOpenForEvent(s.event_id);
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: renderSplitDetailClearedCard(s, actorLabel),
+        text: renderSplitDetailClearedCard(s, actorLabel, remainingOpen),
         reply_markup: splitDetailClearedKeyboard({
           settlementId: s.id,
           eventId: s.event_id,
@@ -432,7 +434,8 @@ export async function handleTripCallbacks(params: {
       return true;
     }
 
-    const clearedText = renderSplitDetailClearedCard(s, actorLabel);
+    const remainingOpen = await settlements.countOpenForEvent(s.event_id);
+    const clearedText = renderSplitDetailClearedCard(s, actorLabel, remainingOpen);
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
@@ -445,7 +448,7 @@ export async function handleTripCallbacks(params: {
         page,
       }),
     });
-    await tg.answerCallbackQuery(cq.id, "Marked paid");
+    await tg.answerCallbackQuery(cq.id, remainingOpen === 0 ? "All settled" : "Marked paid");
 
     const mirror = await mirrors.getByEventId(s.event_id);
     ctx.waitUntil(

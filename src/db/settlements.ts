@@ -23,6 +23,14 @@ export class SettlementsRepo {
     return results;
   }
 
+  async countOpenForEvent(eventId: number): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) as cnt FROM settlements WHERE event_id = ? AND status = 'OPEN'")
+      .bind(eventId)
+      .first<{ cnt: number }>();
+    return Number(row?.cnt ?? 0);
+  }
+
   async getById(settlementId: string): Promise<SettlementRecord | null> {
     return this.db
       .prepare(

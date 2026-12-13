@@ -16,7 +16,7 @@
 - **Parameterized SQL**: Never interpolate untrusted input into D1 SQL strings; always use `.bind(...)`.
 
 ## Versioning & Release Checklist (SemVer)
-When cutting a new release (e.g., `v3.3.0`):
+When cutting a new release (e.g., `v3.4.0`):
 1. Bump `"version"` in `package.json` and the healthcheck banner in `src/index.ts`.
 2. Add a dated release section to `CHANGELOG.md` (Added / Changed / Fixed / Removed).
 3. Keep `.agent/rules/` and `.agents/rules/` strictly in sync alongside `AGENTS.md`.

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CB } from "../src/config/constants";
 import { buildShareableTripReport } from "../src/domain/report";
-import { ParticipantRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
+import { EventRecord, ParticipantRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
+  renderActiveEventsCard,
   renderCapAppliedCard,
   renderCapConfirmCard,
   renderCollabPendingAck,
@@ -22,14 +23,23 @@ import {
   renderRetroSplitPromptCard,
   renderSettlementOverviewCard,
   renderSettlementsListCard,
+  renderSplitDetailClearedCard,
   renderSplitReminderCard,
   renderTopicOnboardingCard,
   renderTripExpenseSlip,
   renderWipeConfirmCard,
   renderWipedEventCard,
 } from "../src/ui/cards";
-import { escapeHTML, previousYearMonth } from "../src/ui/html";
 import {
+  escapeHTML,
+  previousYearMonth,
+  progressBar,
+  SWISS_TABLE_WIDTH,
+  swissCategoryTable,
+  swissTable,
+} from "../src/ui/html";
+import {
+  activeEventsKeyboard,
   auditRestoreKeyboard,
   categoryPickerKeyboard,
   confirmKeyboard,
@@ -115,8 +125,15 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
     const sampleMir = "MIR-8K2M9P3A";
     const sampleAct = "ACT-99Z8Y7X6";
 
+    const sampleEvents: EventRecord[] = [
+      { id: 101, tag: "#Goa2026", name: "Goa2026", thread_id: 11, custodian_participant_id: 1, target_budget_paise: 5000000, ledger_version: 2, status: "ACTIVE", last_kitty_alert_at: null },
+      { id: 102, tag: "#FridayDinner", name: "FridayDinner", thread_id: 12, custodian_participant_id: 1, target_budget_paise: 0, ledger_version: 1, status: "ACTIVE", last_kitty_alert_at: null },
+      { id: 103, tag: "#Coorg2026", name: "Coorg2026", thread_id: 13, custodian_participant_id: 1, target_budget_paise: 1500000, ledger_version: 1, status: "ACTIVE", last_kitty_alert_at: null },
+    ];
+
     const boards: [string, InlineKeyboardMarkup][] = [
       ["dashboardKeyboard", dashboardKeyboard(3)],
+      ["activeEventsKeyboard(3)", activeEventsKeyboard(sampleEvents)],
       ["periodSummaryKeyboard", periodSummaryKeyboard()],
       ["personalSlipKeyboard(3)", personalSlipKeyboard(sampleTx, "UPI")],
       ["personalSlipKeyboard(4)", personalSlipKeyboard(sampleTx, "UPI", "https://t.me/c/123456789/99")],
@@ -249,7 +266,8 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
       expenseTotalPaise: 800000,
     });
     expect(prompt).toContain("Include in Previous Expenses?");
-    expect(prompt).toContain("4 Full-Group Expenses");
+    expect(prompt).toContain("Full-Group Expenses");
+    expect(prompt).toContain("4");
     expect(prompt).toContain("₹8,000.00");
     expect(prompt).toContain("Custom partial splits");
   });
@@ -266,7 +284,7 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     });
     expect(summary).toContain("Pending Transfers");
     expect(summary).toContain("Viz</code> → <code>@nachoo");
-    expect(summary).toContain("Rounding Dust:</b> <code>₹0.01 (Within ₹1.00 parity)</code>");
+    expect(summary).toContain("Rounding Dust: ₹0.01 (Within ₹1.00 parity)");
     expect(summary).toContain("Tap Settlements");
 
     const overviewKb = settlementOverviewKeyboard(9999, true, true);
@@ -318,7 +336,7 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
       totalPages: 3,
     });
     expect(listCard).toContain("Pending Settlements</b> · <code>#Goa2026</code>");
-    expect(listCard).toContain("Page:</b> 2 of 3");
+    expect(listCard).toContain("Page 2 of 3");
 
     const indivCard = renderIndividualSettlementCard(sampleTransfer);
     expect(indivCard).toContain("Settlement</b> · <code>SET-77B2D4M9</code>");
@@ -374,9 +392,9 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
       ],
       aiAudit: "Food took half your spend.",
     });
-    expect(digest).toContain("Food</b> — <code>₹5,000.00</code> (50% · 8 tx)");
-    expect(digest).toContain("Transport</b> — <code>₹3,000.00</code> (30% · 4 tx)");
-    expect(digest).toContain("Your Event Shares:");
+    expect(digest).toMatch(/Food\s+50%\s+₹5,000\.00/);
+    expect(digest).toMatch(/Transport\s+30%\s+₹3,000\.00/);
+    expect(digest).toContain("Event Shares");
     expect(digest).not.toMatch(/Trip/i);
 
     const dash = renderMonthlyDashboardCard({
@@ -393,10 +411,12 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
         { category: "Transport", spent_paise: 300000, cap_paise: null },
       ],
     });
-    expect(dash).toContain("Event Shares:");
+    expect(dash).toContain("Event Shares (2)");
     expect(dash).toContain("2 active events");
-    expect(dash).toContain("Food</b> — <code>₹5,000.00</code> (50%) · 83% of <code>₹6,000.00</code> budget");
-    expect(dash).toContain("Transport</b> — <code>₹3,000.00</code> (30%)");
+    expect(dash).toMatch(/Food\s+50%\s+₹5,000\.00/);
+    expect(dash).toContain("Food 83% of ₹6,000.00");
+    expect(dash).toMatch(/Transport\s+30%\s+₹3,000\.00/);
+    expect(dash).toContain("━━━━━─────");
     expect(dash).not.toMatch(/\b(trip|cap|kitty)\b/i);
   });
 
@@ -531,5 +551,95 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(undoWipeKeyboard(1).inline_keyboard[0][0].text).toBe("Restore Event");
     expect(tripReportKeyboard(1, true).inline_keyboard[0][0].text).toBe("Export Event CSV");
     expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("Set ₹10k Budget");
+  });
+});
+
+describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & Clearance Progress", () => {
+  it("renders architectural hairline progress bars clamped cleanly to [0, 1]", () => {
+    expect(progressBar(0)).toBe("──────────");
+    expect(progressBar(0.5)).toBe("━━━━━─────");
+    expect(progressBar(1.4)).toBe("━━━━━━━━━━");
+    expect(progressBar(-0.2, 8)).toBe("────────");
+  });
+
+  it("enforces <= 30-char mobile line width and HTML escaping in swissTable and swissCategoryTable", () => {
+    const tbl = swissTable([
+      { label: "Extremely Long Ledger Row Label That Must Truncate", value: "₹1,25,000.00" },
+      "---",
+      { label: "R&D <Budget>", value: "₹5,000.00" },
+    ]);
+    expect(tbl.startsWith("<pre>")).toBe(true);
+    expect(tbl.endsWith("</pre>")).toBe(true);
+    expect(tbl).toContain("R&amp;D &lt;Budget&gt;");
+
+    const unescapedLines = tbl
+      .slice(5, -6)
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .split("\n");
+    for (const line of unescapedLines) {
+      expect(line.length).toBeLessThanOrEqual(SWISS_TABLE_WIDTH);
+    }
+
+    const catTbl = swissCategoryTable([
+      { category: "Entertainment", pct: 48, amount: "₹12,450.00" },
+      { category: "Food", pct: 52, amount: "₹13,550.00" },
+    ]);
+    const catLines = catTbl.slice(5, -6).split("\n");
+    for (const line of catLines) {
+      expect(line.length).toBeLessThanOrEqual(SWISS_TABLE_WIDTH);
+    }
+  });
+
+  it("renders interactive Active Events card and picker keyboard pointing to CB.NAV_POOL", () => {
+    expect(renderActiveEventsCard([])).toContain("No active events yet.");
+
+    const active: EventRecord[] = [
+      { id: 101, tag: "#Goa2026", name: "Goa2026", thread_id: 11, custodian_participant_id: 1, target_budget_paise: 5000000, ledger_version: 2, status: "ACTIVE", last_kitty_alert_at: null },
+      { id: 102, tag: "#Dinner", name: "Dinner", thread_id: 12, custodian_participant_id: 1, target_budget_paise: 0, ledger_version: 1, status: "ACTIVE", last_kitty_alert_at: null },
+    ];
+    const card = renderActiveEventsCard(active);
+    expect(card).toContain("Active Events</b> · <code>2</code>");
+    expect(card).toContain("#Goa2026");
+    expect(card).toContain("₹50,000.00");
+    expect(card).toContain("No budget");
+
+    const kb = activeEventsKeyboard(active);
+    expect(kb.inline_keyboard).toHaveLength(2);
+    expect(kb.inline_keyboard[0][0]).toEqual({
+      text: "#Goa2026 · ₹50,000.00",
+      callback_data: `${CB.NAV_POOL}101`,
+    });
+    expect(kb.inline_keyboard[1][0]).toEqual({
+      text: "#Dinner",
+      callback_data: `${CB.NAV_POOL}102`,
+    });
+  });
+
+  it("renders live settlement clearance progress and expandable long transfer lists", () => {
+    const partial = renderSplitDetailClearedCard(sampleTransfer, "@nachoo", 2);
+    expect(partial).toContain("Settlement Cleared");
+    expect(partial).toContain("2 transfers remaining.");
+
+    const done = renderSplitDetailClearedCard(sampleTransfer, "@nachoo", 0);
+    expect(done).toContain("Event fully settled — zero transfers remaining.");
+
+    const manyTransfers: SettlementRecord[] = Array.from({ length: 7 }, (_, i) => ({
+      ...sampleTransfer,
+      id: `SET-0000000${i + 1}`,
+      from_label: `User${i + 1}`,
+    }));
+    const longOverview = renderSettlementOverviewCard({
+      eventTag: "#Goa2026",
+      totalSpendPaise: 700000,
+      memberLabels: ["@nachoo", "User1", "User2"],
+      transfers: manyTransfers,
+      parityDeltaPaise: 0,
+      parityAllowed: true,
+      tone: "MINIMAL",
+    });
+    expect(longOverview).toContain("<blockquote expandable>");
   });
 });

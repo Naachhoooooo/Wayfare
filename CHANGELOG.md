@@ -4,6 +4,17 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] - 2026-12-13
+
+### Added
+- **Swiss-grade Telegram tabular formatting primitives (`src/ui/html.ts`)**: Added mobile-safe 30-character `<pre>` ledger grids (`swissTable`, `swissCategoryTable`, `truncateLabel`, `swissDivider`) so right-aligned `₹` amounts never wrap on Telegram mobile screens, plus upgraded `progressBar()` to architectural hairline meters (`━` / `─`).
+- **Interactive Dashboard `[ Active Events (N) ]` drill-down**: Tapping `Active Events` now renders a tabular `Active Events` card paired with full-width event buttons (`activeEventsKeyboard`) that open any event's live `Event Status` card in place for one-tap access to Pool, Settlements, and Shareable Reports.
+- **One-tap settlement clearance progress feedback**: Marking any settlement paid (`CB.PAY`) now queries remaining open transfers (`SettlementsRepo.countOpenForEvent`) and shows live clearance progress directly on the card (`"Event fully settled — zero transfers remaining."` with an `"All settled"` toast, or `"X transfer(s) remaining."`).
+
+### Changed
+- **Unified 4-zone Swiss editorial card redesign (`src/ui/cards.ts`)**: Redesigned the pinned Monthly Dashboard, Event Status / Pool card, Personal & Event Expense Slips, Deposit / Swap / Shortfall / Budget cards, Settlement Summary / Picker / Individual / Cleared cards, Mirror cards, Receipt captions, Wipe confirmations, and Monthly Digest around quiet headers, a single dominant focal figure, 30-char right-aligned tabular grids, auto-expandable `<blockquote expandable>` long lists, and quiet italic footers—with zero D1 schema changes and zero added runtime dependencies.
+- Updated Worker healthcheck response to `Wayfare v3.4 Online`.
+
 ## [3.3.0] - 2026-12-13
 
 ### Added

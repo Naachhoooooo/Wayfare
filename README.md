@@ -6,7 +6,7 @@
 
 Log daily spends in plain English. Manage group events, shared pools, and live Event Groups. Settle up with the fewest possible transfers.
 
-[![Version](https://img.shields.io/badge/version-3.3.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.4.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -34,11 +34,11 @@ For shared occasions—trips, dinners, concerts, or group outings—create any `
 ### 💸 Personal Ledger & Dynamic Dashboard
 - **Natural-language logging**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `20 nov 500 cab`, `🍕 650`.
 - **Auto-categorization** across 9 categories tuned for everyday Indian spending (`blinkit`, `kirana`, `rapido`, `jio recharge`, etc.) plus emoji hints.
-- **Live pinned monthly dashboard**: monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, days left, and safe daily spend.
+- **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with sleek hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
 - **Category budgets** with automatic 80% / 100% alerts in `Reminders`.
 - **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
 - `/today`, `/month`, `/recent`, and RFC-4180 `/export` CSV downloads.
-- **AI monthly digest**: automated monthly summary with **Top Categories percentages** and a concise 2-sentence audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
+- **AI monthly digest**: automated monthly summary with **Top Categories percentages** in a tabular grid and a concise 2-sentence audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
 
 ### 🗓️ Events, Event Members & Dual-Bucket Pool
 - Create any `#Event` forum topic (e.g., `#Goa2026`, `#FridayDinner`) to spin up an isolated event ledger automatically.
@@ -47,7 +47,7 @@ For shared occasions—trips, dinners, concerts, or group outings—create any `
 - **Flexible splits**: `by:jo` or `@jo paid` (who paid), `@jo @viz` (partial split), `only:@jo @viz` (exclude payer).
 - **Dual-bucket Event Pool**: separate **UPI Pool** and **Cash in Hand** tracking with `/deposit`, `/pool`, `/pool swap`, `/pool atm`, and `/pool bank`, plus `/budget <amount>` / `/budget +<delta>` / `/budget -<delta>` for the event budget.
 - **Context-aware shortfall resolution**: if a pool spend overdraws a bucket, Wayfare splits it atomically into the remaining pool balance plus an out-of-pocket shortfall slip.
-- **Equal-floor splitting, Rounding Dust & Paginated Settlements**: Equal floor shares (`₹1,000 / 3 → ₹333.33` each) with explicit **Rounding Dust** (`<= ₹1.00` allowed parity). Tap **`[ Settlements ]`** on the Settlement Summary to browse pending transfers (`5` per page with `← Prev`, `Page X / Y`, and `Next →`), tap any transfer to open its card in place, and clear it with **`[ Mark Paid ]`** or per-settlement **`[ Mute ]`** / **`[ Unmute ]`** (no global Mute All clutter).
+- **Equal-floor splitting, Rounding Dust & One-Tap Paginated Settlements**: Equal floor shares (`₹1,000 / 3 → ₹333.33` each) with explicit **Rounding Dust** (`<= ₹1.00` allowed parity). Tap **`[ Settlements ]`** on the Settlement Summary to browse pending transfers (`5` per page with `← Prev`, `Page X / Y`, and `Next →`), tap any transfer to open its tabular card in place, and clear it with **`[ Mark Paid ]`** (showing live remaining transfer count or `"All settled"`) or per-settlement **`[ Mute ]`** / **`[ Unmute ]`** (no global Mute All clutter).
 - `/report` outputs a WhatsApp-ready tap-to-copy `<pre>` Event Summary; `/export` inside an event exports event CSV.
 
 ### 👥 Live-Mirrored Event Groups (`/mirror`)
@@ -151,7 +151,7 @@ Connect this repository directly to **Cloudflare Workers Builds** so every push 
    > Because `wrangler.toml` sets `keep_vars = true` and `workers_dev = true`, future GitHub pushes preserve your dashboard secrets and keep your URL live.
 
 ### Step 5: Verify Health & Register the Telegram Webhook
-1. Open `https://wayfare.<your-subdomain>.workers.dev` — you should see `Wayfare v3.3 Online`.
+1. Open `https://wayfare.<your-subdomain>.workers.dev` — you should see `Wayfare v3.4 Online`.
 2. Register the webhook with Telegram:
 
 ```bash
@@ -205,8 +205,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 npm run typecheck && npm test && npm run build
 
 # 2. Tag and publish a GitHub release after pushing main
-git tag -a v3.3.0 -m "Wayfare v3.3.0"
-git push origin v3.3.0
+git tag -a v3.4.0 -m "Wayfare v3.4.0"
+git push origin v3.4.0
 ```
 
 Every push to `main` automatically deploys to Cloudflare Workers via Workers Builds; tagged releases provide clean version snapshots on GitHub.
@@ -263,6 +263,7 @@ yesterday 300 cab               → backdated by 1 day
 - [x] Equal-floor splitting with **Rounding Dust** & paginated **`Settlements`** picker (`5`/page, in-place settlement cards with `Mark Paid` and per-settlement `Mute`)
 - [x] `/mirror` live **`Test Connection`** diagnostic button
 - [x] Dual-synced Google Antigravity project rules (`AGENTS.md` + `.agent/rules/` + `.agents/rules/`) & open-source release kit
+- [x] Swiss-grade minimalist Telegram UI redesign (4-zone editorial cards, 30-char right-aligned tabular `<pre>` ledgers, hairline meters, interactive Active Events drill-down, live settlement clearance progress)
 - [ ] Custom (unequal) split ratios
 - [ ] Multi-currency events
 

@@ -1,4 +1,4 @@
-// Wayfare v3.3 Inline Keyboard Builders
+// Wayfare v3.4 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
 // Layout Policy (mobile-first ergonomics):
@@ -12,6 +12,7 @@ import { CATEGORIES } from "../config/categories";
 import { CB, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
 import { formatINR } from "../domain/money";
 import {
+  EventRecord,
   KittyMethod,
   MirrorMode,
   ParticipantRecord,
@@ -68,6 +69,18 @@ export function dashboardKeyboard(activeEventsCount: number): InlineKeyboardMark
       [{ text: `Active Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS }],
       [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
     ],
+  };
+}
+
+// Interactive Active Events picker (full-width rows -> opens Event Status in place)
+export function activeEventsKeyboard(events: EventRecord[]): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: events.slice(0, 10).map((e) => [
+      {
+        text: e.target_budget_paise > 0 ? `${e.tag} · ${formatINR(e.target_budget_paise)}` : e.tag,
+        callback_data: `${CB.NAV_POOL}${e.id}`,
+      },
+    ]),
   };
 }
 
