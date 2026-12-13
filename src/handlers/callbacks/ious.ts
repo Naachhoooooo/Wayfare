@@ -31,24 +31,12 @@ import {
 } from "../../ui/keyboards";
 import { restoreEntityById } from "./tx";
 
-function parseIdPageAndMenu(raw: string): { id: string; page?: number; fromMainMenu: boolean } {
-  const parts = raw.split(":");
-  const id = parts[0];
-  const parsedPage = parts[1] ? Number.parseInt(parts[1], 10) : Number.NaN;
-  const fromMainMenu = parts[2] === "m" || parts[1] === "m";
+function parseIdAndPage(raw: string): { id: string; page?: number } {
+  const [id, pageStr] = raw.split(":");
+  const parsedPage = pageStr ? Number.parseInt(pageStr, 10) : Number.NaN;
   return {
     id,
     page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : undefined,
-    fromMainMenu,
-  };
-}
-
-function parsePageAndMenu(raw: string): { page: number; fromMainMenu: boolean } {
-  const parts = raw.split(":");
-  const parsedPage = Number.parseInt(parts[0], 10);
-  return {
-    page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
-    fromMainMenu: parts[1] === "m",
   };
 }
 
@@ -83,19 +71,15 @@ export async function handleIouCallbacks(params: {
 
   // Paginated /owed list navigation & refresh
   if (data.startsWith(CB.IOU_LIST)) {
-    const { page: requestedPage, fromMainMenu } = parsePageAndMenu(data.slice(CB.IOU_LIST.length));
+    const requestedPage = Number.parseInt(data.slice(CB.IOU_LIST.length), 10) || 1;
     const openIous = await ious.listOpen();
-    const { markup, page, totalPages } = owedPickerKeyboard({
-      ious: openIous,
-      page: requestedPage,
-      fromMainMenu,
-    });
+    const { markup, page, totalPages } = owedPickerKeyboard({ ious: openIous, page: requestedPage });
     if (msg) {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: renderOwedListCard({ ious: openIous, page, totalPages }),
-        ...(openIous.length > 0 || fromMainMenu ? { reply_markup: markup } : {}),
+        ...(openIous.length > 0 ? { reply_markup: markup } : {}),
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -104,7 +88,7 @@ export async function handleIouCallbacks(params: {
 
   // Inspect single IOU from /owed picker
   if (data.startsWith(CB.IOU_VIEW)) {
-    const { id, page, fromMainMenu } = parseIdPageAndMenu(data.slice(CB.IOU_VIEW.length));
+    const { id, page } = parseIdAndPage(data.slice(CB.IOU_VIEW.length));
     const iou = await ious.getById(id);
     if (!iou || iou.status !== "OPEN") {
       await tg.answerCallbackQuery(cq.id, "IOU already settled or removed.", true);
@@ -115,7 +99,7 @@ export async function handleIouCallbacks(params: {
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: renderIndividualIouCard(iou),
-        reply_markup: individualIouKeyboard(iou, page ?? 1, fromMainMenu),
+        reply_markup: individualIouKeyboard(iou, page ?? 1),
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -144,7 +128,7 @@ export async function handleIouCallbacks(params: {
 
   // Mark IOU fully repaid
   if (data.startsWith(CB.IOU_PAID)) {
-    const { id, page, fromMainMenu } = parseIdPageAndMenu(data.slice(CB.IOU_PAID.length));
+    const { id, page } = parseIdAndPage(data.slice(CB.IOU_PAID.length));
     const settled = await ious.markSettled(id);
     if (!settled) {
       await tg.answerCallbackQuery(cq.id, "Already repaid or removed.");
@@ -160,7 +144,7 @@ export async function handleIouCallbacks(params: {
           openRemainingCount: summary.openCount,
           totalRemainingPaise: summary.totalRemainingPaise,
         }),
-        reply_markup: iouClearedKeyboard(settled.id, page, fromMainMenu),
+        reply_markup: iouClearedKeyboard(settled.id, page),
       });
     }
     ctx.waitUntil(
@@ -185,7 +169,7 @@ export async function handleIouCallbacks(params: {
 
   // Undo repaid confirmation -> reopen IOU
   if (data.startsWith(CB.IOU_UNPAID)) {
-    const { id, page, fromMainMenu } = parseIdPageAndMenu(data.slice(CB.IOU_UNPAID.length));
+    const { id, page } = parseIdAndPage(data.slice(CB.IOU_UNPAID.length));
     const reopened = await ious.undoSettled(id);
     if (!reopened) {
       await tg.answerCallbackQuery(cq.id, "Could not reopen IOU.");
@@ -198,7 +182,7 @@ export async function handleIouCallbacks(params: {
         text: page !== undefined ? renderIndividualIouCard(reopened) : renderIouRecordedCard(reopened),
         reply_markup:
           page !== undefined
-            ? individualIouKeyboard(reopened, page, fromMainMenu)
+            ? individualIouKeyboard(reopened, page)
             : iouRecordedKeyboard(reopened),
       });
     }
@@ -240,7 +224,7 @@ export async function handleIouCallbacks(params: {
           restoredCount: Math.max(1, restoredCount),
         }),
         reply_markup: {
-          inline_keyboard: [[{ text: "View Owed to You", callback_data: CB.MENU_OWED }]],
+          inline_keyboard: [[{ text: "View Owed to You", callback_data: CB.DASH_OWED }]],
         },
       });
     }

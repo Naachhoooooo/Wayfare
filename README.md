@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.8.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.9.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -203,11 +203,11 @@ Event Manager confirms payment below.
 - **Natural-language logging**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `20 nov 500 cab`, `🍕 650`.
 - **Auto-categorization** across 9 categories tuned for everyday Indian spending (`blinkit`, `kirana`, `rapido`, `jio recharge`, etc.) plus emoji hints.
 - **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
-- **Unified in-place Main Menu, two-tier `/help` & Settings Hub**: `/menu` and `/start` open a live Main Menu that navigates in place across **Personal Spend**, **Owed to You**, **Active Events**, **Settings & Setup** (Voice Tone, live Split Nudges toggle, on-demand `/` menu sync, Setup guide), and **Quick Start → Full Command Guide** with consistent `← Back` trails and ergonomic vertical buttons.
-- **Category budgets & universal Undo**: automatic 80% / 100% alerts in `Reminders`, plus one-tap **Undo** on expenses, deposits, swaps, event budget adjustments, personal `/pocket` & `/budget` changes, `/repaid` repayments, and settlements.
+- **Flat Telegram `/` command menu & tap-to-copy Entry Guides**: Every feature is directly reachable from Telegram's native `/` menu (21 curated daily, IOU, and event commands—zero deep nested menus). Tapping any parameterized command bare (`/lent`, `/repaid`, `/pocket`, `/budget`, `/deposit`, `/member add`, `/remind`, `/restore`, `/hardwipe`) returns a Swiss **Entry Guide** card with exact syntax and tap-to-copy `<code>` examples.
+- **Two-tier `/help` & universal Undo**: `/help` opens a scannable **Quick Start** entry guide with a single 1-step **`Expand Full Command Guide`** ↔ **`← Quick Start`** toggle, while local 1-step Back trails and one-tap **Undo** stay intact across expenses, deposits, swaps, event & personal budgets, `/repaid` repayments, and settlements.
 - **Personal Money Lent & IOUs (`/lent`, `/owed`, `/repaid`)**: Track anyone who owes you money separately from your monthly personal spend—with FIFO partial repayments, paginated one-tap `Mark Repaid` cards, `Remind in Reminders`, `Audit Log` restore, and an automatic `Owed to You` row + shortcut button on your pinned Monthly Dashboard whenever receivables are open.
 - **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
-- `/today`, `/month`, `/recent`, `/help` (complete private command reference), and RFC-4180 `/export` CSV downloads.
+- `/today`, `/month`, `/events`, `/help` (entry quick-start & full command guide), and RFC-4180 `/export` CSV downloads.
 - **AI monthly digest**: automated monthly summary with **Top Categories percentages** and a concise 2-sentence audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
 
 ### 🗓️ Events, Event Members & Dual-Bucket Pool
@@ -313,14 +313,14 @@ yesterday 300 cab               → backdated by 1 day
 
 | Command | Scope | Description |
 |---|---|---|
-| `/menu` · `/start` · `/settings` | Owner Vault | Open live in-place Main Menu hub or interactive Settings & Setup panel |
-| `/help [full]` | Owner Vault | Scannable Quick-Start card with one-tap Expand Full Command Guide |
+| `/start` · `/help [full]` | Owner Vault | Workspace status launchpad and two-tier Quick Start ↔ Full Command Guide |
 | `/config` | Private Supergroup | Provision the 5 workspace topics, pin the live dashboard, and sync Telegram `/` menus |
-| `/pocket 25000` | Owner Vault | Set monthly pocket / income |
-| `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget |
-| `/today` · `/month` · `/recent` · `/export` | Owner Vault | Personal summaries and RFC-4180 CSV export |
+| `/pocket 25000` | Owner Vault | Set monthly pocket / income (tap bare for Entry Guide) |
+| `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget (tap bare for Entry Guide) |
+| `/today` · `/month` · `/export` | Owner Vault | Personal summaries (`Today` / `This Week` / `This Month`) and RFC-4180 CSV export |
 | `/lent Jo 1500 flight tickets [cash\|upi]` | Owner Vault | Record money someone owes you (separate from monthly spend) |
 | `/owed [person]` · `/repaid Jo 500` | Owner Vault | View open receivables, mark repaid in one tap, or log FIFO partial repayments |
+| `/events` | Owner Vault | List active events and jump straight into any event's live Status & Pool card |
 | `/members` | `#Event` Topic | View Active Ledger Members & Unmapped Group Members with `[ Refresh ]` |
 | `/member add Jo, @viz, 123456789` | `#Event` Topic | Add Event Members (prompts to re-split past full-group expenses) |
 | `/member remove <username/virtual alias>` | `#Event` Topic | Soft-deactivate member while keeping past ledger math intact |
@@ -336,6 +336,37 @@ yesterday 300 cab               → backdated by 1 day
 | `/restore TX-XXXXXXXX` | Owner Vault | Restore undone expense, deposit, swap, budget adjustment, or `IOU-` record |
 | `/wipe` · `/hardwipe #Tag` | `#Event` Topic | Archive or permanently purge an event |
 
+<details>
+<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Auto-synced by <code>/config</code> &amp; <code>/setup</code>)</strong></summary>
+
+Wayfare syncs these automatically via Telegram's `setMyCommands`, or you can paste them directly into `@BotFather` → `/setcommands`:
+
+```text
+today - Today's personal spend
+month - Current month personal log
+lent - Record money someone owes you
+owed - View who owes you money
+repaid - Log partial or full IOU repayment
+pocket - Set monthly pocket / income
+budget - Set monthly, category, or event budget
+events - List active events & open live pools
+pool - Event status, pool & UPI/Cash swaps
+members - Manage Event Members & link users
+deposit - Record an Event Pool deposit
+settle - Settlement Summary & pending transfers
+report - Tap-to-copy Event Summary
+mirror - Link or manage Event Group chat
+export - Download monthly or event CSV
+remind - Post a manual reminder
+reminders - Toggle automated split nudges
+tone - Switch reply voice tone
+restore - Restore an undone record by ID
+help - Entry quick-start & full command guide
+config - Provision workspace topics & sync menu
+```
+
+</details>
+
 ---
 
 ## 📦 Versioning & Releases
@@ -344,8 +375,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.8.0 -m "Wayfare v3.8.0"
-git push origin v3.8.0
+git tag -a v3.9.0 -m "Wayfare v3.9.0"
+git push origin v3.9.0
 ```
 
 ---

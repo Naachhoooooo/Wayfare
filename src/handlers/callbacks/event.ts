@@ -129,9 +129,7 @@ export async function handleEventCallbacks(params: {
 
   // Level 1: Event Status / Pool
   if (data.startsWith(CB.NAV_POOL) || data.startsWith(CB.REF_POOL)) {
-    const parts = data.split(":");
-    const eventId = Number.parseInt(parts[2], 10);
-    const fromActiveEvents = parts[3] === "a";
+    const eventId = Number.parseInt(data.split(":")[2], 10);
     if (!Number.isInteger(eventId) || (activeMirror && activeMirror.event_id !== eventId)) {
       await tg.answerCallbackQuery(cq.id, "Unavailable.", true);
       return true;
@@ -145,7 +143,7 @@ export async function handleEventCallbacks(params: {
       chat_id: msg.chat.id,
       message_id: msg.message_id,
       text: renderPoolStatusCard(summary),
-      reply_markup: poolStatusKeyboard(eventId, isOwnerContext, fromActiveEvents),
+      reply_markup: poolStatusKeyboard(eventId, isOwnerContext),
     });
     await tg.answerCallbackQuery(cq.id, res.unchanged ? "Already up to date" : undefined);
     return true;

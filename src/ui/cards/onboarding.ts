@@ -9,9 +9,9 @@ export function renderStartCard(configured: boolean): string {
       ``,
       `Personal expense ledger &amp; event accountant.`,
       ``,
-      `• Log daily spends in <b>Personal</b> or directly in DM.`,
-      `• Create any <code>#Topic</code> in your Supergroup to start an event.`,
-      `• Use the menu below or run <code>/menu</code> and <code>/help</code> anytime.`,
+      `• Log daily spends in <b>Personal</b> or DM (e.g. <code>240 shawarma cash</code>).`,
+      `• Create any <code>#Topic</code> in your Supergroup for an event, or run <code>/events</code>.`,
+      `• Open Telegram's <b>/</b> command menu or run <code>/help</code> for tap-to-copy examples.`,
     ].join("\n");
   }
 
@@ -28,90 +28,24 @@ export function renderStartCard(configured: boolean): string {
   ].join("\n");
 }
 
-export function renderMainMenuCard(params: {
-  yearMonth: string;
-  monthSpentPaise: number;
-  effectiveBudgetPaise: number;
-  owedPaise: number;
-  owedOpenCount: number;
-  activeEventsCount: number;
-  tone: Tone;
-  remindersOn: boolean;
-  configured: boolean;
+export function renderCommandSyntaxCard(params: {
+  command: string;
+  title: string;
+  syntax: string;
+  examples: string[];
+  note?: string;
 }): string {
-  const ymLabel = formatYearMonthShort(params.yearMonth);
-  const heroLine =
-    params.effectiveBudgetPaise > 0
-      ? `<b>${escapeHTML(formatINR(params.monthSpentPaise))}</b>  <i>of ${escapeHTML(formatINR(params.effectiveBudgetPaise))} (${escapeHTML(ymLabel)})</i>`
-      : `<b>${escapeHTML(formatINR(params.monthSpentPaise))}</b>  <i>spent in ${escapeHTML(ymLabel)}</i>`;
-
-  const rows: SwissTableRow[] = [
-    {
-      label: params.owedOpenCount > 0 ? `Owed to You (${params.owedOpenCount})` : "Owed to You",
-      value: params.owedPaise > 0 ? formatINR(params.owedPaise) : "Clear",
-    },
-    { label: "Active Events", value: String(params.activeEventsCount) },
-    "---",
-    { label: "Workspace", value: params.configured ? "Ready" : "Setup Needed" },
-    { label: "Voice · Nudges", value: `${params.tone} · ${params.remindersOn ? "ON" : "OFF"}` },
-  ];
-
+  const exampleLines = params.examples.map((ex) => `• <code>${escapeHTML(ex)}</code>`);
   return [
-    `<b>Wayfare</b> · <code>Main Menu</code>`,
+    `<b>Entry Guide</b> · <code>${escapeHTML(params.command)}</code>`,
     ``,
-    heroLine,
+    `<b>${escapeHTML(params.title)}</b>`,
+    `<code>${escapeHTML(params.syntax)}</code>`,
     ``,
-    swissTable(rows),
-    `<i>Type any expense directly (e.g. 240 shawarma cash) or pick a menu below.</i>`,
-  ].join("\n");
-}
-
-export function renderSettingsHubCard(params: {
-  configured: boolean;
-  tone: Tone;
-  remindersOn: boolean;
-  pocketPaise: number;
-  spendCapPaise: number;
-  yearMonth: string;
-  notice?: string;
-}): string {
-  const rows: SwissTableRow[] = [
-    { label: "Workspace", value: params.configured ? "Ready" : "Not Linked" },
-    { label: "Voice Tone", value: params.tone },
-    { label: "Split Nudges", value: params.remindersOn ? "ON" : "OFF" },
-    "---",
-    {
-      label: "Monthly Pocket",
-      value: params.pocketPaise > 0 ? formatINR(params.pocketPaise) : "Not set",
-    },
-    {
-      label: "Spend Budget",
-      value: params.spendCapPaise > 0 ? formatINR(params.spendCapPaise) : "Not set",
-    },
-  ];
-
-  const lines = [
-    `<b>Settings &amp; Setup</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
+    `<b>Tap to Copy</b>`,
+    ...exampleLines,
     ``,
-    swissTable(rows),
-  ];
-  if (params.notice) {
-    lines.push(`<i>${escapeHTML(params.notice)}</i>`);
-  }
-  lines.push(`<i>Adjust preferences below or set budgets with /pocket and /budget.</i>`);
-  return lines.join("\n");
-}
-
-export function renderSetupGuideCard(configured: boolean): string {
-  return [
-    `<b>Workspace Setup</b> · <code>${configured ? "Ready" : "Action Needed"}</code>`,
-    ``,
-    `1. Create a private Supergroup and enable <b>Topics</b>.`,
-    `2. Add this bot as Admin with <b>Manage Topics</b>, <b>Delete Messages</b>, and <b>Pin Messages</b>.`,
-    `3. Send <code>/config</code> inside that Supergroup (or <code>/config -100xxxxxxxxxx</code> in DM).`,
-    `4. Drop spends in <b>Personal</b>, or open any <code>#Event</code> topic for shared ledgers.`,
-    ``,
-    `<i>Run /config anytime to repair missing topics or re-pin your Monthly Dashboard.</i>`,
+    `<i>${escapeHTML(params.note ?? "Tap any example above to copy, adjust values, and send.")}</i>`,
   ].join("\n");
 }
 
@@ -154,7 +88,7 @@ export function renderConfigFailedCard(
       { label: "Delete Messages", value: mark(checks.canDeleteMessages) },
       { label: "Pin Messages", value: mark(checks.canPinMessages) },
     ]),
-    `<i>Grant missing permissions in Group Settings and run /config again.</i>`,
+    `<i>Grant missing permissions in Group Settings and tap Re-check Setup.</i>`,
   ].join("\n");
 }
 
@@ -179,22 +113,24 @@ export function renderConfigReadyCard(chatTitle: string, tone: Tone, commandsSyn
 export function renderHelpQuickCard(): string {
   return [
     `<b>Wayfare</b> · <code>Quick Start</code>`,
-    `<i>Syntax legend: &lt;required&gt; · [optional]</i>`,
+    `<i>Tap any command in Telegram's / menu bare to see its tap-to-copy Entry Guide.</i>`,
     ``,
-    `<b>1. Log Personal Spend</b> <i>(Personal topic or DM)</i>`,
-    `• <code>450 petrol</code> · <code>2 shawarma 240 cash</code> · <code>yesterday 300 cab</code>`,
-    `• <code>/today</code> · <code>/month</code> · <code>/export</code>`,
+    `<b>1. Personal Spend</b> <i>(Personal topic or DM — no slash needed)</i>`,
+    `• <code>450 petrol</code>`,
+    `• <code>2 shawarma 240 cash</code>`,
+    `• <code>yesterday 300 cab</code>`,
     ``,
-    `<b>2. Track Money Lent &amp; IOUs</b>`,
-    `• <code>/lent &lt;person&gt; &lt;amt&gt; [reason] [cash|upi]</code>`,
-    `• <code>/owed [person]</code> · <code>/repaid &lt;person|ID&gt; &lt;amt|all&gt;</code>`,
+    `<b>2. Money Lent &amp; IOUs</b>`,
+    `• <code>/lent Jo 1500 flight tickets</code>`,
+    `• <code>/owed</code> · <code>/repaid Jo 500</code>`,
     ``,
-    `<b>3. Set Pocket &amp; Budgets</b>`,
-    `• <code>/pocket &lt;amt&gt;</code> · <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code>`,
+    `<b>3. Pocket &amp; Budgets</b>`,
+    `• <code>/pocket 25000</code>`,
+    `• <code>/budget 18000</code> · <code>/budget food 6000</code>`,
     ``,
-    `<b>4. Run Shared Events</b> <i>(inside any #Event topic)</i>`,
+    `<b>4. Shared Events</b> <i>(inside any #Event topic)</i>`,
     `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks pool cash</code>`,
-    `• <code>/members</code> · <code>/deposit</code> · <code>/pool</code> · <code>/settle</code> · <code>/mirror</code>`,
+    `• <code>/events</code> · <code>/members</code> · <code>/deposit</code> · <code>/pool</code> · <code>/settle</code>`,
     ``,
     `<i>Tap Expand Full Command Guide below for all commands and exact syntaxes.</i>`,
   ].join("\n");
@@ -203,10 +139,9 @@ export function renderHelpQuickCard(): string {
 export function renderHelpCard(): string {
   return [
     `<b>Wayfare</b> · <code>Full Command Guide</code>`,
-    `<i>Syntax: &lt;required&gt; · [optional] · Reply to any slip with a photo/PDF for receipts.</i>`,
+    `<i>Legend: &lt;required&gt; · [optional] · Reply to any slip with a photo/PDF to attach a receipt.</i>`,
     ``,
-    `<b>Navigation &amp; Personal Ledger</b>`,
-    `• <code>/menu</code> · <code>/start</code> — Open live Main Menu hub`,
+    `<b>Personal Ledger &amp; Exports</b>`,
     `• <code>2 shawarma 240</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code> · <code>20 nov 500 cab</code>`,
     `• <code>/today</code> · <code>/month</code> · <code>/recent</code> — Daily, monthly &amp; recent personal spend`,
     `• <code>/export [YYYY-MM]</code> — Download monthly CSV (or event CSV in <code>#Event</code>)`,
@@ -222,6 +157,7 @@ export function renderHelpCard(): string {
     `• <code>/budget &lt;amt|+delta|-delta&gt;</code> — Set or adjust event budget (in <code>#Event</code>)`,
     ``,
     `<b>Events &amp; Members</b> <i>(inside any #Event topic, e.g. #Goa2026)</i>`,
+    `• <code>/events</code> — List active events and open any live pool`,
     `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks pool cash</code>`,
     `• <code>900 cab @jo @viz</code> · <code>900 cab only:@jo @viz</code>`,
     `• <code>/members</code> — Active Ledger &amp; Unmapped Group Members panel`,
@@ -239,9 +175,9 @@ export function renderHelpCard(): string {
     `• <code>/add &lt;expense&gt;</code> — Member submission in Collab Event Group`,
     `• Event Group commands: <code>/pool</code> · <code>/status</code> · <code>/settle</code> · <code>/report</code>`,
     ``,
-    `<b>Settings, Reminders &amp; Safety</b>`,
-    `• <code>/settings</code> · <code>/tone [minimal|bold|genz]</code> — Interactive preferences &amp; voice`,
-    `• <code>/config [supergroup_id]</code> · <code>/help</code> — Workspace setup &amp; command guide`,
+    `<b>Workspace, Reminders &amp; Safety</b>`,
+    `• <code>/start</code> · <code>/help</code> · <code>/config [supergroup_id]</code> — Status, guide &amp; topic setup`,
+    `• <code>/tone [minimal|bold|genz]</code> — Switch reply voice tone`,
     `• <code>/remind [amt] &lt;note&gt;</code> · <code>/reminders [on|off]</code> — Manual &amp; split nudges`,
     `• <code>/restore &lt;ID&gt;</code> — Restore undone <code>TX-</code>, <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>, or <code>IOU-</code>`,
     `• <code>/wipe</code> · <code>/hardwipe &lt;#Tag&gt;</code> — Archive or permanently purge an event`,

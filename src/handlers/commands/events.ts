@@ -4,6 +4,7 @@ import { buildShareableTripReport } from "../../domain/report";
 import { TelegramClient } from "../../services/telegram";
 import { MirrorMode } from "../../types/domain";
 import {
+  renderCommandSyntaxCard,
   renderMirrorActiveCard,
   renderMirrorPairingCard,
   renderSettlementOverviewCard,
@@ -215,7 +216,13 @@ export async function handleEventLifecycleCommands(c: OwnerCommandContext): Prom
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/hardwipe #EventTag</code>`,
+        text: renderCommandSyntaxCard({
+          command: "/hardwipe",
+          title: "Permanently Purge an Event",
+          syntax: "/hardwipe <#EventTag>",
+          examples: ["/hardwipe #Goa2026"],
+          note: "Irreversible after 60-second confirmation. Use /wipe inside an event topic to archive reversibly.",
+        }),
       });
     }
     const evt = await events.getByTag(tag, true);

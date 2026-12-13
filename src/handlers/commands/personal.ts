@@ -3,11 +3,12 @@ import { UNDO_TTL_SECONDS } from "../../config/constants";
 import { buildPersonalCsv, buildTripCsv } from "../../domain/csv";
 import { parseRupeesToPaise } from "../../domain/money";
 import { refreshPinnedDashboard } from "../../services/dashboard";
-import { buildMainMenuView, buildSettingsHubView } from "../../services/menu";
 import { TelegramClient } from "../../services/telegram";
 import { Tone } from "../../types/domain";
 import {
+  renderActiveEventsCard,
   renderBudgetUpdatedCard,
+  renderCommandSyntaxCard,
   renderCsvExportCaption,
   renderHelpCard,
   renderHelpQuickCard,
@@ -18,12 +19,14 @@ import {
 } from "../../ui/cards";
 import { escapeHTML, formatDisplayDate, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
 import {
+  activeEventsKeyboard,
   budgetUndoKeyboard,
   helpFullKeyboard,
   helpQuickKeyboard,
   manualReminderKeyboard,
   optInRestoreKeyboard,
   periodSummaryKeyboard,
+  startActiveKeyboard,
   toneSelectorKeyboard,
 } from "../../ui/keyboards";
 import { voiceLine } from "../../ui/tones";
@@ -35,42 +38,23 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
   const { actions, budgets, events, ledger, reminders, users, wsRepo } = repos;
 
-  if (cmd === "/menu") {
-    const view = await buildMainMenuView(env, ws, actor);
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: threadId,
-      text: view.text,
-      reply_markup: view.replyMarkup,
-    });
-  }
-
   if (cmd === "/start") {
     const configured = Boolean(ws.supergroup_id);
-    if (configured) {
-      const view = await buildMainMenuView(env, ws, actor);
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: view.text,
-        reply_markup: view.replyMarkup,
-      });
-    }
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: renderStartCard(false),
-      reply_markup: helpQuickKeyboard(false),
+      text: renderStartCard(configured),
+      reply_markup: configured ? startActiveKeyboard() : helpQuickKeyboard(),
     });
   }
 
-  if (cmd === "/settings") {
-    const view = await buildSettingsHubView(env, ws, actor);
+  if (cmd === "/events") {
+    const active = await events.listActive();
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: view.text,
-      reply_markup: view.replyMarkup,
+      text: renderActiveEventsCard(active),
+      ...(active.length > 0 ? { reply_markup: activeEventsKeyboard(active) } : {}),
     });
   }
 
@@ -81,7 +65,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: showFull ? renderHelpCard() : renderHelpQuickCard(),
-      reply_markup: showFull ? helpFullKeyboard(false) : helpQuickKeyboard(false),
+      reply_markup: showFull ? helpFullKeyboard() : helpQuickKeyboard(),
     });
   }
 
@@ -95,7 +79,13 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/pocket 25000</code>`,
+        text: renderCommandSyntaxCard({
+          command: "/pocket",
+          title: "Set Monthly Pocket / Income",
+          syntax: "/pocket <amount>",
+          examples: ["/pocket 25000", "/pocket 40k"],
+          note: "Updates your current month's pocket on the pinned Dashboard (with 1-tap Undo).",
+        }),
       });
     }
     const ym = istYearMonth();
@@ -131,6 +121,15 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
     const activeEvt = threadId ? await events.getByThreadId(threadId) : null;
     if (activeEvt) return null;
 
+    const budgetSyntaxCard = () =>
+      renderCommandSyntaxCard({
+        command: "/budget",
+        title: "Set Monthly or Category Budget",
+        syntax: "/budget <amount>  |  /budget <category> <amount>",
+        examples: ["/budget 18000", "/budget food 6000", "/budget travel 4000"],
+        note: "Categories: Food, Travel, Groceries, Stay, Bills, Health, Shopping, Leisure, General.",
+      });
+
     const ym = istYearMonth();
     if (args.length === 1) {
       const budgetAmt = parseRupeesToPaise(args[0]);
@@ -138,7 +137,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `Syntax: <code>/budget 18000</code> or <code>/budget food 6000</code>`,
+          text: budgetSyntaxCard(),
         });
       }
       const prev = await budgets.getMonthlyBudget(ym);
@@ -175,7 +174,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: `Syntax: <code>/budget food 6000</code> (Categories: Food, Travel, Groceries, Stay, Bills, Health, Shopping, Leisure, General)`,
+          text: budgetSyntaxCard(),
         });
       }
       const prevCat = await budgets.getCategoryBudget(ym, cat);
@@ -209,7 +208,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `Syntax: <code>/budget 18000</code> or <code>/budget food 6000</code>`,
+      text: budgetSyntaxCard(),
     });
   }
 
@@ -294,7 +293,13 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/restore TX-XXXXXXXX</code> (also supports <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>, <code>IOU-</code>)`,
+        text: renderCommandSyntaxCard({
+          command: "/restore",
+          title: "Restore an Undone Record",
+          syntax: "/restore <Record-ID>",
+          examples: ["/restore TX-AB12CD34", "/restore IOU-AB12CD34", "/restore DEP-AB12CD34"],
+          note: "Supports TX-, DEP-, SWP-, ADJ-, and IOU- IDs from your Audit Log.",
+        }),
       });
     }
     const ok = await restoreEntityById({ env, tg, ws, actor, actorLabel, refId });
@@ -354,6 +359,19 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
 
   if (cmd === "/remind") {
     const body = (msg.text || "").replace(/^\/remind(?:@\S+)?/i, "").trim();
+    if (!body) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: renderCommandSyntaxCard({
+          command: "/remind",
+          title: "Post a Manual Reminder",
+          syntax: "/remind [amount] <note>",
+          examples: ["/remind 1200 electricity bill", "/remind collect 500 from Jo", "/remind renew metro pass"],
+          note: "Posts a sounded reminder card with Mark Resolved to your Reminders topic.",
+        }),
+      });
+    }
     const amtMatch = body.match(/(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?k?)/i);
     const amountPaise = amtMatch ? parseRupeesToPaise(amtMatch[1]) : 0;
     const title = body.replace(amtMatch ? amtMatch[0] : "", "").replace(/\s+/g, " ").trim() || "Pending Action";

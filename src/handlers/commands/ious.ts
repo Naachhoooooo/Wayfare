@@ -6,6 +6,7 @@ import { logAuditEvent } from "../../services/audit";
 import { refreshPinnedDashboard } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
 import {
+  renderCommandSyntaxCard,
   renderIouRecordedCard,
   renderIouRepaymentAppliedCard,
   renderOwedListCard,
@@ -25,11 +26,17 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: [
-          `<b>Record Money Lent</b>`,
-          `Syntax: <code>/lent &lt;person&gt; &lt;amount&gt; [reason] [cash|upi|card]</code>`,
-          `Examples: <code>/lent Jo 1500 flight tickets</code> · <code>/lent @rahul 800 dinner cash</code>`,
-        ].join("\n"),
+        text: renderCommandSyntaxCard({
+          command: "/lent",
+          title: "Record Money Someone Owes You",
+          syntax: "/lent <person> <amount> [reason] [cash|upi|card]",
+          examples: [
+            "/lent Jo 1500 flight tickets",
+            "/lent @rahul 800 dinner cash",
+            "/lent Maya 450 cab",
+          ],
+          note: "Tracked separately from your monthly personal spend. Defaults to UPI.",
+        }),
       });
     }
 
@@ -86,11 +93,13 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: [
-          `<b>Record IOU Repayment</b>`,
-          `Syntax: <code>/repaid &lt;person|IOU-ID&gt; &lt;amount|all&gt;</code>`,
-          `Examples: <code>/repaid Jo 500</code> · <code>/repaid Jo all</code> · <code>/repaid IOU-AB12CD 500</code>`,
-        ].join("\n"),
+        text: renderCommandSyntaxCard({
+          command: "/repaid",
+          title: "Log Partial or Full IOU Repayment",
+          syntax: "/repaid <person|IOU-ID> <amount|all>",
+          examples: ["/repaid Jo 500", "/repaid Jo all", "/repaid IOU-AB12CD 500"],
+          note: "Applies FIFO across oldest open IOUs for a person (with 1-tap Undo Repayment).",
+        }),
       });
     }
 

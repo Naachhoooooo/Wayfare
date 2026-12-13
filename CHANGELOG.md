@@ -4,6 +4,21 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.0] - 2026-12-13
+
+### Added
+- **Unified Tap-to-Copy Entry Guide Cards (`renderCommandSyntaxCard`)**: Tapping any parameterized command bare from Telegram's `/` menu (or sending invalid arguments)—including `/lent`, `/repaid`, `/pocket`, `/budget` (personal & event), `/deposit`, `/pool` / `/pool swap`, `/members` & `/member add|remove|merge`, `/remind`, `/restore`, and `/hardwipe`—now renders a clean 4-zone Swiss **Entry Guide** with exact syntax and tap-to-copy `<code>` examples.
+- **Direct `/events` Command**: Lists active events immediately from any chat or topic so tapping any event opens its live `Event Status & Pool` card in one tap.
+- **BotFather `/setcommands` Copy-Paste Reference**: Added the exact 21-command BotFather list in `README.md` matching `OWNER_BOT_COMMANDS`.
+
+### Changed
+- **Flat Telegram `/` Command Menu (`OWNER_BOT_COMMANDS`)**: Curated a clean 21-command flat list covering daily personal spends, IOUs, budgets, events, and preferences (added `/events`, removed nested `/menu` and `/settings`).
+- **Simplified Inline Navigation (1-Step Back & Universal Undo Only)**: Restored flat `/start` (`Active Events`, `This Month Log`, `Help & Entry Guide`), simplified `/help` to a clean 1-step `Expand Full Command Guide` ↔ `← Quick Start` toggle, and removed multi-level nested Main Menu / Settings Hub trees while preserving all local 1-step Back trails, `/config` **Re-check Setup**, Dashboard **`Owed to You (N)`**, and every one-tap **Undo** button.
+- Updated Worker healthcheck response to `Wayfare v3.9 Online`.
+
+### Removed
+- Removed nested `/menu`, `/settings`, `src/services/menu.ts`, and multi-hop `:m` / `:s` / `:a` callback origin state flags.
+
 ## [3.8.0] - 2026-12-13
 
 ### Added

@@ -64,7 +64,7 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
 
 // All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
 export const CB = {
-  // Dashboard, Main Menu & Personal Views
+  // Dashboard, Personal Views, Two-Tier Help, Re-check & Budget Undo
   DASH_REF: "d:ref",
   DASH_MONTH: "d:mo",
   DASH_TRIPS: "d:tr",
@@ -75,20 +75,6 @@ export const CB = {
   VIEW_MONTH: "v:mo",
   OPEN_HELP: "nv:hlp",
   OPEN_HELP_FULL: "nv:hlf",
-
-  // Unified In-Place Main Menu & Settings Hub
-  MENU_HOME: "mn:hm",
-  MENU_HOME_NEW: "mn:nw",
-  MENU_PERIOD: "mn:pr",
-  MENU_OWED: "mn:ow",
-  MENU_EVENTS: "mn:ev",
-  MENU_SETTINGS: "mn:st",
-  MENU_HELP: "mn:hl",
-  MENU_HELP_FULL: "mn:hf",
-  SET_TONE_MENU: "st:tn",
-  SET_NUDGE_TOGGLE: "st:nd",
-  SET_SYNC_CMD: "st:cm",
-  SET_SETUP_GUIDE: "st:sg",
   CFG_RECHECK: "cfg:ck:",
   BUDGET_UNDO: "bg:un:",
 

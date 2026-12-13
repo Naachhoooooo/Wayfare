@@ -1,6 +1,6 @@
 import { logAuditEvent } from "../../services/audit";
 import { TelegramClient } from "../../services/telegram";
-import { renderMembersPanelCard, renderRetroSplitPromptCard } from "../../ui/cards";
+import { renderCommandSyntaxCard, renderMembersPanelCard, renderRetroSplitPromptCard } from "../../ui/cards";
 import { escapeHTML } from "../../ui/html";
 import { membersPanelKeyboard, retroSplitKeyboard } from "../../ui/keyboards";
 import { OwnerCommandContext } from "./context";
@@ -15,7 +15,13 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `Use <code>/members</code> or <code>/member add Jo, Viz</code> inside an active <code>#Event</code> topic.`,
+      text: renderCommandSyntaxCard({
+        command: "/members",
+        title: "Manage Event Members",
+        syntax: "/members  |  /member add <names>  |  /member merge <alias> <@user>",
+        examples: ["/members", "/member add Jo, Viz", "/member merge Jo @joseph"],
+        note: "Run this inside an active #Event topic (use /events to see active events).",
+      }),
     });
   }
 
@@ -32,7 +38,13 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/member add Name1, Name2</code> (supports names, @usernames, and Telegram IDs)`,
+        text: renderCommandSyntaxCard({
+          command: "/member add",
+          title: `Add Members to ${evt.tag}`,
+          syntax: "/member add <name|@username|telegram-id>, ...",
+          examples: ["/member add Jo, Viz", "/member add @joseph", "/member add 123456789"],
+          note: "Separate multiple names with commas. Supports virtual names, @usernames, and Telegram IDs.",
+        }),
       });
     }
 
@@ -113,7 +125,13 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/member remove &lt;username/virtual alias&gt;</code>`,
+        text: renderCommandSyntaxCard({
+          command: "/member remove",
+          title: `Remove Active Member from ${evt.tag}`,
+          syntax: "/member remove <alias|@username>",
+          examples: ["/member remove Jo", "/member remove @joseph"],
+          note: "Past expenses and existing ledger balances stay intact.",
+        }),
       });
     }
 
@@ -166,7 +184,13 @@ export async function handleMemberCommands(c: OwnerCommandContext): Promise<Resp
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/member merge &lt;virtual alias&gt; &lt;@username/telegram-id&gt;</code>`,
+        text: renderCommandSyntaxCard({
+          command: "/member merge",
+          title: `Link Virtual Alias to Telegram User`,
+          syntax: "/member merge <virtual alias> <@username|telegram-id>",
+          examples: ["/member merge Jo @joseph", "/member merge Jo 123456789"],
+          note: "Moves all past expenses and splits from the virtual alias to the linked Telegram user.",
+        }),
       });
     }
 

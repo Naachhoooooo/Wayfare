@@ -6,6 +6,7 @@ import { TelegramClient } from "../../services/telegram";
 import { KittyMethod } from "../../types/domain";
 import {
   renderCapConfirmCard,
+  renderCommandSyntaxCard,
   renderDepositCard,
   renderKittySwapCard,
   renderPoolStatusCard,
@@ -38,7 +39,13 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/budget 20000</code>, <code>/budget +5000</code>, or <code>/budget -2000</code>`,
+        text: renderCommandSyntaxCard({
+          command: "/budget",
+          title: `Set or Adjust ${activeEvt.tag} Budget`,
+          syntax: "/budget <amount|+delta|-delta>",
+          examples: ["/budget 20000", "/budget +5000", "/budget -2000"],
+          note: "Requires a 60-second confirmation tap and supports 1-tap Undo.",
+        }),
       });
     }
 
@@ -71,7 +78,13 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Use <code>/deposit Jo 5000 [cash|upi]</code> or <code>/deposit 5000</code> inside an active <code>#Event</code> topic.`,
+        text: renderCommandSyntaxCard({
+          command: "/deposit",
+          title: "Record an Event Pool Deposit",
+          syntax: "/deposit [member] <amount> [cash|upi]",
+          examples: ["/deposit Jo 5000", "/deposit 5000 cash", "/deposit Viz 2500 upi"],
+          note: "Run this inside an active #Event topic (use /events to see active events).",
+        }),
       });
     }
 
@@ -119,7 +132,13 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/deposit Jo 5000 [cash|upi]</code> or <code>/deposit 5000 cash</code>`,
+        text: renderCommandSyntaxCard({
+          command: "/deposit",
+          title: `Record ${evt.tag} Pool Deposit`,
+          syntax: "/deposit [member] <amount> [cash|upi]",
+          examples: ["/deposit Jo 5000", "/deposit 5000 cash", "/deposit Viz 2500 upi"],
+          note: "Defaults to you as depositor and UPI if omitted.",
+        }),
       });
     }
 
@@ -185,7 +204,13 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Use <code>/pool</code>, <code>/pool swap 3000 upi cash</code>, or <code>/pool atm 3000</code> inside an active <code>#Event</code> topic.`,
+        text: renderCommandSyntaxCard({
+          command: "/pool",
+          title: "Event Status & UPI / Cash Bucket Swaps",
+          syntax: "/pool  |  /pool atm <amt>  |  /pool bank <amt>",
+          examples: ["/pool", "/pool atm 3000", "/pool bank 2000", "/pool swap 3000 upi cash"],
+          note: "Run this inside an active #Event topic (or run /events to jump to any active pool).",
+        }),
       });
     }
 
@@ -217,12 +242,13 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
-          text: [
-            `<b>Pool Bucket Swap</b>`,
-            `• <code>/pool atm 3000</code> — Move ₹3,000 from UPI → Cash`,
-            `• <code>/pool bank 2000</code> — Move ₹2,000 from Cash → UPI`,
-            `• <code>/pool swap 3000 upi cash</code>`,
-          ].join("\n"),
+          text: renderCommandSyntaxCard({
+            command: "/pool swap",
+            title: "Move Funds Between UPI & Cash Pool",
+            syntax: "/pool atm <amt>  |  /pool bank <amt>  |  /pool swap <amt> <from> <to>",
+            examples: ["/pool atm 3000", "/pool bank 2000", "/pool swap 3000 upi cash"],
+            note: "atm moves UPI to Cash; bank moves Cash to UPI.",
+          }),
         });
       }
 
