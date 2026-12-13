@@ -1,0 +1,27 @@
+name = "wayfare-bot"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+keep_vars = true
+
+# Zero hardcoded credentials, Supergroup IDs, or Topic IDs.
+# - Secrets (configure in Cloudflare Dashboard -> Worker Settings -> Variables and Secrets, or `.dev.vars` locally):
+#     TELEGRAM_BOT_TOKEN
+#     TELEGRAM_WEBHOOK_SECRET
+#     OWNER_TELEGRAM_ID
+# - Optional variable:
+#     AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+# - Cloudflare Workers Builds (GitHub auto-deploy):
+#     Set `D1_DATABASE_ID` under Settings -> Build -> Build variables so `npm run build`
+#     injects your D1 UUID during CI without ever committing personal IDs to a public repo.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wayfare-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["0 0 1 * *", "0 9 * * *"]

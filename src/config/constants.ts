@@ -1,0 +1,127 @@
+export const CONFIRM_TTL_SECONDS = 60;
+export const MIRROR_PAIR_TTL_SECONDS = 120;
+export const RECEIPT_VERIFY_TTL_SECONDS = 86_400; // 24h
+export const SHORTFALL_TTL_SECONDS = 3_600;       // 1h
+export const REMINDER_COOLDOWN_HOURS = 72;
+export const MIRROR_RECEIPT_DEDUP_SECONDS = 60;
+export const LOW_KITTY_BURN_THRESHOLD = 0.8;
+export const PROCESSED_UPDATE_RETENTION_HOURS = 48;
+export const AUDIT_LOG_RETENTION_DAYS = 90;
+
+// Telegram createForumTopic fixed allowed RGB icon colors
+export const TOPIC_COLORS = {
+  BLUE: 7322096,
+  YELLOW: 16766590,
+  VIOLET: 13338331,
+  GREEN: 9367192,
+  ROSE: 16749490,
+  RED: 16478047,
+} as const;
+
+// High-signal audit actions that trigger sounded notifications in Audit Log
+export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
+  "TX_UNDO",
+  "TX_RESTORE",
+  "TX_APPROVE",
+  "TX_REJECT",
+  "DEPOSIT",
+  "DEPOSIT_UNDO",
+  "DEPOSIT_RESTORE",
+  "KITTY_SWAP",
+  "KITTY_SWAP_UNDO",
+  "KITTY_SWAP_RESTORE",
+  "CAP_CHANGE",
+  "CAP_UNDO",
+  "CAP_RESTORE",
+  "SETTLE_PAID",
+  "SETTLE_UNDO",
+  "SOFT_WIPE",
+  "WIPE_RESTORE",
+  "HARD_WIPE",
+  "MIRROR_LINK",
+  "MIRROR_MODE",
+  "MIRROR_UNLINK",
+  "SHORTFALL_SPLIT",
+  "BUDGET_ALERT",
+  "LOW_KITTY_ALERT",
+]);
+
+// All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
+export const CB = {
+  // Dashboard & Personal Views
+  DASH_REF: "d:ref",
+  DASH_MONTH: "d:mo",
+  DASH_TRIPS: "d:tr",
+  DASH_CSV: "d:csv",
+  VIEW_WEEK: "v:wk",
+  VIEW_MONTH: "v:mo",
+
+  // Transaction inline controls (Owner private vault)
+  TX_CAT_OPEN: "tx:co:",       // tx:co:TX-XXXXXXXX (17B)
+  TX_CAT_SET: "tx:cs:",        // tx:cs:TX-XXXXXXXX:Food (22-27B)
+  TX_CAT_BACK: "tx:cb:",       // tx:cb:TX-XXXXXXXX
+  TX_METHOD: "tx:mt:",         // tx:mt:TX-XXXXXXXX
+  TX_PAYER_CYC: "tx:pc:",      // tx:pc:TX-XXXXXXXX
+  TX_PAYER_SET: "tx:ps:",      // tx:ps:TX-XXXXXXXX:<pid>
+  TX_SOURCE: "tx:sr:",         // tx:sr:TX-XXXXXXXX
+  TX_SPLIT: "tx:sp:",          // tx:sp:TX-XXXXXXXX
+  TX_UNDO: "tx:un:",           // tx:un:TX-XXXXXXXX
+  TX_RESTORE: "tx:re:",        // tx:re:TX-XXXXXXXX
+  TX_APPROVE: "tx:ap:",        // tx:ap:TX-XXXXXXXX
+  TX_REJECT: "tx:rj:",         // tx:rj:TX-XXXXXXXX
+
+  // Kitty Deposits & Swaps
+  DEP_METHOD: "dp:mt:",        // dp:mt:DEP-XXXXXXXX
+  DEP_UNDO: "dp:un:",          // dp:un:DEP-XXXXXXXX
+  DEP_RESTORE: "dp:re:",       // dp:re:DEP-XXXXXXXX
+  SWP_UNDO: "sw:un:",          // sw:un:SWP-XXXXXXXX
+  SWP_RESTORE: "sw:re:",       // sw:re:SWP-XXXXXXXX
+
+  // Budget Cap Adjustments
+  ADJ_UNDO: "aj:un:",          // aj:un:ADJ-XXXXXXXX
+  ADJ_RESTORE: "aj:re:",       // aj:re:ADJ-XXXXXXXX
+
+  // Shortfall resolution (M36)
+  SF_SPLIT: "sf:sp:",          // sf:sp:<token>:<pid>
+  SF_PICK: "sf:pk:",           // sf:pk:<token>
+  SF_DEP_PICK: "sf:dp:",       // sf:dp:<token>
+  SF_DEP_EXEC: "sf:de:",       // sf:de:<token>:<pid>
+  SF_KEEP: "sf:kp:",           // sf:kp:<token>
+
+  // 3-Level Trip Navigation
+  NAV_POOL: "nv:pl:",          // nv:pl:<eventId>
+  NAV_SETTLE: "nv:st:",        // nv:st:<eventId>
+  NAV_SPLIT: "nv:dt:",         // nv:dt:SET-XXXXXXXX
+  REF_POOL: "rf:pl:",          // rf:pl:<eventId>
+  REF_SETTLE: "rf:st:",        // rf:st:<eventId>
+  TRIP_REPORT: "tr:rp:",       // tr:rp:<eventId>
+  TRIP_CSV: "tr:csv:",         // tr:csv:<eventId>
+  PAY: "st:py:",               // st:py:SET-XXXXXXXX (OWNER ONLY)
+  UNDO_SET: "st:un:",          // st:un:SET-XXXXXXXX (OWNER ONLY)
+  REMIND_SET: "st:rm:",        // st:rm:SET-XXXXXXXX
+
+  // Mirror & Event Group
+  MIR_PMODE: "mr:pm:",         // mr:pm:MIR-XXXXXXXX (Pre-link mode toggle on M37)
+  MIR_MODE: "mr:md:",          // mr:md:<eventId>    (Post-link mode toggle on M37B)
+  MIR_POST: "mr:ps:",          // mr:ps:<eventId>    (Post live summary)
+  MIR_UNLINK: "mr:ul:",        // mr:ul:<eventId>    (Unlink & leave group)
+
+  // Receipts
+  RCPT_SHOW: "rc:sh:",         // rc:sh:TX-XXXXXXXX  (Event Group smart receipt)
+  RCPT_CLOSE: "rc:cl",         // rc:cl              (Close Event Group pop-up)
+  RCPT_APPROVE: "rc:ap:",      // rc:ap:<token>      (M41 Approve)
+  RCPT_REJECT: "rc:rj:",       // rc:rj:<token>      (M41 Reject)
+
+  // Confirm / Cancel / Topic / Tone / Reminders
+  CONFIRM: "cf:",              // cf:<token>
+  CANCEL: "cn:",               // cn:<token>
+  UNDO_WIPE: "wp:re:",         // wp:re:<eventId>
+  EVT_JOIN: "ev:jn:",          // ev:jn:<threadId>
+  EVT_CAP: "ev:cp:",           // ev:cp:<threadId>:<paise>
+  EVT_UNTRACK: "ev:un:",       // ev:un:<threadId>
+  TONE: "tn:",                 // tn:MINIMAL|BOLD|GENZ
+  OPT_MUTE: "op:mt:",          // op:mt:<eventId>
+  OPT_OFF: "op:off",
+  OPT_ON: "op:on",
+  REM_CLEAR: "rm:cl:",         // rm:cl:<remId>
+} as const;

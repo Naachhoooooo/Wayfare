@@ -1,0 +1,807 @@
+import { isValidCategory } from "../../config/categories";
+import { CB } from "../../config/constants";
+import { EventsRepo } from "../../db/events";
+import { LedgerRepo, TxRecord } from "../../db/ledger";
+import { MirrorsRepo } from "../../db/mirrors";
+import { formatINR } from "../../domain/money";
+import { logAuditEvent } from "../../services/audit";
+import { checkAndAlertCategoryBudget, refreshPinnedDashboard } from "../../services/dashboard";
+import { deleteOrRedactMirroredCard, editMirroredCard, sendToEventGroupWithRecovery } from "../../services/mirror";
+import { TelegramClient } from "../../services/telegram";
+import { Env } from "../../types/env";
+import {
+  EventMirrorRecord,
+  PaymentMethod,
+  PaymentSource,
+  UserRecord,
+  WorkspaceConfig,
+} from "../../types/domain";
+import { TelegramCallbackQuery } from "../../types/telegram";
+import {
+  renderCapAppliedCard,
+  renderDepositCard,
+  renderKittySwapCard,
+  renderPersonalExpenseSlip,
+  renderTripExpenseSlip,
+} from "../../ui/cards";
+import { buildMessageLink, escapeHTML } from "../../ui/html";
+import {
+  adjustmentOwnerKeyboard,
+  categoryPickerKeyboard,
+  depositOwnerKeyboard,
+  payerPickerKeyboard,
+  personalSlipKeyboard,
+  swapOwnerKeyboard,
+  tripSlipMirrorKeyboard,
+  tripSlipOwnerKeyboard,
+} from "../../ui/keyboards";
+import { checkAndPromptExpenseShortfall } from "../expenses";
+
+export async function renderAndSyncTxCard(params: {
+  env: Env;
+  tg: TelegramClient;
+  ws: WorkspaceConfig;
+  tx: TxRecord;
+  chatId: string | number;
+  messageId: number;
+}): Promise<void> {
+  const { env, tg, ws, tx, chatId, messageId } = params;
+  const ledger = new LedgerRepo(env.DB);
+  const ownerReceiptUrl =
+    tx.receipt_topic_msg_id && ws.supergroup_id
+      ? buildMessageLink(ws.supergroup_id, tx.receipt_topic_msg_id)
+      : null;
+
+  if (tx.is_personal === 1) {
+    await tg.safeEditMessageText({
+      chat_id: chatId,
+      message_id: messageId,
+      text: renderPersonalExpenseSlip({
+        txId: tx.id,
+        amountPaise: tx.amount_paise,
+        category: tx.category,
+        description: tx.description,
+        paymentMethod: tx.payment_method,
+        expenseDate: tx.expense_date,
+        hasReceipt: Boolean(tx.receipt_file_id),
+      }),
+      reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
+    });
+    return;
+  }
+
+  const splits = await ledger.getTransactionSplits(tx.id);
+  const splitAmts = splits.map((s) => s.amount_paise);
+  const payerLabel = tx.payer_label || "Owner";
+  const isPending = tx.approval_status === "PENDING";
+
+  await tg.safeEditMessageText({
+    chat_id: chatId,
+    message_id: messageId,
+    text: renderTripExpenseSlip({
+      txId: tx.id,
+      amountPaise: tx.amount_paise,
+      category: tx.category,
+      description: tx.description,
+      payerLabel,
+      eventTag: tx.event_tag || "#Trip",
+      paymentSource: tx.payment_source,
+      paymentMethod: tx.payment_method,
+      splitAmountsPaise: splitAmts,
+      hasReceipt: Boolean(tx.receipt_file_id),
+      pendingSubmitter: isPending ? tx.creator_first_name : undefined,
+    }),
+    reply_markup: tripSlipOwnerKeyboard({
+      txId: tx.id,
+      payerLabel,
+      paymentSource: tx.payment_source,
+      paymentMethod: tx.payment_method,
+      receiptUrl: ownerReceiptUrl,
+      pendingApproval: isPending,
+    }),
+  });
+
+  // Sync mirrored card in Event Group if already APPROVED
+  if (!isPending && tx.event_id && tx.mirror_message_id) {
+    const mirrors = new MirrorsRepo(env.DB);
+    const mirror = await mirrors.getByEventId(tx.event_id);
+    if (mirror) {
+      const mirrorReceiptUrl =
+        tx.mirror_receipt_msg_id && mirror.mirror_chat_id.startsWith("-100")
+          ? buildMessageLink(mirror.mirror_chat_id, tx.mirror_receipt_msg_id)
+          : null;
+      await editMirroredCard({
+        tg,
+        mirror,
+        mirrorMessageId: tx.mirror_message_id,
+        text: renderTripExpenseSlip({
+          txId: tx.id,
+          amountPaise: tx.amount_paise,
+          category: tx.category,
+          description: tx.description,
+          payerLabel,
+          eventTag: tx.event_tag || "#Trip",
+          paymentSource: tx.payment_source,
+          paymentMethod: tx.payment_method,
+          splitAmountsPaise: splitAmts,
+          hasReceipt: Boolean(tx.receipt_file_id),
+          forEventGroup: true,
+        }),
+        replyMarkup: tripSlipMirrorKeyboard({
+          txId: tx.id,
+          hasReceipt: Boolean(tx.receipt_file_id),
+          mirrorReceiptUrl,
+        }),
+      });
+    }
+  }
+}
+
+export async function restoreEntityById(params: {
+  env: Env;
+  tg: TelegramClient;
+  ws: WorkspaceConfig;
+  actor: UserRecord;
+  actorLabel: string;
+  refId: string;
+}): Promise<boolean> {
+  const { env, tg, ws, actor, actorLabel, refId } = params;
+  const ledger = new LedgerRepo(env.DB);
+  const events = new EventsRepo(env.DB);
+  const mirrors = new MirrorsRepo(env.DB);
+
+  if (refId.startsWith("TX-")) {
+    const tx = await ledger.getTransaction(refId);
+    if (!tx || tx.is_active === 1 || tx.approval_status !== "APPROVED") return false;
+    await ledger.setTransactionActive(tx.id, tx.event_id, true);
+
+    const ownerReceiptUrl =
+      tx.receipt_topic_msg_id && ws.supergroup_id
+        ? buildMessageLink(ws.supergroup_id, tx.receipt_topic_msg_id)
+        : null;
+
+    if (tx.is_personal === 1 && tx.source_chat_id) {
+      const sent = await tg.sendMessage({
+        chat_id: tx.source_chat_id,
+        message_thread_id: tx.source_thread_id ?? undefined,
+        text: renderPersonalExpenseSlip({
+          txId: tx.id,
+          amountPaise: tx.amount_paise,
+          category: tx.category,
+          description: tx.description,
+          paymentMethod: tx.payment_method,
+          expenseDate: tx.expense_date,
+          hasReceipt: Boolean(tx.receipt_file_id),
+        }),
+        reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
+        silent: true,
+      });
+      await ledger.setTransactionMessages(tx.id, sent.result?.message_id ?? null);
+    } else if (tx.event_id && ws.supergroup_id) {
+      const evt = await events.getById(tx.event_id, true);
+      const splits = await ledger.getTransactionSplits(tx.id);
+      const splitAmts = splits.map((s) => s.amount_paise);
+      const payerLabel = tx.payer_label || "Owner";
+
+      if (evt) {
+        const sent = await tg.sendMessage({
+          chat_id: ws.supergroup_id,
+          message_thread_id: evt.thread_id,
+          text: renderTripExpenseSlip({
+            txId: tx.id,
+            amountPaise: tx.amount_paise,
+            category: tx.category,
+            description: tx.description,
+            payerLabel,
+            eventTag: evt.tag,
+            paymentSource: tx.payment_source,
+            paymentMethod: tx.payment_method,
+            splitAmountsPaise: splitAmts,
+            hasReceipt: Boolean(tx.receipt_file_id),
+          }),
+          reply_markup: tripSlipOwnerKeyboard({
+            txId: tx.id,
+            payerLabel,
+            paymentSource: tx.payment_source,
+            paymentMethod: tx.payment_method,
+            receiptUrl: ownerReceiptUrl,
+          }),
+          silent: true,
+        });
+
+        let mirrorMsgId: number | null = null;
+        const mirror = await mirrors.getByEventId(evt.id);
+        if (mirror) {
+          const mSent = await sendToEventGroupWithRecovery({
+            env,
+            tg,
+            ws,
+            mirror,
+            text: renderTripExpenseSlip({
+              txId: tx.id,
+              amountPaise: tx.amount_paise,
+              category: tx.category,
+              description: tx.description,
+              payerLabel,
+              eventTag: evt.tag,
+              paymentSource: tx.payment_source,
+              paymentMethod: tx.payment_method,
+              splitAmountsPaise: splitAmts,
+              hasReceipt: Boolean(tx.receipt_file_id),
+              forEventGroup: true,
+            }),
+            replyMarkup: tripSlipMirrorKeyboard({ txId: tx.id, hasReceipt: Boolean(tx.receipt_file_id) }),
+            silent: true,
+          });
+          mirrorMsgId = mSent.result?.message_id ?? null;
+        }
+        await ledger.setTransactionMessages(tx.id, sent.result?.message_id ?? null, mirrorMsgId);
+      }
+    }
+
+    await refreshPinnedDashboard(env, tg, ws);
+    await logAuditEvent({
+      env,
+      tg,
+      ws,
+      action: "TX_RESTORE",
+      actorUserId: actor.id,
+      actorLabel,
+      refType: "TX",
+      refId: tx.id,
+      details: `restored ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description})`,
+    });
+    return true;
+  }
+
+  if (refId.startsWith("DEP-")) {
+    const dep = await ledger.getDeposit(refId);
+    if (!dep || dep.is_active === 1) return false;
+    await ledger.setDepositActive(dep.id, dep.event_id, true);
+    const evt = await events.getById(dep.event_id, true);
+    const summary = await ledger.getPoolSummary(dep.event_id);
+    if (evt && ws.supergroup_id && summary) {
+      const card = renderDepositCard({
+        depId: dep.id,
+        eventTag: dep.event_tag,
+        depositorLabel: dep.depositor_label,
+        custodianName: summary.custodianName,
+        paymentMethod: dep.payment_method,
+        amountPaise: dep.amount_paise,
+        upiLeft: summary.upiLeft,
+        cashLeft: summary.cashLeft,
+      });
+      const sent = await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: evt.thread_id,
+        text: card,
+        reply_markup: depositOwnerKeyboard(dep.id, dep.payment_method),
+        silent: true,
+      });
+      const mirror = await mirrors.getByEventId(evt.id);
+      let mId: number | null = null;
+      if (mirror) {
+        const mSent = await sendToEventGroupWithRecovery({ env, tg, ws, mirror, text: card, silent: true });
+        mId = mSent.result?.message_id ?? null;
+      }
+      await ledger.setDepositMessages(dep.id, sent.result?.message_id ?? null, mId);
+    }
+    await logAuditEvent({
+      env,
+      tg,
+      ws,
+      action: "DEPOSIT_RESTORE",
+      actorUserId: actor.id,
+      actorLabel,
+      refType: "DEP",
+      refId: dep.id,
+      details: `restored ${dep.id} (${formatINR(dep.amount_paise)}, ${dep.event_tag})`,
+    });
+    return true;
+  }
+
+  if (refId.startsWith("SWP-")) {
+    const swp = await ledger.getKittySwap(refId);
+    if (!swp || swp.is_active === 1) return false;
+    await ledger.setKittySwapActive(swp.id, true);
+    const evt = await events.getById(swp.event_id, true);
+    const summary = await ledger.getPoolSummary(swp.event_id);
+    if (evt && ws.supergroup_id && summary) {
+      const card = renderKittySwapCard({
+        swapId: swp.id,
+        eventTag: swp.event_tag,
+        fromMethod: swp.from_method,
+        toMethod: swp.to_method,
+        amountPaise: swp.amount_paise,
+        upiLeft: summary.upiLeft,
+        cashLeft: summary.cashLeft,
+      });
+      const sent = await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: evt.thread_id,
+        text: card,
+        reply_markup: swapOwnerKeyboard(swp.id),
+        silent: true,
+      });
+      const mirror = await mirrors.getByEventId(evt.id);
+      let mId: number | null = null;
+      if (mirror) {
+        const mSent = await sendToEventGroupWithRecovery({ env, tg, ws, mirror, text: card, silent: true });
+        mId = mSent.result?.message_id ?? null;
+      }
+      await ledger.setSwapMessages(swp.id, sent.result?.message_id ?? null, mId);
+    }
+    await logAuditEvent({
+      env,
+      tg,
+      ws,
+      action: "KITTY_SWAP_RESTORE",
+      actorUserId: actor.id,
+      actorLabel,
+      refType: "SWP",
+      refId: swp.id,
+      details: `restored ${swp.id} (${formatINR(swp.amount_paise)} ${swp.from_method} -> ${swp.to_method})`,
+    });
+    return true;
+  }
+
+  if (refId.startsWith("ADJ-")) {
+    const adj = await ledger.getBudgetAdjustment(refId);
+    if (!adj || adj.is_active === 1) return false;
+    const newCap = await ledger.toggleBudgetAdjustment(adj, true);
+    const evt = await events.getById(adj.event_id, true);
+    if (evt && ws.supergroup_id) {
+      const card = renderCapAppliedCard({
+        adjId: adj.id,
+        eventTag: adj.event_tag,
+        deltaPaise: adj.actual_delta_paise,
+        prevCap: Math.max(0, newCap - adj.actual_delta_paise),
+        newCap,
+      });
+      const sent = await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: evt.thread_id,
+        text: card,
+        reply_markup: adjustmentOwnerKeyboard(adj.id),
+        silent: true,
+      });
+      await ledger.setAdjustmentMessages(adj.id, sent.result?.message_id ?? null);
+    }
+    await logAuditEvent({
+      env,
+      tg,
+      ws,
+      action: "CAP_RESTORE",
+      actorUserId: actor.id,
+      actorLabel,
+      refType: "ADJ",
+      refId: adj.id,
+      details: `restored cap adjustment ${adj.id} (${adj.event_tag})`,
+    });
+    return true;
+  }
+
+  return false;
+}
+
+export async function handleTxCallbacks(params: {
+  cq: TelegramCallbackQuery;
+  data: string;
+  env: Env;
+  tg: TelegramClient;
+  ctx: ExecutionContext;
+  ws: WorkspaceConfig;
+  actor: UserRecord;
+  actorLabel: string;
+  ownerActor: boolean;
+  activeMirror: EventMirrorRecord | null;
+}): Promise<boolean> {
+  const { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor, activeMirror } = params;
+  const msg = cq.message;
+  const ledger = new LedgerRepo(env.DB);
+  const events = new EventsRepo(env.DB);
+  const mirrors = new MirrorsRepo(env.DB);
+
+  // Split breakdown popup (Allowed in both Owner Vault & Event Group)
+  if (data.startsWith(CB.TX_SPLIT)) {
+    const txId = data.slice(CB.TX_SPLIT.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx) {
+      await tg.answerCallbackQuery(cq.id, "Expense not found.", true);
+      return true;
+    }
+    if (activeMirror && tx.event_id !== activeMirror.event_id) {
+      await tg.answerCallbackQuery(cq.id, "Unavailable.", true);
+      return true;
+    }
+    const splits = await ledger.getTransactionSplits(txId);
+    if (splits.length === 0) {
+      await tg.answerCallbackQuery(cq.id, "No split details.", true);
+      return true;
+    }
+    const total = splits.reduce((acc, s) => acc + s.amount_paise, 0);
+    const lines = splits.map((s) => `${s.display_name}: ${formatINR(s.amount_paise)}`);
+    await tg.answerCallbackQuery(cq.id, `${lines.join("\n")}\nTotal: ${formatINR(total)}`, true);
+    return true;
+  }
+
+  // All mutating TX buttons below are strictly OWNER ONLY
+  const isTxMutating =
+    data.startsWith(CB.TX_CAT_OPEN) ||
+    data.startsWith(CB.TX_CAT_SET) ||
+    data.startsWith(CB.TX_CAT_BACK) ||
+    data.startsWith(CB.TX_METHOD) ||
+    data.startsWith(CB.TX_PAYER_CYC) ||
+    data.startsWith(CB.TX_PAYER_SET) ||
+    data.startsWith(CB.TX_SOURCE) ||
+    data.startsWith(CB.TX_UNDO) ||
+    data.startsWith(CB.TX_RESTORE) ||
+    data.startsWith(CB.TX_APPROVE) ||
+    data.startsWith(CB.TX_REJECT);
+
+  if (!isTxMutating) return false;
+
+  if (!ownerActor || !msg) {
+    await tg.answerCallbackQuery(cq.id, "Only the trip admin can edit expenses.", true);
+    return true;
+  }
+
+  // Category 3x3 Picker Open
+  if (data.startsWith(CB.TX_CAT_OPEN)) {
+    const txId = data.slice(CB.TX_CAT_OPEN.length);
+    await tg.safeEditReplyMarkup({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      reply_markup: categoryPickerKeyboard(txId),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // Category 3x3 Picker Cancel / Back
+  if (data.startsWith(CB.TX_CAT_BACK)) {
+    const txId = data.slice(CB.TX_CAT_BACK.length);
+    const tx = await ledger.getTransaction(txId);
+    if (tx) await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // Category Set
+  if (data.startsWith(CB.TX_CAT_SET)) {
+    const rest = data.slice(CB.TX_CAT_SET.length);
+    const [txId, cat] = rest.split(":");
+    if (!txId || !cat || !isValidCategory(cat)) {
+      await tg.answerCallbackQuery(cq.id, "Invalid category.", true);
+      return true;
+    }
+    await ledger.updateTransactionCategory(txId, cat);
+    const tx = await ledger.getTransaction(txId);
+    if (tx) {
+      await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+      ctx.waitUntil(
+        Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          checkAndAlertCategoryBudget({
+            env,
+            tg,
+            ws,
+            ownerUserId: actor.id,
+            category: cat,
+            expenseDate: tx.expense_date,
+          }),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_EDIT",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: tx.id,
+            details: `changed ${tx.id} category to ${cat}`,
+          }),
+        ])
+      );
+    }
+    await tg.answerCallbackQuery(cq.id, `Category: ${cat}`);
+    return true;
+  }
+
+  // Personal Payment Method Toggle (UPI <-> CASH)
+  if (data.startsWith(CB.TX_METHOD)) {
+    const txId = data.slice(CB.TX_METHOD.length);
+    const nextMethod = await ledger.togglePersonalPaymentMethod(txId);
+    const tx = await ledger.getTransaction(txId);
+    if (!nextMethod || !tx) {
+      await tg.answerCallbackQuery(cq.id, "Expense not found.", true);
+      return true;
+    }
+    await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+    await tg.answerCallbackQuery(cq.id, `Method: ${nextMethod}`);
+    ctx.waitUntil(
+      logAuditEvent({
+        env,
+        tg,
+        ws,
+        action: "TX_EDIT",
+        actorUserId: actor.id,
+        actorLabel,
+        refType: "TX",
+        refId: tx.id,
+        details: `switched ${tx.id} method to ${nextMethod}`,
+      })
+    );
+    return true;
+  }
+
+  // Trip Payer Cycle (<=5 members cycles directly; >5 opens 2-column picker)
+  if (data.startsWith(CB.TX_PAYER_CYC)) {
+    const txId = data.slice(CB.TX_PAYER_CYC.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || !tx.event_id) {
+      await tg.answerCallbackQuery(cq.id, "Expense not found.", true);
+      return true;
+    }
+    const members = await events.listActiveParticipants(tx.event_id);
+    if (members.length <= 1) {
+      await tg.answerCallbackQuery(cq.id, "Add more members with /member add first.", true);
+      return true;
+    }
+    if (members.length > 5) {
+      await tg.safeEditReplyMarkup({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        reply_markup: payerPickerKeyboard(tx.id, members),
+      });
+      await tg.answerCallbackQuery(cq.id, "Select payer");
+      return true;
+    }
+
+    const idx = members.findIndex((m) => m.id === tx.paid_by_participant_id);
+    const nextMember = members[(idx + 1) % members.length];
+    await ledger.updateTripPayer(tx.id, tx.event_id, nextMember.id, tx.approval_status === "APPROVED");
+    const updated = await ledger.getTransaction(tx.id);
+    if (updated) {
+      await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
+    }
+    await tg.answerCallbackQuery(cq.id, `Paid by: ${nextMember.display_name}`);
+    ctx.waitUntil(
+      logAuditEvent({
+        env,
+        tg,
+        ws,
+        action: "TX_EDIT",
+        actorUserId: actor.id,
+        actorLabel,
+        refType: "TX",
+        refId: tx.id,
+        details: `switched ${tx.id} payer to ${nextMember.display_name}`,
+      })
+    );
+    return true;
+  }
+
+  // Trip Payer Picker Select (for >5 members)
+  if (data.startsWith(CB.TX_PAYER_SET)) {
+    const [txId, pidStr] = data.slice(CB.TX_PAYER_SET.length).split(":");
+    const pid = Number.parseInt(pidStr, 10);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || !tx.event_id || !Number.isInteger(pid)) {
+      await tg.answerCallbackQuery(cq.id, "Invalid payer.", true);
+      return true;
+    }
+    await ledger.updateTripPayer(tx.id, tx.event_id, pid, tx.approval_status === "APPROVED");
+    const updated = await ledger.getTransaction(tx.id);
+    if (updated) {
+      await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
+    }
+    await tg.answerCallbackQuery(cq.id, `Paid by: ${updated?.payer_label || "Updated"}`);
+    return true;
+  }
+
+  // Trip Source Cycle: Out of Pocket -> Kitty (UPI) -> Kitty (Cash) -> Out of Pocket
+  if (data.startsWith(CB.TX_SOURCE)) {
+    const txId = data.slice(CB.TX_SOURCE.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || !tx.event_id) {
+      await tg.answerCallbackQuery(cq.id, "Expense not found.", true);
+      return true;
+    }
+
+    let nextSource: PaymentSource;
+    let nextMethod: PaymentMethod;
+    if (tx.payment_source === "PERSONAL") {
+      nextSource = "KITTY";
+      nextMethod = "UPI";
+    } else if (tx.payment_method === "UPI") {
+      nextSource = "KITTY";
+      nextMethod = "CASH";
+    } else {
+      nextSource = "PERSONAL";
+      nextMethod = "UPI";
+    }
+
+    await ledger.cycleTripSource(tx.id, tx.event_id, nextSource, nextMethod, tx.approval_status === "APPROVED");
+    const updated = await ledger.getTransaction(tx.id);
+    if (updated) {
+      await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
+    }
+    const label = nextSource === "KITTY" ? `Kitty (${nextMethod})` : "Out of Pocket";
+    await tg.answerCallbackQuery(cq.id, `Source: ${label}`);
+
+    if (nextSource === "KITTY" && tx.approval_status === "APPROVED") {
+      const evt = await events.getById(tx.event_id);
+      if (evt) {
+        ctx.waitUntil(
+          checkAndPromptExpenseShortfall({
+            env,
+            tg,
+            ws,
+            event: evt,
+            txId: tx.id,
+            txAmountPaise: tx.amount_paise,
+            method: nextMethod === "CASH" ? "CASH" : "UPI",
+          })
+        );
+      }
+    }
+    return true;
+  }
+
+  // Collab Verification: Confirm & Publish (M40 -> M18 + Mirror Full Slip)
+  if (data.startsWith(CB.TX_APPROVE)) {
+    const txId = data.slice(CB.TX_APPROVE.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || !tx.event_id) {
+      await tg.answerCallbackQuery(cq.id, "Submission not found.", true);
+      return true;
+    }
+    const changed = await ledger.approvePendingTransaction(tx.id, tx.event_id);
+    if (!changed) {
+      await tg.answerCallbackQuery(cq.id, "Already processed.", true);
+      return true;
+    }
+
+    const approved = await ledger.getTransaction(tx.id);
+    if (approved) {
+      await renderAndSyncTxCard({ env, tg, ws, tx: approved, chatId: msg.chat.id, messageId: msg.message_id });
+      const evt = await events.getById(tx.event_id);
+      ctx.waitUntil(
+        (async () => {
+          await refreshPinnedDashboard(env, tg, ws);
+          await logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_APPROVE",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: approved.id,
+            details: `approved ${approved.id} (${formatINR(approved.amount_paise)}, ${approved.description}, ${approved.event_tag})`,
+          });
+          if (approved.payment_source === "KITTY" && evt) {
+            await checkAndPromptExpenseShortfall({
+              env,
+              tg,
+              ws,
+              event: evt,
+              txId: approved.id,
+              txAmountPaise: approved.amount_paise,
+              method: approved.payment_method === "CASH" ? "CASH" : "UPI",
+            });
+          }
+        })()
+      );
+    }
+    await tg.answerCallbackQuery(cq.id, "Approved & published");
+    return true;
+  }
+
+  // Collab Verification: Reject (M40 deleted, Event Group ack edited to Declined)
+  if (data.startsWith(CB.TX_REJECT)) {
+    const txId = data.slice(CB.TX_REJECT.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || !tx.event_id) {
+      await tg.answerCallbackQuery(cq.id, "Submission not found.", true);
+      return true;
+    }
+    const changed = await ledger.rejectPendingTransaction(tx.id);
+    if (!changed) {
+      await tg.answerCallbackQuery(cq.id, "Already processed.", true);
+      return true;
+    }
+
+    await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Declined · ${escapeHTML(tx.id)}</i>`);
+    const mirror = await mirrors.getByEventId(tx.event_id);
+    if (mirror && tx.mirror_message_id) {
+      await editMirroredCard({
+        tg,
+        mirror,
+        mirrorMessageId: tx.mirror_message_id,
+        text: `<i>Declined · ${escapeHTML(formatINR(tx.amount_paise))} — ${escapeHTML(tx.description)} (submitted by ${escapeHTML(tx.creator_first_name)})</i>`,
+      });
+    }
+    await tg.answerCallbackQuery(cq.id, "Submission declined");
+    ctx.waitUntil(
+      logAuditEvent({
+        env,
+        tg,
+        ws,
+        action: "TX_REJECT",
+        actorUserId: actor.id,
+        actorLabel,
+        refType: "TX",
+        refId: tx.id,
+        details: `declined ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description})`,
+      })
+    );
+    return true;
+  }
+
+  // Card Deletion on Undo + Sounded Audit Log Restore Button (M43)
+  if (data.startsWith(CB.TX_UNDO)) {
+    const txId = data.slice(CB.TX_UNDO.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || tx.is_active === 0) {
+      await tg.answerCallbackQuery(cq.id, "Already removed.", true);
+      return true;
+    }
+
+    await ledger.setTransactionActive(tx.id, tx.event_id, false);
+    await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Removed · ${escapeHTML(tx.id)}</i>`);
+
+    if (tx.event_id && tx.mirror_message_id) {
+      const mirror = await mirrors.getByEventId(tx.event_id);
+      if (mirror) {
+        await deleteOrRedactMirroredCard({
+          tg,
+          mirror,
+          mirrorMessageId: tx.mirror_message_id,
+          fallbackHtml: `<i>Removed · ${escapeHTML(tx.id)}</i>`,
+        });
+      }
+    }
+
+    await tg.answerCallbackQuery(cq.id, "Removed (Restore in Audit Log)");
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_UNDO",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TX",
+          refId: tx.id,
+          includeRestore: true,
+          details: `removed ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description}, ${tx.event_tag || "Personal"})`,
+        }),
+      ])
+    );
+    return true;
+  }
+
+  // Restore from Audit Log card (M43)
+  if (data.startsWith(CB.TX_RESTORE)) {
+    const txId = data.slice(CB.TX_RESTORE.length);
+    const ok = await restoreEntityById({ env, tg, ws, actor, actorLabel, refId: txId });
+    if (ok) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: `${msg.text || `Restored ${txId}`}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Expense restored");
+    } else {
+      await tg.answerCallbackQuery(cq.id, "Already active or not found.", true);
+    }
+    return true;
+  }
+
+  return false;
+}

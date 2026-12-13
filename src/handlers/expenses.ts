@@ -1,0 +1,586 @@
+import { SHORTFALL_TTL_SECONDS } from "../config/constants";
+import { ActionsRepo } from "../db/actions";
+import { EventsRepo } from "../db/events";
+import { LedgerRepo } from "../db/ledger";
+import { MirrorsRepo } from "../db/mirrors";
+import { UsersRepo } from "../db/users";
+import { displayHandle, formatINR } from "../domain/money";
+import { parseExpenseString } from "../domain/parser";
+import { logAuditEvent } from "../services/audit";
+import { checkAndAlertCategoryBudget, refreshPinnedDashboard } from "../services/dashboard";
+import { sendToEventGroupWithRecovery } from "../services/mirror";
+import { getOwnerId } from "../services/security";
+import { TelegramClient } from "../services/telegram";
+import { Env } from "../types/env";
+import { EventMirrorRecord, EventRecord, KittyMethod, WorkspaceConfig } from "../types/domain";
+import { TelegramMessage } from "../types/telegram";
+import {
+  renderCollabPendingAck,
+  renderExpenseShortfallCard,
+  renderPersonalExpenseSlip,
+  renderTripExpenseSlip,
+} from "../ui/cards";
+import { escapeHTML } from "../ui/html";
+import {
+  expenseShortfallKeyboard,
+  personalSlipKeyboard,
+  tripSlipMirrorKeyboard,
+  tripSlipOwnerKeyboard,
+} from "../ui/keyboards";
+
+export async function checkAndPromptExpenseShortfall(params: {
+  env: Env;
+  tg: TelegramClient;
+  ws: WorkspaceConfig;
+  event: EventRecord;
+  txId: string;
+  txAmountPaise: number;
+  method: KittyMethod;
+}): Promise<void> {
+  const { env, tg, ws, event, txId, txAmountPaise, method } = params;
+  if (!ws.supergroup_id) return;
+
+  const ownerTgId = getOwnerId(env);
+  if (!ownerTgId) return;
+
+  const ledger = new LedgerRepo(env.DB);
+  const summary = await ledger.getPoolSummary(event.id);
+  if (!summary) return;
+
+  const currentBucket = method === "CASH" ? summary.cashLeft : summary.upiLeft;
+  if (currentBucket >= 0) return;
+
+  const availableBefore = currentBucket + txAmountPaise;
+  const shortfallPaise = Math.min(txAmountPaise, Math.abs(currentBucket));
+  const kittyPortionPaise = Math.max(0, txAmountPaise - shortfallPaise);
+
+  const actions = new ActionsRepo(env.DB);
+  const token = await actions.stagePendingAction({
+    prefix: "ACT",
+    actionType: "SHORTFALL",
+    actorTelegramId: ownerTgId,
+    ttlSeconds: SHORTFALL_TTL_SECONDS,
+    payload: {
+      kind: "EXPENSE",
+      eventId: event.id,
+      txId,
+      method,
+      kittyPortionPaise,
+      shortfallPaise,
+    },
+  });
+
+  const custodianId = event.custodian_participant_id ?? 0;
+  await tg.sendMessage({
+    chat_id: ws.supergroup_id,
+    message_thread_id: event.thread_id,
+    text: renderExpenseShortfallCard({
+      txId,
+      method,
+      txAmountPaise,
+      availableBeforePaise: availableBefore,
+      shortfallPaise,
+    }),
+    reply_markup: expenseShortfallKeyboard({
+      token,
+      shortfallPaise,
+      custodianId,
+      custodianName: summary.custodianName,
+    }),
+    silent: false, // Sounded prompt so owner resolves immediately if desired
+  });
+}
+
+// Slashless natural logging — strictly Zone 1 (Owner Private Vault: Personal topic, DM, or #Event topic)
+export async function handleExpenseMessage(
+  msg: TelegramMessage,
+  env: Env,
+  tg: TelegramClient,
+  ctx: ExecutionContext,
+  ws: WorkspaceConfig
+): Promise<Response> {
+  if (!msg.from || !msg.text) return new Response("OK");
+
+  const threadId = msg.message_thread_id;
+
+  // Never parse expenses inside read-only utility topics
+  if (
+    threadId !== undefined &&
+    (threadId === ws.topic_dashboard ||
+      threadId === ws.topic_receipts ||
+      threadId === ws.topic_audit_log ||
+      threadId === ws.topic_reminders)
+  ) {
+    return new Response("OK");
+  }
+
+  const isPersonalTopic = msg.chat.type === "private" || (ws.topic_personal !== null && threadId === ws.topic_personal);
+  const parsed = parseExpenseString(msg.text, { strictChatFilter: !isPersonalTopic });
+
+  if (!parsed.isExpenseCandidate) return new Response("OK");
+
+  if (parsed.isAmbiguous) {
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: `<b>Couldn't Parse Expense</b>\nTry <code>450 petrol</code>, <code>2 shawarma 240</code>, <code>1.5k shoes upi</code>, or <code>yesterday 300 cab</code>.`,
+    });
+  }
+
+  const users = new UsersRepo(env.DB);
+  const events = new EventsRepo(env.DB);
+  const ledger = new LedgerRepo(env.DB);
+  const mirrors = new MirrorsRepo(env.DB);
+
+  const owner = await users.syncUser(msg.from);
+  const ownerHandle = displayHandle(owner.username, owner.first_name);
+
+  // Resolve scope: explicit #Tag > current #Event topic > Personal
+  let targetEvent: EventRecord | null = null;
+  let isPersonal = isPersonalTopic;
+
+  if (parsed.tag) {
+    targetEvent = await events.getByTag(parsed.tag);
+    if (!targetEvent) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: `<b>Trip Not Found</b>\nNo active trip matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> first.`,
+      });
+    }
+    isPersonal = false;
+  } else if (!isPersonalTopic && threadId) {
+    targetEvent = await events.getByThreadId(threadId);
+    if (!targetEvent) return new Response("OK");
+    isPersonal = false;
+  }
+
+  // Personal expense path
+  if (isPersonal || !targetEvent) {
+    const { txId } = await ledger.recordExpenseAtomic({
+      eventId: null,
+      paidByParticipantId: null,
+      createdByUserId: owner.id,
+      paymentSource: "PERSONAL",
+      paymentMethod: parsed.paymentMethod,
+      amountPaise: parsed.amountPaise,
+      category: parsed.category,
+      description: parsed.description,
+      isPersonal: true,
+      expenseDate: parsed.expenseDate,
+      splitParticipantIds: [],
+      sourceChatId: String(msg.chat.id),
+      sourceThreadId: threadId,
+    });
+
+    const sent = await tg.sendMessage({
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: renderPersonalExpenseSlip({
+        txId,
+        amountPaise: parsed.amountPaise,
+        category: parsed.category,
+        description: parsed.description,
+        paymentMethod: parsed.paymentMethod,
+        expenseDate: parsed.expenseDate,
+        hasReceipt: false,
+      }),
+      reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod),
+      silent: true,
+    });
+
+    ctx.waitUntil(
+      (async () => {
+        if (sent.ok && sent.result?.message_id) {
+          await ledger.setTransactionMessages(txId, sent.result.message_id);
+        }
+        await Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          checkAndAlertCategoryBudget({
+            env,
+            tg,
+            ws,
+            ownerUserId: owner.id,
+            category: parsed.category,
+            expenseDate: parsed.expenseDate,
+          }),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_CREATE",
+            actorUserId: owner.id,
+            actorLabel: ownerHandle,
+            refType: "TX",
+            refId: txId,
+            details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, Personal · ${parsed.paymentMethod})`,
+          }),
+        ]);
+      })()
+    );
+
+    return new Response("OK");
+  }
+
+  // Trip expense path (Owner private #Event topic)
+  const ownerParticipant = await events.ensureUserParticipant(targetEvent.id, owner);
+
+  // Resolve payer (by:alias / @alias paid -> default Owner)
+  let payer = ownerParticipant;
+  if (parsed.payerAlias) {
+    const found = await events.findParticipantByAliasOrName(targetEvent.id, parsed.payerAlias);
+    if (!found) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: `<b>Member Not Found</b>\nNo participant matched <code>${escapeHTML(parsed.payerAlias)}</code> in <code>${escapeHTML(targetEvent.tag)}</code>. Add them with <code>/member add ${escapeHTML(parsed.payerAlias)}</code>.`,
+      });
+    }
+    payer = found;
+  }
+
+  // Resolve split participants
+  let splitIds: number[] = [];
+  if (parsed.targetAliases.length > 0) {
+    const resolved = await events.findParticipantsByAliases(targetEvent.id, parsed.targetAliases);
+    const resolvedAliasSet = new Set(resolved.map((p) => p.alias));
+    const missing = parsed.targetAliases.filter((a) => !resolvedAliasSet.has(a));
+    if (missing.length > 0) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: `<b>Unknown Member</b>\n${escapeHTML(missing.map((m) => `@${m}`).join(", "))} not in <code>${escapeHTML(targetEvent.tag)}</code>. Add with <code>/member add ...</code>.`,
+      });
+    }
+    const idSet = new Set<number>(resolved.map((p) => p.id));
+    if (!parsed.excludePayer) idSet.add(payer.id);
+    splitIds = [...idSet];
+  } else {
+    const allMembers = await events.listActiveParticipants(targetEvent.id);
+    splitIds = allMembers.map((m) => m.id);
+    if (!splitIds.includes(payer.id)) splitIds.push(payer.id);
+  }
+
+  const effectiveMethod = parsed.paymentSource === "KITTY" && parsed.paymentMethod === "CARD" ? "UPI" : parsed.paymentMethod;
+
+  const { txId, splits } = await ledger.recordExpenseAtomic({
+    eventId: targetEvent.id,
+    paidByParticipantId: payer.id,
+    createdByUserId: owner.id,
+    paymentSource: parsed.paymentSource,
+    paymentMethod: effectiveMethod,
+    amountPaise: parsed.amountPaise,
+    category: parsed.category,
+    description: parsed.description,
+    isPersonal: false,
+    expenseDate: parsed.expenseDate,
+    approvalStatus: "APPROVED",
+    splitParticipantIds: splitIds,
+    sourceChatId: String(msg.chat.id),
+    sourceThreadId: targetEvent.thread_id,
+  });
+
+  const splitAmounts = splits.map((s) => s.amountPaise);
+  const slipText = renderTripExpenseSlip({
+    txId,
+    amountPaise: parsed.amountPaise,
+    category: parsed.category,
+    description: parsed.description,
+    payerLabel: payer.display_name,
+    eventTag: targetEvent.tag,
+    paymentSource: parsed.paymentSource,
+    paymentMethod: effectiveMethod,
+    splitAmountsPaise: splitAmounts,
+    hasReceipt: false,
+  });
+
+  const sent = await tg.sendMessage({
+    chat_id: ws.supergroup_id || msg.chat.id,
+    message_thread_id: targetEvent.thread_id,
+    text: slipText,
+    reply_markup: tripSlipOwnerKeyboard({
+      txId,
+      payerLabel: payer.display_name,
+      paymentSource: parsed.paymentSource,
+      paymentMethod: effectiveMethod,
+    }),
+    silent: true,
+  });
+
+  const mirror = await mirrors.getByEventId(targetEvent.id);
+  ctx.waitUntil(
+    (async () => {
+      let mirrorMsgId: number | null = null;
+      if (mirror) {
+        const mSent = await sendToEventGroupWithRecovery({
+          env,
+          tg,
+          ws,
+          mirror,
+          text: renderTripExpenseSlip({
+            txId,
+            amountPaise: parsed.amountPaise,
+            category: parsed.category,
+            description: parsed.description,
+            payerLabel: payer.display_name,
+            eventTag: targetEvent!.tag,
+            paymentSource: parsed.paymentSource,
+            paymentMethod: effectiveMethod,
+            splitAmountsPaise: splitAmounts,
+            hasReceipt: false,
+            forEventGroup: true,
+          }),
+          replyMarkup: tripSlipMirrorKeyboard({ txId, hasReceipt: false }),
+          silent: true,
+        });
+        if (mSent.ok && mSent.result?.message_id) mirrorMsgId = mSent.result.message_id;
+      }
+
+      await ledger.setTransactionMessages(txId, sent.result?.message_id ?? null, mirrorMsgId);
+
+      const tasks: Promise<unknown>[] = [
+        refreshPinnedDashboard(env, tg, ws),
+        checkAndAlertCategoryBudget({
+          env,
+          tg,
+          ws,
+          ownerUserId: owner.id,
+          category: parsed.category,
+          expenseDate: parsed.expenseDate,
+        }),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_CREATE",
+          actorUserId: owner.id,
+          actorLabel: ownerHandle,
+          refType: "TX",
+          refId: txId,
+          details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${targetEvent!.tag})`,
+        }),
+      ];
+
+      if (parsed.paymentSource === "KITTY") {
+        tasks.push(
+          checkAndPromptExpenseShortfall({
+            env,
+            tg,
+            ws,
+            event: targetEvent!,
+            txId,
+            txAmountPaise: parsed.amountPaise,
+            method: effectiveMethod === "CASH" ? "CASH" : "UPI",
+          })
+        );
+      }
+      await Promise.all(tasks);
+    })()
+  );
+
+  return new Response("OK");
+}
+
+// /add inside Event Group Chat (Collab Verification Gate for friends; Instant Auto-Approve for Owner)
+export async function handleEventGroupAddCommand(params: {
+  msg: TelegramMessage;
+  body: string;
+  env: Env;
+  tg: TelegramClient;
+  ctx: ExecutionContext;
+  ws: WorkspaceConfig;
+  mirror: EventMirrorRecord;
+  isOwnerActor: boolean;
+}): Promise<Response> {
+  const { msg, body, env, tg, ctx, ws, mirror, isOwnerActor } = params;
+  if (!msg.from) return new Response("OK");
+
+  if (!isOwnerActor && mirror.mode !== "COLLAB") {
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      text: `<i>Read-Only mode is active. Only the trip admin can log expenses right now.</i>`,
+    });
+  }
+
+  const parsed = parseExpenseString(body, { strictChatFilter: false });
+  if (!parsed.isExpenseCandidate || parsed.isAmbiguous) {
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      text: `Syntax: <code>/add 1200 dinner</code> or <code>/add 500 fuel @jo @viz</code>`,
+    });
+  }
+
+  const users = new UsersRepo(env.DB);
+  const events = new EventsRepo(env.DB);
+  const ledger = new LedgerRepo(env.DB);
+
+  const event = await events.getById(mirror.event_id);
+  if (!event || !ws.supergroup_id) return new Response("OK");
+
+  const actorUser = await users.syncUser(msg.from);
+  const actorParticipant = isOwnerActor
+    ? await events.ensureUserParticipant(event.id, actorUser)
+    : await events.ensurePendingUserParticipant(event.id, actorUser);
+
+  let payer = actorParticipant;
+  if (parsed.payerAlias) {
+    const found = await events.findParticipantByAliasOrName(event.id, parsed.payerAlias);
+    if (found) payer = found;
+  }
+
+  let splitIds: number[] = [];
+  if (parsed.targetAliases.length > 0) {
+    const resolved = await events.findParticipantsByAliases(event.id, parsed.targetAliases);
+    if (resolved.length > 0) {
+      const idSet = new Set<number>(resolved.map((p) => p.id));
+      if (!parsed.excludePayer) idSet.add(payer.id);
+      splitIds = [...idSet];
+    }
+  }
+  if (splitIds.length === 0) {
+    const all = await events.listActiveParticipants(event.id);
+    splitIds = all.map((m) => m.id);
+    if (!splitIds.includes(payer.id)) splitIds.push(payer.id);
+  }
+
+  const effectiveMethod = parsed.paymentSource === "KITTY" && parsed.paymentMethod === "CARD" ? "UPI" : parsed.paymentMethod;
+  const approvalStatus = isOwnerActor ? "APPROVED" : "PENDING";
+
+  const { txId, splits } = await ledger.recordExpenseAtomic({
+    eventId: event.id,
+    paidByParticipantId: payer.id,
+    createdByUserId: actorUser.id,
+    paymentSource: parsed.paymentSource,
+    paymentMethod: effectiveMethod,
+    amountPaise: parsed.amountPaise,
+    category: parsed.category,
+    description: parsed.description,
+    isPersonal: false,
+    expenseDate: parsed.expenseDate,
+    approvalStatus,
+    splitParticipantIds: splitIds,
+    sourceChatId: ws.supergroup_id,
+    sourceThreadId: event.thread_id,
+  });
+
+  const splitAmounts = splits.map((s) => s.amountPaise);
+
+  if (isOwnerActor) {
+    // Owner fast-track: auto-approved, post full slip in Event Group AND private #Event topic
+    const mirrorSent = await tg.sendMessage({
+      chat_id: msg.chat.id,
+      text: renderTripExpenseSlip({
+        txId,
+        amountPaise: parsed.amountPaise,
+        category: parsed.category,
+        description: parsed.description,
+        payerLabel: payer.display_name,
+        eventTag: event.tag,
+        paymentSource: parsed.paymentSource,
+        paymentMethod: effectiveMethod,
+        splitAmountsPaise: splitAmounts,
+        hasReceipt: false,
+        forEventGroup: true,
+      }),
+      reply_markup: tripSlipMirrorKeyboard({ txId, hasReceipt: false }),
+      silent: true,
+    });
+
+    const privSent = await tg.sendMessage({
+      chat_id: ws.supergroup_id,
+      message_thread_id: event.thread_id,
+      text: renderTripExpenseSlip({
+        txId,
+        amountPaise: parsed.amountPaise,
+        category: parsed.category,
+        description: parsed.description,
+        payerLabel: payer.display_name,
+        eventTag: event.tag,
+        paymentSource: parsed.paymentSource,
+        paymentMethod: effectiveMethod,
+        splitAmountsPaise: splitAmounts,
+        hasReceipt: false,
+      }),
+      reply_markup: tripSlipOwnerKeyboard({
+        txId,
+        payerLabel: payer.display_name,
+        paymentSource: parsed.paymentSource,
+        paymentMethod: effectiveMethod,
+      }),
+      silent: true,
+    });
+
+    ctx.waitUntil(
+      (async () => {
+        await ledger.setTransactionMessages(txId, privSent.result?.message_id ?? null, mirrorSent.result?.message_id ?? null);
+        await refreshPinnedDashboard(env, tg, ws);
+        await logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_CREATE",
+          actorUserId: actorUser.id,
+          actorLabel: actorParticipant.display_name,
+          refType: "TX",
+          refId: txId,
+          details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${event.tag}) via Event Group`,
+        });
+        if (parsed.paymentSource === "KITTY") {
+          await checkAndPromptExpenseShortfall({
+            env,
+            tg,
+            ws,
+            event,
+            txId,
+            txAmountPaise: parsed.amountPaise,
+            method: effectiveMethod === "CASH" ? "CASH" : "UPI",
+          });
+        }
+      })()
+    );
+    return new Response("OK");
+  }
+
+  // Friend Collab Submission -> Pending Ack in Event Group + Sounded Verification Card (M40) in Private #Event Topic
+  const ackSent = await tg.sendMessage({
+    chat_id: msg.chat.id,
+    text: renderCollabPendingAck({
+      txId,
+      amountPaise: parsed.amountPaise,
+      description: parsed.description,
+      submitterLabel: actorParticipant.display_name,
+    }),
+    silent: true,
+  });
+
+  const verifySent = await tg.sendMessage({
+    chat_id: ws.supergroup_id,
+    message_thread_id: event.thread_id,
+    text: renderTripExpenseSlip({
+      txId,
+      amountPaise: parsed.amountPaise,
+      category: parsed.category,
+      description: parsed.description,
+      payerLabel: payer.display_name,
+      eventTag: event.tag,
+      paymentSource: parsed.paymentSource,
+      paymentMethod: effectiveMethod,
+      splitAmountsPaise: splitAmounts,
+      hasReceipt: false,
+      pendingSubmitter: actorParticipant.display_name,
+    }),
+    reply_markup: tripSlipOwnerKeyboard({
+      txId,
+      payerLabel: payer.display_name,
+      paymentSource: parsed.paymentSource,
+      paymentMethod: effectiveMethod,
+      pendingApproval: true,
+    }),
+    silent: false, // Sounded verification alert for Owner
+  });
+
+  ctx.waitUntil(
+    ledger.setTransactionMessages(txId, verifySent.result?.message_id ?? null, ackSent.result?.message_id ?? null)
+  );
+  return new Response("OK");
+}

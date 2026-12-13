@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env*
+!.env.example
+!.dev.vars.example
+dist/
+*packed*.txt
+*.zip
+.DS_Store
+Thumbs.db

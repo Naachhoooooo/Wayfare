@@ -1,0 +1,392 @@
+import { CB } from "../../config/constants";
+import { ActionsRepo } from "../../db/actions";
+import { EventsRepo } from "../../db/events";
+import { LedgerRepo } from "../../db/ledger";
+import { MirrorsRepo } from "../../db/mirrors";
+import { RemindersRepo } from "../../db/reminders";
+import { UsersRepo } from "../../db/users";
+import { WorkspaceRepo } from "../../db/workspace";
+import { buildPersonalCsv } from "../../domain/csv";
+import { formatINR } from "../../domain/money";
+import { logAuditEvent } from "../../services/audit";
+import { refreshPinnedDashboard } from "../../services/dashboard";
+import { sendToEventGroupWithRecovery } from "../../services/mirror";
+import { TelegramClient } from "../../services/telegram";
+import { Env } from "../../types/env";
+import { Tone, UserRecord, WorkspaceConfig } from "../../types/domain";
+import { TelegramCallbackQuery } from "../../types/telegram";
+import {
+  renderCapAppliedCard,
+  renderPeriodSummaryCard,
+  renderToneSettingsCard,
+  renderTopicOnboardingCard,
+  renderWipedEventCard,
+} from "../../ui/cards";
+import { escapeHTML, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
+import {
+  adjustmentOwnerKeyboard,
+  periodSummaryKeyboard,
+  toneSelectorKeyboard,
+  topicOnboardingKeyboard,
+  undoWipeKeyboard,
+} from "../../ui/keyboards";
+import { voiceLine } from "../../ui/tones";
+
+export async function handleSettingsAndDashboardCallbacks(params: {
+  cq: TelegramCallbackQuery;
+  data: string;
+  env: Env;
+  tg: TelegramClient;
+  ctx: ExecutionContext;
+  ws: WorkspaceConfig;
+  actor: UserRecord;
+  actorLabel: string;
+  ownerActor: boolean;
+}): Promise<boolean> {
+  const { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor } = params;
+  const msg = cq.message;
+  if (!ownerActor || !msg) return false;
+
+  const actions = new ActionsRepo(env.DB);
+  const events = new EventsRepo(env.DB);
+  const ledger = new LedgerRepo(env.DB);
+  const mirrors = new MirrorsRepo(env.DB);
+  const reminders = new RemindersRepo(env.DB);
+  const users = new UsersRepo(env.DB);
+  const wsRepo = new WorkspaceRepo(env.DB);
+
+  // Dashboard buttons
+  if (data === CB.DASH_REF) {
+    await refreshPinnedDashboard(env, tg, ws);
+    await tg.answerCallbackQuery(cq.id, "Dashboard refreshed");
+    return true;
+  }
+
+  if (data === CB.DASH_MONTH || data === CB.VIEW_MONTH || data === CB.VIEW_WEEK) {
+    const isWeek = data === CB.VIEW_WEEK;
+    const ym = istYearMonth();
+    const startDate = isWeek ? istDateString(-6) : `${ym}-01`;
+    const endDate = isWeek ? istDateString(0) : `${ym}-31`;
+    const { totalPaise, entries } = await ledger.getPersonalPeriodEntries(startDate, endDate);
+    const text = renderPeriodSummaryCard({
+      title: isWeek ? "Last 7 Days" : "Monthly Personal Spend",
+      subtitle: isWeek ? `${startDate.slice(5)} – ${endDate.slice(5)}` : formatYearMonthShort(ym),
+      totalPaise,
+      entries,
+    });
+    if (data === CB.DASH_MONTH) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: ws.topic_personal ?? msg.message_thread_id,
+        text,
+        reply_markup: periodSummaryKeyboard(),
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: periodSummaryKeyboard(),
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  if (data === CB.DASH_TRIPS) {
+    const active = await events.listActive();
+    const text =
+      active.length > 0
+        ? `<b>Active Trips (${active.length})</b>\n<blockquote>${active.map((e) => `• <code>${escapeHTML(e.tag)}</code> — Cap: <code>${escapeHTML(formatINR(e.target_budget_paise))}</code>`).join("\n")}</blockquote>`
+        : `<i>No active trips. Create any #Topic to start one.</i>`;
+    await tg.answerCallbackQuery(cq.id);
+    await tg.sendMessage({
+      chat_id: msg.chat.id,
+      message_thread_id: msg.message_thread_id,
+      text,
+      silent: true,
+    });
+    return true;
+  }
+
+  if (data === CB.DASH_CSV) {
+    const ym = istYearMonth();
+    const rows = await ledger.exportPersonalMonthRows(actor.id, ym);
+    const total = rows.reduce((a, r) => a + (r.owner_share_paise ?? r.amount_paise), 0);
+    await tg.sendTextFile({
+      chat_id: msg.chat.id,
+      message_thread_id: ws.topic_personal ?? msg.message_thread_id,
+      filename: `wayfare-personal-${ym}.csv`,
+      content: buildPersonalCsv(rows),
+      caption: `<b>Export Ready</b> · <code>${escapeHTML(formatYearMonthShort(ym))}</code>\n<blockquote><b>Rows:</b> <code>${rows.length}</code> · <b>Total:</b> <code>${escapeHTML(formatINR(total))}</code></blockquote>`,
+      silent: true,
+    });
+    await tg.answerCallbackQuery(cq.id, "CSV sent");
+    return true;
+  }
+
+  // Cancel any pending confirm or pairing card
+  if (data.startsWith(CB.CANCEL)) {
+    const token = data.slice(CB.CANCEL.length);
+    await actions.deletePendingAction(token);
+    await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Action cancelled.</i>`);
+    await tg.answerCallbackQuery(cq.id, "Cancelled");
+    return true;
+  }
+
+  // Confirm 60s Gate (CAP, WIPE, HARDWIPE) — Atomic TOCTOU-free consume
+  if (data.startsWith(CB.CONFIRM)) {
+    const token = data.slice(CB.CONFIRM.length);
+    const pending = await actions.consumePendingAction(token, cq.from.id);
+    if (!pending) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: `<i>Confirmation expired or already processed.</i>`,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Expired", true);
+      return true;
+    }
+
+    const payload = JSON.parse(pending.payload_json) as Record<string, any>;
+
+    if (pending.action_type === "CAP") {
+      const adj = await ledger.applyBudgetAdjustment(payload.eventId, payload.targetCap);
+      const cardText = renderCapAppliedCard({
+        adjId: adj.id,
+        eventTag: adj.event_tag,
+        deltaPaise: adj.actual_delta_paise,
+        prevCap: adj.previous_budget_paise,
+        newCap: adj.new_budget_paise,
+      });
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: cardText,
+        reply_markup: adjustmentOwnerKeyboard(adj.id),
+      });
+      await tg.answerCallbackQuery(cq.id, "Trip cap updated");
+      const mirror = await mirrors.getByEventId(payload.eventId);
+      ctx.waitUntil(
+        (async () => {
+          let mId: number | null = null;
+          if (mirror) {
+            const mSent = await sendToEventGroupWithRecovery({ env, tg, ws, mirror, text: cardText, silent: true });
+            mId = mSent.result?.message_id ?? null;
+          }
+          await ledger.setAdjustmentMessages(adj.id, msg.message_id, mId);
+          await logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "CAP_CHANGE",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "ADJ",
+            refId: adj.id,
+            details: `updated ${adj.event_tag} cap to ${formatINR(adj.new_budget_paise)}`,
+          });
+        })()
+      );
+      return true;
+    }
+
+    if (pending.action_type === "WIPE") {
+      await events.setStatus(payload.eventId, "ARCHIVED");
+      const unlinked = await mirrors.unlinkByEventId(payload.eventId);
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderWipedEventCard(payload.eventTag),
+        reply_markup: undoWipeKeyboard(payload.eventId),
+      });
+      await tg.answerCallbackQuery(cq.id, "Trip archived");
+      ctx.waitUntil(
+        Promise.all([
+          unlinked ? tg.leaveChat(unlinked.mirror_chat_id) : Promise.resolve(),
+          refreshPinnedDashboard(env, tg, ws),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "SOFT_WIPE",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "EVENT",
+            refId: String(payload.eventId),
+            details: `archived trip ${payload.eventTag}`,
+          }),
+        ])
+      );
+      return true;
+    }
+
+    if (pending.action_type === "HARDWIPE") {
+      const unlinked = await mirrors.unlinkByEventId(payload.eventId);
+      await events.hardWipe(payload.eventId);
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: `<b>Permanent Purge Complete</b>\n<code>${escapeHTML(payload.eventTag)}</code> and all associated records were permanently deleted.`,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Permanently purged");
+      ctx.waitUntil(
+        Promise.all([
+          unlinked ? tg.leaveChat(unlinked.mirror_chat_id) : Promise.resolve(),
+          refreshPinnedDashboard(env, tg, ws),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "HARD_WIPE",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "EVENT",
+            refId: String(payload.eventId),
+            details: `PERMANENTLY PURGED ${payload.eventTag}`,
+          }),
+        ])
+      );
+      return true;
+    }
+  }
+
+  // Restore Soft-Wiped Trip
+  if (data.startsWith(CB.UNDO_WIPE)) {
+    const eventId = Number.parseInt(data.slice(CB.UNDO_WIPE.length), 10);
+    const evt = await events.getById(eventId, true);
+    if (!evt) {
+      await tg.answerCallbackQuery(cq.id, "Trip not found.", true);
+      return true;
+    }
+    await events.setStatus(evt.id, "ACTIVE");
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: `<b>Trip Restored</b> · <code>${escapeHTML(evt.tag)}</code>\n<i>${voiceLine(ws.tone, "undo_wipe")}</i>`,
+      reply_markup: { inline_keyboard: [] },
+    });
+    await tg.answerCallbackQuery(cq.id, "Trip restored");
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "WIPE_RESTORE",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "EVENT",
+          refId: String(evt.id),
+          details: `restored archived trip ${evt.tag}`,
+        }),
+      ])
+    );
+    return true;
+  }
+
+  // Topic Onboarding Quick Cap (Sets cap cleanly while preserving onboarding card!)
+  if (data.startsWith(CB.EVT_CAP)) {
+    const [threadStr, capStr] = data.slice(CB.EVT_CAP.length).split(":");
+    const threadId = Number.parseInt(threadStr, 10);
+    const capPaise = Number.parseInt(capStr, 10);
+    if (!Number.isInteger(threadId) || !Number.isSafeInteger(capPaise) || capPaise <= 0) return true;
+    const evt = await events.getByThreadId(threadId);
+    if (!evt) return true;
+
+    const adj = await ledger.applyBudgetAdjustment(evt.id, capPaise);
+    const members = await events.listActiveParticipants(evt.id);
+    const custodian = evt.custodian_participant_id
+      ? await events.getParticipantById(evt.custodian_participant_id)
+      : null;
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderTopicOnboardingCard({
+        tag: evt.tag,
+        custodianName: custodian?.display_name || actorLabel,
+        memberNames: members.map((m) => m.display_name),
+        targetBudgetPaise: adj.new_budget_paise,
+        tone: ws.tone,
+      }),
+      reply_markup: topicOnboardingKeyboard(threadId, evt.id),
+    });
+    await tg.answerCallbackQuery(cq.id, `Cap set to ${formatINR(adj.new_budget_paise)}`);
+    return true;
+  }
+
+  // Disconnect #Topic
+  if (data.startsWith(CB.EVT_UNTRACK)) {
+    const threadId = Number.parseInt(data.slice(CB.EVT_UNTRACK.length), 10);
+    const evt = await events.getByThreadId(threadId);
+    if (evt) await events.setStatus(evt.id, "ARCHIVED");
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: `<i>Disconnected. Wayfare will ignore this topic.</i>`,
+      reply_markup: { inline_keyboard: [] },
+    });
+    await tg.answerCallbackQuery(cq.id, "Disconnected");
+    ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
+    return true;
+  }
+
+  // Tone selector
+  if (data.startsWith(CB.TONE)) {
+    const tone = data.slice(CB.TONE.length) as Tone;
+    if (tone === "MINIMAL" || tone === "BOLD" || tone === "GENZ") {
+      await wsRepo.setTone(tone);
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderToneSettingsCard(tone, voiceLine(tone, "tone_switched")),
+        reply_markup: toneSelectorKeyboard(tone),
+      });
+      await tg.answerCallbackQuery(cq.id, `Voice: ${tone}`);
+    }
+    return true;
+  }
+
+  // Reminder preferences & clearing
+  if (data.startsWith(CB.OPT_MUTE)) {
+    const eventId = Number.parseInt(data.slice(CB.OPT_MUTE.length), 10);
+    await events.setEventMuteReminders(eventId, actor.id, true);
+    await tg.answerCallbackQuery(cq.id, "Muted split nudges for this trip.", true);
+    return true;
+  }
+
+  if (data === CB.OPT_OFF) {
+    await users.setGlobalReminderOptIn(actor.id, false);
+    await tg.answerCallbackQuery(cq.id, "Turned off all automated split nudges.", true);
+    return true;
+  }
+
+  if (data === CB.OPT_ON) {
+    await users.setGlobalReminderOptIn(actor.id, true);
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: `<b>Reminder Preferences</b>\nAutomated split nudges are now <b>ON</b>.`,
+      reply_markup: { inline_keyboard: [] },
+    });
+    await tg.answerCallbackQuery(cq.id, "Reminders enabled");
+    return true;
+  }
+
+  if (data.startsWith(CB.REM_CLEAR)) {
+    const remId = Number.parseInt(data.slice(CB.REM_CLEAR.length), 10);
+    if (Number.isInteger(remId)) {
+      await reminders.clearReminder(remId);
+      await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<b>Reminder Resolved</b>`);
+    }
+    await tg.answerCallbackQuery(cq.id, "Resolved");
+    return true;
+  }
+
+  return false;
+}

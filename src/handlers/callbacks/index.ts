@@ -1,0 +1,45 @@
+import { UsersRepo } from "../../db/users";
+import { displayHandle } from "../../domain/money";
+import { isOwner } from "../../services/security";
+import { TelegramClient } from "../../services/telegram";
+import { Env } from "../../types/env";
+import { EventMirrorRecord, WorkspaceConfig } from "../../types/domain";
+import { TelegramCallbackQuery } from "../../types/telegram";
+import { handleKittyCallbacks } from "./kitty";
+import { handleMirrorAndReceiptCallbacks } from "./mirror";
+import { handleSettingsAndDashboardCallbacks } from "./settings";
+import { handleTripCallbacks } from "./trip";
+import { handleTxCallbacks } from "./tx";
+
+export async function handleCallbackQuery(
+  cq: TelegramCallbackQuery,
+  env: Env,
+  tg: TelegramClient,
+  ctx: ExecutionContext,
+  ws: WorkspaceConfig,
+  activeMirror: EventMirrorRecord | null
+): Promise<Response> {
+  const data = cq.data || "";
+  const ownerActor = isOwner(env, cq.from.id);
+
+  // Zone security gate: outside an active Event Group, ONLY the owner may invoke callbacks
+  if (!ownerActor && !activeMirror) {
+    await tg.answerCallbackQuery(cq.id);
+    return new Response("OK");
+  }
+
+  const users = new UsersRepo(env.DB);
+  const actor = await users.syncUser(cq.from);
+  const actorLabel = displayHandle(actor.username, actor.first_name);
+
+  const shared = { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor, activeMirror };
+
+  if (await handleTxCallbacks(shared)) return new Response("OK");
+  if (await handleTripCallbacks(shared)) return new Response("OK");
+  if (await handleMirrorAndReceiptCallbacks(shared)) return new Response("OK");
+  if (await handleKittyCallbacks(shared)) return new Response("OK");
+  if (await handleSettingsAndDashboardCallbacks(shared)) return new Response("OK");
+
+  await tg.answerCallbackQuery(cq.id);
+  return new Response("OK");
+}

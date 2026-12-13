@@ -1,0 +1,189 @@
+export type Tone = "MINIMAL" | "BOLD" | "GENZ";
+export type PaymentSource = "PERSONAL" | "KITTY";
+export type PaymentMethod = "UPI" | "CASH" | "CARD";
+export type KittyMethod = "UPI" | "CASH";
+export type ApprovalStatus = "APPROVED" | "PENDING" | "REJECTED";
+export type EventStatus = "ACTIVE" | "CLOSED" | "ARCHIVED";
+export type ParticipantKind = "USER" | "VIRTUAL";
+export type MirrorMode = "READ_ONLY" | "COLLAB";
+export type ReceiptKind = "PHOTO" | "DOCUMENT";
+export type SettlementStatus = "OPEN" | "SETTLED" | "SUPERSEDED";
+export type PendingActionType =
+  | "CAP"
+  | "WIPE"
+  | "HARDWIPE"
+  | "MIRROR_PAIR"
+  | "RECEIPT_VERIFY"
+  | "SHORTFALL";
+
+export type Category =
+  | "Food"
+  | "Travel"
+  | "Groceries"
+  | "Stay"
+  | "Bills"
+  | "Health"
+  | "Shopping"
+  | "Leisure"
+  | "General";
+
+export interface WorkspaceConfig {
+  id: number;
+  supergroup_id: string | null;
+  topic_dashboard: number | null;
+  topic_personal: number | null;
+  topic_receipts: number | null;
+  topic_audit_log: number | null;
+  topic_reminders: number | null;
+  dashboard_message_id: number | null;
+  tone: Tone;
+  bot_username: string | null;
+}
+
+export interface UserRecord {
+  id: number;
+  telegram_id: number;
+  username: string | null;
+  first_name: string;
+  reminder_opt_in: number;
+}
+
+export interface EventRecord {
+  id: number;
+  tag: string;
+  name: string;
+  thread_id: number;
+  custodian_participant_id: number | null;
+  target_budget_paise: number;
+  ledger_version: number;
+  status: EventStatus;
+  last_kitty_alert_at: string | null;
+}
+
+export interface ParticipantRecord {
+  id: number;
+  event_id: number;
+  kind: ParticipantKind;
+  user_id: number | null;
+  display_name: string;
+  alias: string;
+  mute_reminders: number;
+  last_reminded_at: string | null;
+  is_active: number;
+}
+
+export interface EventMirrorRecord {
+  id: number;
+  event_id: number;
+  mirror_chat_id: string;
+  mirror_title: string;
+  mode: MirrorMode;
+  is_active: number;
+  last_notice_msg_id: number | null;
+  last_notice_at: string | null;
+}
+
+export interface ParsedExpense {
+  amountPaise: number;
+  description: string;
+  category: Category;
+  tag?: string;
+  payerAlias?: string;
+  targetAliases: string[];
+  excludePayer: boolean;
+  paymentSource: PaymentSource;
+  paymentMethod: PaymentMethod;
+  expenseDate: string;
+  isExpenseCandidate: boolean;
+  isAmbiguous: boolean;
+}
+
+export interface SplitAllocation {
+  participantId: number;
+  amountPaise: number;
+}
+
+export interface ParticipantNet {
+  participantId: number;
+  userId: number | null;
+  kind: ParticipantKind;
+  label: string;
+  paidOutOfPocket: number;
+  kittyDeposited: number;
+  kittyHeldNet: number;
+  totalShare: number;
+  settledDelta: number;
+  balance: number; // positive = creditor (owed), negative = debtor (owes)
+}
+
+export interface DebtTransfer {
+  fromParticipantId: number;
+  fromLabel: string;
+  toParticipantId: number;
+  toLabel: string;
+  amountPaise: number;
+}
+
+export interface SettlementRecord {
+  id: string;
+  event_id: number;
+  event_tag: string;
+  from_participant_id: number;
+  from_label: string;
+  to_participant_id: number;
+  to_label: string;
+  amount_paise: number;
+  status: SettlementStatus;
+  ledger_version: number;
+  settled_at: string | null;
+  created_at: string;
+}
+
+export interface PoolSummary {
+  eventId: number;
+  tag: string;
+  custodianName: string;
+  memberNames: string[];
+  targetBudget: number;
+  totalDeposited: number;
+  depositedUpi: number;
+  depositedCash: number;
+  totalSpent: number;
+  kittySpent: number;
+  kittySpentUpi: number;
+  kittySpentCash: number;
+  upiLeft: number;
+  cashLeft: number;
+  remainingLiquidity: number;
+  ledgerVersion: number;
+}
+
+export interface EventStats {
+  txCount: number;
+  txTotalPaise: number;
+  depositCount: number;
+  swapCount: number;
+  settlementCount: number;
+}
+
+export interface PendingActionRecord {
+  token: string;
+  action_type: PendingActionType;
+  actor_telegram_id: number;
+  payload_json: string;
+  expires_at: number;
+}
+
+export interface MonthlyBudgetRecord {
+  year_month: string;
+  pocket_paise: number;
+  spend_cap_paise: number;
+}
+
+export interface CategoryBudgetRecord {
+  year_month: string;
+  category: Category;
+  cap_paise: number;
+  warned_80: number;
+  warned_100: number;
+}

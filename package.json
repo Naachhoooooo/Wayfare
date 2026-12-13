@@ -1,0 +1,24 @@
+{
+  "name": "wayfare-bot",
+  "version": "3.0.0",
+  "description": "Single-owner personal expense ledger & live-mirrored event accountant for Cloudflare Workers Free Tier",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/cf-build.mjs",
+    "lint": "tsc --noEmit",
+    "dev": "wrangler dev --local --port 3000 --ip 0.0.0.0 --show-interactive-dev-session=false",
+    "dev:remote": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply wayfare-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply wayfare-db --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}
