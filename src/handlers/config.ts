@@ -1,4 +1,3 @@
-import { syncTelegramCommandMenu } from "../config/commands";
 import { TOPIC_COLORS } from "../config/constants";
 import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
@@ -55,9 +54,11 @@ export async function buildConfigPanelView(params: {
       dashboardPinned: Boolean(ws.dashboard_message_id),
       dmDashboardPinned: Boolean(ws.dm_dashboard_message_id),
       remindersOn,
+      iouRemindersOn: ws.iou_reminders_enabled === 1,
+      cadenceHours: ws.reminder_cadence_hours,
       notice,
     }),
-    replyMarkup: configPanelKeyboard(remindersOn),
+    replyMarkup: configPanelKeyboard(),
   };
 }
 
@@ -142,15 +143,12 @@ export async function runWorkspaceProvisioning(params: {
     });
 
     const refreshedWs = await wsRepo.get();
-    const [, commandsSynced] = await Promise.all([
-      refreshPinnedDashboard(env, tg, refreshedWs),
-      syncTelegramCommandMenu(tg, targetChatId).catch(() => false),
-    ]);
+    await refreshPinnedDashboard(env, tg, refreshedWs);
 
     return {
       ok: true,
       chatTitle,
-      text: renderConfigReadyCard(chatTitle, commandsSynced),
+      text: renderConfigReadyCard(chatTitle),
       replyMarkup: configReadyKeyboard(),
     };
   } catch (err) {

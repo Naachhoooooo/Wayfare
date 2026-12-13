@@ -60,6 +60,8 @@ export class IousRepo {
           lent_date TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'SETTLED', 'VOID')),
           settled_at DATETIME,
+          last_reminded_at DATETIME,
+          snoozed_until DATETIME,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )`
       ),
@@ -67,6 +69,20 @@ export class IousRepo {
         `CREATE INDEX IF NOT EXISTS idx_ious_status_person ON personal_ious(status, person_key, created_at)`
       ),
     ]);
+    try {
+      const { results } = await this.db
+        .prepare("PRAGMA table_info(personal_ious)")
+        .all<{ name: string }>();
+      const cols = new Set(results.map((r) => r.name));
+      if (!cols.has("last_reminded_at")) {
+        await this.db.prepare("ALTER TABLE personal_ious ADD COLUMN last_reminded_at DATETIME").run();
+      }
+      if (!cols.has("snoozed_until")) {
+        await this.db.prepare("ALTER TABLE personal_ious ADD COLUMN snoozed_until DATETIME").run();
+      }
+    } catch {
+      // Ignore concurrent column add
+    }
     ensuredDbs.add(this.db);
   }
 
@@ -142,6 +158,112 @@ export class IousRepo {
       )
       .all<PersonalIouRecord>();
     return results;
+  }
+
+  async listOpenByPersonKey(personKey: string): Promise<PersonalIouRecord[]> {
+    await this.ensureSchema();
+    const key = normalizePersonKey(personKey);
+    if (!key) return [];
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+         FROM personal_ious
+         WHERE status = 'OPEN' AND person_key = ?
+         ORDER BY created_at ASC, id ASC`
+      )
+      .bind(key)
+      .all<PersonalIouRecord>();
+    return results;
+  }
+
+  async getEligiblePeriodicIous(cadenceHours: number, limit = 5): Promise<PersonalIouRecord[]> {
+    if (cadenceHours <= 0) return [];
+    await this.ensureSchema();
+    const window = `-${cadenceHours} hours`;
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+         FROM personal_ious
+         WHERE status = 'OPEN'
+           AND (snoozed_until IS NULL OR snoozed_until <= CURRENT_TIMESTAMP)
+           AND COALESCE(last_reminded_at, created_at) < datetime('now', ?)
+         ORDER BY created_at ASC, id ASC
+         LIMIT ?`
+      )
+      .bind(window, limit)
+      .all<PersonalIouRecord>();
+    return results;
+  }
+
+  async snoozeIou(id: string, hours = 72): Promise<void> {
+    await this.ensureSchema();
+    const safeHours = Math.max(1, Math.trunc(hours));
+    await this.db
+      .prepare(
+        `UPDATE personal_ious
+         SET snoozed_until = datetime('now', ?),
+             last_reminded_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND status = 'OPEN'`
+      )
+      .bind(`+${safeHours} hours`, id.toUpperCase())
+      .run();
+  }
+
+  async markIousRemindedBatch(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.ensureSchema();
+    await this.db.batch(
+      ids.map((id) =>
+        this.db
+          .prepare(
+            "UPDATE personal_ious SET last_reminded_at = CURRENT_TIMESTAMP, snoozed_until = NULL WHERE id = ?"
+          )
+          .bind(id.toUpperCase())
+      )
+    );
+  }
+
+  async markAllSettledForPerson(personKey: string): Promise<{
+    personLabel: string;
+    appliedPaise: number;
+    settledCount: number;
+    snapshots: IouRepaymentSnapshot[];
+  } | null> {
+    await this.ensureSchema();
+    const list = await this.listOpenByPersonKey(personKey);
+    if (list.length === 0) return null;
+
+    let appliedPaise = 0;
+    const snapshots: IouRepaymentSnapshot[] = [];
+    const stmts: D1PreparedStatement[] = [];
+
+    for (const iou of list) {
+      const rem = iouRemainingPaise(iou);
+      appliedPaise += rem;
+      snapshots.push({
+        id: iou.id,
+        paid_paise: iou.paid_paise,
+        status: iou.status,
+        settled_at: iou.settled_at,
+      });
+      stmts.push(
+        this.db
+          .prepare(
+            `UPDATE personal_ious
+             SET paid_paise = amount_paise, status = 'SETTLED', settled_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND status = 'OPEN'`
+          )
+          .bind(iou.id)
+      );
+    }
+
+    await this.db.batch(stmts);
+    return {
+      personLabel: list[0].person_label,
+      appliedPaise,
+      settledCount: list.length,
+      snapshots,
+    };
   }
 
   async getTotalOpenSummary(): Promise<{

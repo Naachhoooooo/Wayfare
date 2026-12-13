@@ -3,6 +3,7 @@ import { ActionsRepo } from "../db/actions";
 import { EventsRepo } from "../db/events";
 import { LedgerRepo } from "../db/ledger";
 import { MirrorsRepo } from "../db/mirrors";
+import { TrackersRepo } from "../db/trackers";
 import { UsersRepo } from "../db/users";
 import { displayHandle, formatINR } from "../domain/money";
 import { parseBareAmountOnly, parseExpenseString } from "../domain/parser";
@@ -11,13 +12,21 @@ import {
   checkAndAlertCategoryBudget,
   refreshEventPinnedDashboards,
   refreshPinnedDashboard,
+  refreshTrackerPinnedDashboard,
 } from "../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../services/mirror";
 import { getOwnerId } from "../services/security";
 import { TelegramClient } from "../services/telegram";
 import { startTransactionDraft } from "./drafts";
 import { Env } from "../types/env";
-import { EventMirrorRecord, EventRecord, KittyMethod, SplitMode, WorkspaceConfig } from "../types/domain";
+import {
+  EventMirrorRecord,
+  EventRecord,
+  KittyMethod,
+  PersonalTrackerRecord,
+  SplitMode,
+  WorkspaceConfig,
+} from "../types/domain";
 import { TelegramMessage } from "../types/telegram";
 import {
   renderCollabPendingAck,
@@ -120,11 +129,13 @@ export async function handleExpenseMessage(
   }
 
   const isPersonalTopic = msg.chat.type === "private" || (ws.topic_personal !== null && threadId === ws.topic_personal);
+  const trackers = new TrackersRepo(env.DB);
+  const threadTracker = !isPersonalTopic && threadId ? await trackers.getByThreadId(threadId) : null;
 
   // Bare amount (e.g. "450", "₹1.5k") launches Step 2 (Purpose) of the guided interactive wizard
   const bareAmountPaise = parseBareAmountOnly(msg.text);
   if (bareAmountPaise !== null) {
-    if (isPersonalTopic) {
+    if (isPersonalTopic || threadTracker) {
       await startTransactionDraft({
         env,
         tg,
@@ -133,7 +144,8 @@ export async function handleExpenseMessage(
         actorTelegramId: msg.from.id,
         scope: "PERSONAL",
         eventId: null,
-        scopeLabel: "Personal",
+        trackerId: threadTracker?.id ?? null,
+        scopeLabel: threadTracker ? threadTracker.tag : "Personal",
         initialAmountPaise: bareAmountPaise,
         isEventGroup: false,
       });
@@ -159,7 +171,7 @@ export async function handleExpenseMessage(
     return new Response("OK");
   }
 
-  const parsed = parseExpenseString(msg.text, { strictChatFilter: !isPersonalTopic });
+  const parsed = parseExpenseString(msg.text, { strictChatFilter: !isPersonalTopic && !threadTracker });
 
   if (!parsed.isExpenseCandidate) return new Response("OK");
 
@@ -167,7 +179,7 @@ export async function handleExpenseMessage(
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `<b>Couldn't Parse Expense</b>\nTry <code>450 petrol</code>, <code>2 shawarma 240</code>, <code>1.5k shoes upi</code>, or <code>yesterday 300 cab</code>.`,
+      text: `<b>Couldn't Parse Expense</b>\nTry <code>shawarma 200</code>, <code>450 petrol</code>, <code>2 shawarma 240</code>, or <code>1.5k shoes upi</code>.`,
     });
   }
 
@@ -179,30 +191,40 @@ export async function handleExpenseMessage(
   const owner = await users.syncUser(msg.from);
   const ownerHandle = displayHandle(owner.username, owner.first_name);
 
-  // Resolve scope: explicit #Tag > current #Event topic > Personal
+  // Resolve scope: explicit #Tag (Event or Personal Tracker) > current #Tracker or #Event topic > Personal
   let targetEvent: EventRecord | null = null;
-  let isPersonal = isPersonalTopic;
+  let targetTracker: PersonalTrackerRecord | null = threadTracker;
+  let isPersonal = isPersonalTopic || Boolean(threadTracker);
 
   if (parsed.tag) {
     targetEvent = await events.getByTag(parsed.tag);
-    if (!targetEvent) {
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `<b>Event Not Found</b>\nNo active event matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> first.`,
-      });
+    if (targetEvent) {
+      isPersonal = false;
+      targetTracker = null;
+    } else {
+      const taggedTracker = await trackers.getByTag(parsed.tag);
+      if (taggedTracker) {
+        isPersonal = true;
+        targetTracker = taggedTracker;
+      } else {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `<b>Event or Tracker Not Found</b>\nNo active event or personal tracker matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> or run <code>/track new ${escapeHTML(parsed.tag.replace(/^#/, ""))}</code>.`,
+        });
+      }
     }
-    isPersonal = false;
-  } else if (!isPersonalTopic && threadId) {
+  } else if (!isPersonalTopic && !threadTracker && threadId) {
     targetEvent = await events.getByThreadId(threadId);
     if (!targetEvent) return new Response("OK");
     isPersonal = false;
   }
 
-  // Personal expense path
+  // Personal (or Personal Tracker) expense path
   if (isPersonal || !targetEvent) {
     const { txId } = await ledger.recordExpenseAtomic({
       eventId: null,
+      trackerId: targetTracker?.id ?? null,
       paidByParticipantId: null,
       createdByUserId: owner.id,
       paymentSource: "PERSONAL",
@@ -228,10 +250,14 @@ export async function handleExpenseMessage(
         paymentMethod: parsed.paymentMethod,
         expenseDate: parsed.expenseDate,
         hasReceipt: false,
+        trackerTag: targetTracker?.tag ?? null,
       }),
       reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod),
       silent: true,
     });
+
+    const shouldCheckMonthlyBudget = !targetTracker || targetTracker.include_in_monthly === 1;
+    const scopeAuditLabel = targetTracker ? targetTracker.tag : "Personal";
 
     ctx.waitUntil(
       (async () => {
@@ -240,14 +266,19 @@ export async function handleExpenseMessage(
         }
         await Promise.all([
           refreshPinnedDashboard(env, tg, ws),
-          checkAndAlertCategoryBudget({
-            env,
-            tg,
-            ws,
-            ownerUserId: owner.id,
-            category: parsed.category,
-            expenseDate: parsed.expenseDate,
-          }),
+          targetTracker
+            ? refreshTrackerPinnedDashboard(env, tg, ws, targetTracker.id)
+            : Promise.resolve(),
+          shouldCheckMonthlyBudget
+            ? checkAndAlertCategoryBudget({
+                env,
+                tg,
+                ws,
+                ownerUserId: owner.id,
+                category: parsed.category,
+                expenseDate: parsed.expenseDate,
+              })
+            : Promise.resolve(),
           logAuditEvent({
             env,
             tg,
@@ -257,7 +288,7 @@ export async function handleExpenseMessage(
             actorLabel: ownerHandle,
             refType: "TX",
             refId: txId,
-            details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, Personal · ${parsed.paymentMethod})`,
+            details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${scopeAuditLabel} · ${parsed.paymentMethod})`,
           }),
         ]);
       })()

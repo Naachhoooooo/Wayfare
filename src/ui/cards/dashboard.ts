@@ -2,6 +2,7 @@ import { formatINR } from "../../domain/money";
 import { BalanceCreditRecord, EventRecord } from "../../types/domain";
 import {
   escapeHTML,
+  formatINRCompact,
   formatISTTimeOnly,
   formatYearMonthLong,
   formatYearMonthShort,
@@ -48,24 +49,29 @@ export function renderMonthlyDashboardCard(params: {
   const overBudget = effectiveBudget > 0 && totalSpent > effectiveBudget;
   const headerSuffix = overBudget ? ` · <b>Over Budget</b>` : ``;
   const ratio = effectiveBudget > 0 ? totalSpent / effectiveBudget : 0;
-  const pct = effectiveBudget > 0 ? (ratio * 100).toFixed(1) : "0.0";
+  const pctInt = effectiveBudget > 0 ? Math.round(ratio * 100) : 0;
 
-  const heroLines: string[] = [];
-  if (overBudget) {
-    heroLines.push(
-      `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>+${escapeHTML(formatINR(totalSpent - effectiveBudget))} over budget</i>`
-    );
-  } else if (effectiveBudget > 0) {
-    heroLines.push(
-      `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>of ${escapeHTML(formatINR(effectiveBudget))}</i>`
+  // Line 1 is optimized for Telegram's single-line Pinned Message preview bar (~36 chars):
+  // Shows the thick solid-block progress bar + % + compact figure directly in the pin banner!
+  const headerLines: string[] = [];
+  if (effectiveBudget > 0) {
+    const compactSpent = escapeHTML(formatINRCompact(totalSpent));
+    const compactBudget = escapeHTML(formatINRCompact(effectiveBudget));
+    headerLines.push(
+      `<code>${progressBar(ratio)}</code> <b>${pctInt}%</b> · ${compactSpent}/${compactBudget}`,
+      `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Ledger${headerSuffix}`
     );
   } else {
-    heroLines.push(`<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>total spent</i>`);
+    headerLines.push(
+      `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Ledger`
+    );
   }
 
-  if (effectiveBudget > 0) {
-    heroLines.push(`<code>${progressBar(ratio)}</code>  ${pct}%`);
-  }
+  const heroLine = overBudget
+    ? `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>+${escapeHTML(formatINR(totalSpent - effectiveBudget))} over budget</i>`
+    : effectiveBudget > 0
+      ? `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>of ${escapeHTML(formatINR(effectiveBudget))}</i>`
+      : `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>total spent</i>`;
 
   const ledgerRows: SwissTableRow[] = [
     { label: `Personal (${personalCount} tx)`, value: formatINR(personalPaise) },
@@ -119,9 +125,9 @@ export function renderMonthlyDashboardCard(params: {
   }
 
   const lines: string[] = [
-    `<b>${escapeHTML(formatYearMonthLong(yearMonth))}</b> · Ledger${headerSuffix}`,
+    ...headerLines,
     ``,
-    ...heroLines,
+    heroLine,
     ``,
     swissTable(ledgerRows),
   ];
@@ -173,6 +179,7 @@ export function renderActiveEventsCard(events: EventRecord[]): string {
     `<b>Active Events</b> · <code>${events.length}</code>`,
     ``,
     swissTable(rows),
+    ``,
     `<i>Select an event below to open its live pool, members, and settlements.</i>`,
   ].join("\n");
 }
@@ -195,6 +202,7 @@ export function renderBalanceAddedCard(params: {
       { label: "Monthly Pocket", value: formatINR(pocketPaise) },
       { label: "Remaining", value: formatINR(remainingPaise) },
     ]),
+    ``,
     `<i>Pinned dashboard updated.</i>`,
   ].join("\n");
 }
@@ -222,7 +230,7 @@ export function renderBudgetUpdatedCard(params: {
   if (params.deltaNote) {
     lines.push(`<i>${escapeHTML(params.deltaNote)}</i>`);
   }
-  lines.push(``, swissTable(rows), `<i>Pinned dashboard updated.</i>`);
+  lines.push(``, swissTable(rows), ``, `<i>Pinned dashboard updated.</i>`);
   return lines.join("\n");
 }
 
@@ -240,7 +248,7 @@ export function renderBudgetThresholdAlertCard(params: {
     `<b>Budget Notice</b> · <code>${escapeHTML(params.category)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.spentPaise))}</b>  <i>of ${escapeHTML(formatINR(params.capPaise))} budget</i>`,
-    `<code>${progressBar(ratio)}</code>  ${pct}%`,
+    `<code>${progressBar(ratio)}</code>  <b>${pct}%</b>`,
     ``,
     swissTable([
       rem >= 0

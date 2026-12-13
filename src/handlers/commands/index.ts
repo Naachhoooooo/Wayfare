@@ -10,6 +10,7 @@ import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { RemindersRepo } from "../../db/reminders";
 import { SettlementsRepo } from "../../db/settlements";
+import { TrackersRepo } from "../../db/trackers";
 import { UsersRepo } from "../../db/users";
 import { WorkspaceRepo } from "../../db/workspace";
 import { displayHandle } from "../../domain/money";
@@ -26,6 +27,7 @@ import { handleMemberCommands } from "./members";
 import { completeMirrorLink } from "./mirror-link";
 import { handlePersonalAndWorkspaceCommands } from "./personal";
 import { handlePoolAndBudgetCommands } from "./pool";
+import { handleTrackerCommands } from "./trackers";
 
 export async function handleCommand(
   msg: TelegramMessage,
@@ -54,6 +56,7 @@ export async function handleCommand(
     budgets: new BudgetsRepo(env.DB),
     balance: new BalanceRepo(env.DB),
     ious: new IousRepo(env.DB),
+    trackers: new TrackersRepo(env.DB),
     wsRepo: new WorkspaceRepo(env.DB),
   };
 
@@ -135,6 +138,7 @@ export async function handleCommand(
 
   return (
     (await handlePersonalAndWorkspaceCommands(c)) ??
+    (await handleTrackerCommands(c)) ??
     (await handleIouCommands(c)) ??
     (await handleMemberCommands(c)) ??
     (await handlePoolAndBudgetCommands(c)) ??

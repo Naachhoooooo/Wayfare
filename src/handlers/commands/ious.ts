@@ -1,5 +1,5 @@
 import { UNDO_TTL_SECONDS } from "../../config/constants";
-import { iouRemainingPaise } from "../../db/ious";
+import { groupIousByPerson, iouRemainingPaise } from "../../db/ious";
 import { parseLentCommand, parseRepaidCommand } from "../../domain/iou-parser";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
@@ -7,17 +7,23 @@ import { refreshPinnedDashboard } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
 import {
   renderCommandSyntaxCard,
+  renderIouPersonCard,
   renderIouRecordedCard,
   renderIouRepaymentAppliedCard,
   renderOwedListCard,
 } from "../../ui/cards";
 import { escapeHTML, istDateString } from "../../ui/html";
-import { iouRecordedKeyboard, iouRepaymentUndoKeyboard, owedPickerKeyboard } from "../../ui/keyboards";
+import {
+  iouPersonDetailKeyboard,
+  iouRecordedKeyboard,
+  iouRepaymentUndoKeyboard,
+  owedPickerKeyboard,
+} from "../../ui/keyboards";
 import { OwnerCommandContext } from "./context";
 
 export async function handleIouCommands(c: OwnerCommandContext): Promise<Response | null> {
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
-  const { actions, ious } = repos;
+  const { actions, ious, reminders } = repos;
 
   if (cmd === "/lent") {
     const body = (msg.text || "").replace(/^\/lent(?:@\S+)?/i, "").trim();
@@ -76,6 +82,24 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
   if (cmd === "/owed") {
     const filterPerson = args.join(" ").trim() || undefined;
     const openIous = await ious.listOpen(filterPerson);
+
+    if (filterPerson && openIous.length > 0) {
+      const grouped = groupIousByPerson(openIous);
+      if (grouped.length === 1) {
+        const person = grouped[0];
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: renderIouPersonCard({ personLabel: person.personLabel, ious: openIous }),
+          reply_markup: iouPersonDetailKeyboard({
+            personKey: person.personKey,
+            ious: openIous,
+            page: 1,
+          }),
+        });
+      }
+    }
+
     const { markup, page, totalPages } = owedPickerKeyboard({ ious: openIous, page: 1 });
 
     return TelegramClient.webhookResponse("sendMessage", {
@@ -142,6 +166,9 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
 
       ctx.waitUntil(
         Promise.all([
+          res.updated.status === "SETTLED"
+            ? reminders.clearByIouId(res.updated.id)
+            : Promise.resolve(),
           refreshPinnedDashboard(env, tg, ws),
           logAuditEvent({
             env,
@@ -205,6 +232,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
 
       ctx.waitUntil(
         Promise.all([
+          ...res.updatedIds.map((id) => reminders.clearByIouId(id)),
           refreshPinnedDashboard(env, tg, ws),
           logAuditEvent({
             env,

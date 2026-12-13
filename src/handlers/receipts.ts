@@ -6,6 +6,7 @@ import { MirrorsRepo } from "../db/mirrors";
 import { UsersRepo } from "../db/users";
 import { displayHandle } from "../domain/money";
 import { logAuditEvent } from "../services/audit";
+import { refreshTrackerPinnedDashboard } from "../services/dashboard";
 import { editMirroredCard } from "../services/mirror";
 import { getOwnerId, isOwner } from "../services/security";
 import { TelegramClient } from "../services/telegram";
@@ -64,7 +65,7 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
     txId: tx.id,
     amountPaise: tx.amount_paise,
     description: tx.description,
-    scope: tx.event_tag || "Personal",
+    scope: tx.event_tag || tx.tracker_tag || "Personal",
     payerLabel: tx.payer_label || actorLabel,
   });
 
@@ -118,9 +119,13 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
           paymentMethod: tx.payment_method,
           expenseDate: tx.expense_date,
           hasReceipt: true,
+          trackerTag: tx.tracker_tag ?? null,
         }),
         reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
       });
+      if (tx.tracker_id) {
+        await refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id);
+      }
     } else if (tx.event_id) {
       const splits = await ledger.getTransactionSplits(tx.id);
       const splitAmts = splits.map((s) => s.amount_paise);

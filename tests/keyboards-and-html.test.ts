@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { EVENT_GROUP_BOT_COMMANDS, OWNER_BOT_COMMANDS } from "../src/config/commands";
 import { CB } from "../src/config/constants";
+import { normalizeTrackerTag } from "../src/db/trackers";
+import { buildTrackerCsv } from "../src/domain/csv";
 import { buildShareableTripReport } from "../src/domain/report";
-import { EventRecord, ParticipantRecord, PersonalIouRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
+import {
+  EventRecord,
+  ParticipantRecord,
+  PersonalIouRecord,
+  PersonalTrackerRecord,
+  SettlementRecord,
+  UnmappedGroupMember,
+} from "../src/types/domain";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
   renderActiveEventsCard,
@@ -19,9 +28,11 @@ import {
   renderHelpCard,
   renderHelpQuickCard,
   renderIndividualSettlementCard,
+  renderIouReminderCard,
   renderIouRepaymentUndoneCard,
   renderKittySwapCard,
   renderLowKittyAlertCard,
+  renderManualReminderCard,
   renderMembersPanelCard,
   renderMirrorModeNotice,
   renderMirrorPairingCard,
@@ -30,6 +41,9 @@ import {
   renderMonthlyDigestCard,
   renderPeriodSummaryCard,
   renderPoolStatusCard,
+  renderReminderResolvedCard,
+  renderReminderSnoozedCard,
+  renderRemindersSettingsCard,
   renderRetroSplitPromptCard,
   renderSettlementOverviewCard,
   renderSettlementsListCard,
@@ -37,6 +51,9 @@ import {
   renderSplitReminderCard,
   renderStartCard,
   renderTopicOnboardingCard,
+  renderTrackerCreatedCard,
+  renderTrackerDashboardCard,
+  renderTrackersOverviewCard,
   renderTripExpenseSlip,
   renderTxDraftCard,
   renderWipeConfirmCard,
@@ -44,6 +61,8 @@ import {
 } from "../src/ui/cards";
 import {
   escapeHTML,
+  formatCadenceLabel,
+  formatINRCompact,
   previousYearMonth,
   progressBar,
   swissCategoryTable,
@@ -68,8 +87,11 @@ import {
   individualIouKeyboard,
   individualSettlementKeyboard,
   iouClearedKeyboard,
+  iouPersonDetailKeyboard,
   iouRecordedKeyboard,
+  iouReminderKeyboard,
   iouRepaymentUndoKeyboard,
+  manualReminderKeyboard,
   membersPanelKeyboard,
   mirrorActiveKeyboard,
   mirrorPairingKeyboard,
@@ -79,6 +101,7 @@ import {
   personalSlipKeyboard,
   poolStatusKeyboard,
   receiptVerifyKeyboard,
+  remindersSettingsKeyboard,
   retroSplitKeyboard,
   settlementOverviewKeyboard,
   settlementsPickerKeyboard,
@@ -90,6 +113,8 @@ import {
   swapShortfallKeyboard,
   topicClosedKeyboard,
   topicOnboardingKeyboard,
+  trackerDashboardKeyboard,
+  trackersOverviewKeyboard,
   tripReportKeyboard,
   tripSlipMirrorKeyboard,
   tripSlipOwnerKeyboard,
@@ -112,7 +137,8 @@ function assertAllCallbackDataWithin64Bytes(markup: InlineKeyboardMarkup) {
 
 function assertCompactMobileRows(markup: InlineKeyboardMarkup, label: string) {
   for (const row of markup.inline_keyboard) {
-    expect(row.length, `${label} row must have at most 3 buttons`).toBeLessThanOrEqual(3);
+    const maxCols = row.every((btn) => btn.text.length <= 10) ? 4 : 3;
+    expect(row.length, `${label} row must have at most ${maxCols} buttons`).toBeLessThanOrEqual(maxCols);
   }
 }
 
@@ -259,10 +285,91 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["helpQuickKeyboard", helpQuickKeyboard()],
       ["helpFullKeyboard", helpFullKeyboard()],
       ["configReadyKeyboard", configReadyKeyboard()],
-      ["configPanelKeyboard(on)", configPanelKeyboard(true)],
-      ["configPanelKeyboard(off)", configPanelKeyboard(false)],
+      ["configPanelKeyboard", configPanelKeyboard()],
       ["configRelinkKeyboard", configRelinkKeyboard()],
       ["configFailedKeyboard", configFailedKeyboard("-1001234567890")],
+      [
+        "remindersSettingsKeyboard",
+        remindersSettingsKeyboard({
+          cadenceHours: 72,
+          splitNudgesOn: true,
+          iouRemindersOn: true,
+          includeBackToConfig: true,
+        }),
+      ],
+      ["iouReminderKeyboard", iouReminderKeyboard({ reminderId: 42, iouId: "IOU-AB12CD34", remainingPaise: 500000 })],
+      ["manualReminderKeyboard", manualReminderKeyboard(42)],
+      [
+        "iouPersonDetailKeyboard",
+        iouPersonDetailKeyboard({
+          personKey: "hashim",
+          page: 1,
+          ious: [
+            {
+              id: "IOU-11111111",
+              person_key: "hashim",
+              person_label: "Hashim",
+              amount_paise: 300000,
+              paid_paise: 0,
+              payment_method: "UPI",
+              note: "Flight",
+              lent_date: "2026-12-10",
+              status: "OPEN",
+              settled_at: null,
+              created_at: "2026-12-10 10:00:00",
+            },
+            {
+              id: "IOU-22222222",
+              person_key: "hashim",
+              person_label: "Hashim",
+              amount_paise: 200000,
+              paid_paise: 0,
+              payment_method: "CASH",
+              note: "Dinner",
+              lent_date: "2026-12-11",
+              status: "OPEN",
+              settled_at: null,
+              created_at: "2026-12-11 10:00:00",
+            },
+          ],
+        }),
+      ],
+      [
+        "trackersOverviewKeyboard",
+        trackersOverviewKeyboard([
+          {
+            id: 1,
+            tag: "#Doctor",
+            name: "Doctor",
+            thread_id: 55,
+            dashboard_message_id: 120,
+            target_budget_paise: 5000000,
+            include_in_monthly: 1,
+            status: "ACTIVE",
+            created_at: "2026-12-01 00:00:00",
+            updated_at: "2026-12-01 00:00:00",
+            total_paise: 1250000,
+          },
+        ]),
+      ],
+      [
+        "trackerDashboardKeyboard",
+        trackerDashboardKeyboard(
+          {
+            id: 1,
+            tag: "#Doctor",
+            name: "Doctor",
+            thread_id: 55,
+            dashboard_message_id: 120,
+            target_budget_paise: 5000000,
+            include_in_monthly: 1,
+            status: "ACTIVE",
+            created_at: "2026-12-01 00:00:00",
+            updated_at: "2026-12-01 00:00:00",
+          },
+          true
+        ),
+      ],
       ["tripSlipMirrorKeyboard(unified)", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: true, paymentSource: "PERSONAL", paymentMethod: "UPI" })],
       ["tripSlipMirrorKeyboard(pending)", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: false, pendingApproval: true })],
       ["txDraftAmountKeyboard", txDraftAmountKeyboard("DFT-9K2M4P1A")],
@@ -523,7 +630,7 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(dash).toContain("Food — <b>₹5,000.00</b> <i>(50%)</i>");
     expect(dash).toContain("Food 83% of ₹6,000.00");
     expect(dash).toContain("Transport — <b>₹3,000.00</b> <i>(30%)</i>");
-    expect(dash).toContain("[#####-----]");
+    expect(dash).toContain("█████░░░░░");
     expect(dash).not.toContain("<pre>");
     expect(dash).not.toContain("Owed to You");
     expect(dash).not.toMatch(/\b(trip|cap|kitty)\b/i);
@@ -673,7 +780,7 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(cards[0]).toContain("/pool");
     expect(cards[0]).toContain("/budget");
     expect(cards[14]).toContain("EVENT SUMMARY — #Goa2026");
-    expect(cards[14]).toContain("[###-------]");
+    expect(cards[14]).toContain("███░░░░░░░");
 
     expect(allButtonLabels(dashboardKeyboard(2))).toContain("Active Events (2)");
     expect(undoWipeKeyboard(1).inline_keyboard[0][0].text).toBe("Restore Event");
@@ -682,13 +789,13 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
   });
 });
 
-describe("Wayfare v3.11 ASCII Progress Bars, Native Zero-<pre> Mobile Cards & Active Events Drill-Down", () => {
-  it("renders pure 7-bit ASCII progress bars clamped cleanly to [0, 1]", () => {
-    expect(progressBar(0)).toBe("[----------]");
-    expect(progressBar(0.5)).toBe("[#####-----]");
-    expect(progressBar(1.4)).toBe("[##########]");
-    expect(progressBar(-0.2, 8)).toBe("[--------]");
-    expect(/^[\x20-\x7E]+$/.test(progressBar(0.63))).toBe(true);
+describe("Wayfare v3.12 Solid-Block Progress Bars, Native Zero-<pre> Mobile Cards & Active Events Drill-Down", () => {
+  it("renders crisp thick solid-block progress bars clamped cleanly to [0, 1]", () => {
+    expect(progressBar(0)).toBe("░░░░░░░░░░");
+    expect(progressBar(0.5)).toBe("█████░░░░░");
+    expect(progressBar(1.4)).toBe("██████████");
+    expect(progressBar(-0.2, 8)).toBe("░░░░░░░░");
+    expect(progressBar(0.6)).toBe("██████░░░░");
   });
 
   it("renders clean native HTML lines without cluttering <pre> copy boxes in swissTable and swissCategoryTable", () => {
@@ -935,16 +1042,14 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("repaid");
   });
 
-  it("renders /config ready, panel, and relink cards with zero purple blockquotes, zero <pre> boxes, and zero Voice Tone", () => {
-    const synced = renderConfigReadyCard("Wayfare Vault", true);
-    expect(synced).toContain("Command Menu");
-    expect(synced).toContain("Synced");
-    expect(synced).not.toContain("Voice Tone");
-    expect(synced).not.toContain("<blockquote");
-    expect(synced).not.toContain("<pre>");
-
-    const pending = renderConfigReadyCard("Wayfare Vault", false);
-    expect(pending).toContain("Pending");
+  it("renders /config ready, panel, and relink cards cleanly without Command Menu sync or <pre> boxes", () => {
+    const ready = renderConfigReadyCard("Wayfare Vault");
+    expect(ready).toContain("Workspace Ready");
+    expect(ready).toContain("Reminders");
+    expect(ready).not.toContain("Command Menu");
+    expect(ready).not.toContain("Voice Tone");
+    expect(ready).not.toContain("<blockquote");
+    expect(ready).not.toContain("<pre>");
 
     const panel = renderConfigPanelCard({
       chatTitle: "Wayfare Vault",
@@ -953,13 +1058,15 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
       dashboardPinned: true,
       dmDashboardPinned: true,
       remindersOn: true,
+      iouRemindersOn: true,
+      cadenceHours: 72,
       notice: "All 5 topics verified and synced.",
     });
-    expect(panel).toContain("Linked Chat Config");
+    expect(panel).toContain("<b>Settings</b> · <code>Wayfare Vault</code>");
     expect(panel).toContain("5 / 5 Ready");
-    expect(panel).toContain("Pinned");
-    expect(panel).toContain("DM Pin: <b>Pinned</b>");
-    expect(panel).toContain("ON");
+    expect(panel).toContain("Supergroup &amp; DM Pinned");
+    expect(panel).toContain("Every 3 Days");
+    expect(panel).toContain("Splits ON · IOUs ON");
     expect(panel).toContain("All 5 topics verified and synced.");
     expect(panel).not.toContain("<blockquote");
     expect(panel).not.toContain("<pre>");
@@ -975,12 +1082,14 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     expect(startKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(startKb)).toEqual([
       "+ Record Expense",
+      "Trackers",
       "Active Events",
       "This Month Log",
-      "Help & Entry Guide",
+      "Help & Guide",
     ]);
     expect(startKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}P`);
-    expect(startKb.inline_keyboard[2][0].callback_data).toBe(CB.OPEN_HELP);
+    expect(startKb.inline_keyboard[1][0].callback_data).toBe(CB.TRK_LIST);
+    expect(startKb.inline_keyboard[2][1].callback_data).toBe(CB.OPEN_HELP);
 
     const ownerPoolKb = poolStatusKeyboard(9999, true);
     expect(ownerPoolKb.inline_keyboard).toHaveLength(3);
@@ -1059,7 +1168,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     const quick = renderHelpQuickCard();
     expect(quick.length).toBeLessThan(1500);
     expect(quick).toContain("Quick Start");
-    expect(quick).toContain("/lent Jo 1500 flight tickets");
+    expect(quick).toContain("/lent Jo 1500 tickets");
     expect(quick).toContain("/owed");
     expect(quick).toContain("/repaid Jo 500");
     expect(quick).toContain("/pocket 25000");
@@ -1077,11 +1186,12 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(fullKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
   });
 
-  it("curates a flat 23-command OWNER_BOT_COMMANDS menu (with /add, /dashboard, /addbal & /events) and compact mobile keyboards", () => {
+  it("curates a flat 24-command OWNER_BOT_COMMANDS menu (with /track) and streamlined v3.12 Settings & Dashboard keyboards", () => {
     const ownerCmds = OWNER_BOT_COMMANDS.map((c) => c.command);
     expect(ownerCmds).toEqual([
       "add",
       "dashboard",
+      "track",
       "today",
       "month",
       "lent",
@@ -1121,29 +1231,30 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       "This Month Log",
       "Active Events (2)",
       "Owed to You (3)",
-      "Export CSV",
+      "Trackers",
       "Refresh",
+      "Export CSV",
     ]);
 
     const configKb = configReadyKeyboard();
     expect(configKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(configKb)).toEqual(["Config Menu", "Entry Guide"]);
+    expect(allButtonLabels(configKb)).toEqual(["Settings", "Entry Guide"]);
     expect(configKb.inline_keyboard[0][0].callback_data).toBe(CB.CFG_VIEW);
     expect(configKb.inline_keyboard[0][1].callback_data).toBe(CB.OPEN_HELP);
 
-    const panelKb = configPanelKeyboard(true);
-    expect(panelKb.inline_keyboard).toHaveLength(3);
+    const panelKb = configPanelKeyboard();
+    expect(panelKb.inline_keyboard).toHaveLength(2);
     expect(allButtonLabels(panelKb)).toEqual([
       "Verify Topics",
       "Re-pin Dashboards",
-      "Split Nudges: ON ↻",
-      "Sync / Menu",
-      "Relink / Change Chat",
+      "Reminders Settings",
+      "Relink Chat",
     ]);
+    expect(allButtonLabels(panelKb)).not.toContain("Sync / Menu");
 
     const relinkKb = configRelinkKeyboard();
     expect(relinkKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(relinkKb)).toEqual(["← Back to Config"]);
+    expect(allButtonLabels(relinkKb)).toEqual(["← Back to Settings"]);
     expect(relinkKb.inline_keyboard[0][0].callback_data).toBe(CB.CFG_VIEW);
 
     const balKb = balanceAddedKeyboard("BAL-7K9M2P4A", "UPI");
@@ -1156,13 +1267,13 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(repayUndoKb.inline_keyboard[1][0].callback_data).toBe(CB.DASH_OWED);
   });
 
-  it("renders interactive 3-step guided transaction draft cards with ASCII step progress and unified keyboards", () => {
+  it("renders interactive 3-step guided transaction draft cards with solid-block step progress and unified keyboards", () => {
     const step1 = renderTxDraftCard({
       scopeLabel: "Personal",
       step: "AMOUNT",
     });
     expect(step1).toContain("Record Expense");
-    expect(step1).toContain("[###-------]");
+    expect(step1).toContain("███░░░░░░░");
     expect(step1).toContain("Step 1/3 · Amount");
     expect(step1).not.toContain("<pre>");
 
@@ -1172,7 +1283,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       amountPaise: 45000,
       isEventGroup: true,
     });
-    expect(step2).toContain("[#######---]");
+    expect(step2).toContain("███████░░░");
     expect(step2).toContain("Step 2/3 · Purpose");
     expect(step2).toContain("₹450.00");
     expect(step2).toContain("reply directly to this card");
@@ -1184,7 +1295,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       purpose: "Petrol",
       category: "Travel",
     });
-    expect(step3).toContain("[##########]");
+    expect(step3).toContain("██████████");
     expect(step3).toContain("Step 3/3 · Payment Method");
     expect(step3).toContain("Petrol");
     expect(step3).toContain("Travel");
@@ -1209,6 +1320,210 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       "← Back",
       "Cancel",
     ]);
+  });
+});
+
+describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-History Personal Trackers", () => {
+  it("puts compact solid-block progress bars on Line 1 of every pinned dashboard so Telegram's pin bar renders them live", () => {
+    expect(formatINRCompact(0)).toBe("₹0");
+    expect(formatINRCompact(24000)).toBe("₹240");
+    expect(formatINRCompact(150000)).toBe("₹1.5k");
+    expect(formatINRCompact(1500000)).toBe("₹15k");
+    expect(formatINRCompact(12500000)).toBe("₹1.3L");
+
+    const dash = renderMonthlyDashboardCard({
+      yearMonth: "2026-12",
+      pocketPaise: 2500000,
+      spendCapPaise: 2500000,
+      personalPaise: 1500000,
+      personalCount: 12,
+      tripSharePaise: 0,
+      activeTripsCount: 0,
+      daysLeft: 18,
+      topCategories: [],
+    });
+    const dashLine1 = dash.split("\n")[0].replace(/<[^>]+>/g, "");
+    expect(dashLine1).toContain("██████░░░░ 60%");
+    expect(dashLine1).toContain("₹15k/₹25k");
+    expect(dashLine1.length).toBeLessThanOrEqual(45);
+
+    const poolCard = renderPoolStatusCard({
+      eventId: 1,
+      tag: "#Goa2026",
+      targetBudget: 2000000,
+      totalSpent: 1200000,
+      totalDeposited: 1000000,
+      depositedUpi: 1000000,
+      depositedCash: 0,
+      kittySpent: 500000,
+      kittySpentUpi: 500000,
+      kittySpentCash: 0,
+      upiLeft: 500000,
+      cashLeft: 0,
+      remainingLiquidity: 500000,
+      custodianName: "@nachoo",
+      memberNames: ["@nachoo", "Jo"],
+      ledgerVersion: 2,
+    });
+    const poolLine1 = poolCard.split("\n")[0].replace(/<[^>]+>/g, "");
+    expect(poolLine1).toContain("██████░░░░ 60%");
+    expect(poolLine1).toContain("#Goa2026");
+
+    const tracker: PersonalTrackerRecord = {
+      id: 7,
+      tag: "#Doctor",
+      name: "Doctor",
+      thread_id: 90,
+      dashboard_message_id: 210,
+      target_budget_paise: 5000000,
+      include_in_monthly: 1,
+      status: "ACTIVE",
+      created_at: "2026-10-01 09:00:00",
+      updated_at: "2026-10-01 09:00:00",
+    };
+    const trackerDash = renderTrackerDashboardCard({
+      tracker,
+      totalPaise: 3000000,
+      thisMonthPaise: 500000,
+      entryCount: 6,
+      firstDate: "2026-10-02",
+      lastDate: "2026-12-13",
+      recentEntries: [
+        {
+          id: "TX-DOC00001",
+          expense_date: "2026-12-13",
+          category: "Health",
+          description: "Cardiology follow-up",
+          amount_paise: 150000,
+          payment_method: "UPI",
+          has_receipt: true,
+        },
+      ],
+    });
+    const trackerLine1 = trackerDash.split("\n")[0].replace(/<[^>]+>/g, "");
+    expect(trackerLine1).toContain("██████░░░░ 60%");
+    expect(trackerLine1).toContain("#Doctor");
+    expect(trackerDash).toContain("Cardiology follow-up");
+    expect(trackerDash).toContain("Receipt");
+    expect(trackerDash).not.toContain("<pre>");
+  });
+
+  it("renders redesigned zero-<pre> Reminders Settings and actionable IOU / Manual Reminder cards", () => {
+    expect(formatCadenceLabel(0)).toBe("Off");
+    expect(formatCadenceLabel(24)).toBe("Daily");
+    expect(formatCadenceLabel(72)).toBe("Every 3 Days");
+    expect(formatCadenceLabel(168)).toBe("Weekly");
+
+    const settingsCard = renderRemindersSettingsCard({
+      cadenceHours: 72,
+      splitNudgesOn: true,
+      iouRemindersOn: true,
+      isPinnedInTopic: true,
+      notice: "Saved.",
+    });
+    expect(settingsCard).toContain("Reminders Settings");
+    expect(settingsCard).toContain("Every 3 Days");
+    expect(settingsCard).toContain("Pinned in #Reminders");
+    expect(settingsCard).not.toContain("<pre>");
+
+    const settingsKb = remindersSettingsKeyboard({
+      cadenceHours: 72,
+      splitNudgesOn: true,
+      iouRemindersOn: false,
+      includeBackToConfig: true,
+    });
+    expect(settingsKb.inline_keyboard[0].map((b) => b.text)).toEqual(["Off", "Daily", "• 3 Days", "Weekly"]);
+    expect(allButtonLabels(settingsKb)).toContain("IOUs: OFF ↻");
+    expect(allButtonLabels(settingsKb)).toContain("Splits: ON ↻");
+    expect(allButtonLabels(settingsKb)).toContain("Pin in #Reminders");
+    expect(allButtonLabels(settingsKb)).toContain("Check Due Now");
+    expect(allButtonLabels(settingsKb)).toContain("← Back to Settings");
+
+    const iouRemCard = renderIouReminderCard({
+      iou: {
+        id: "IOU-AB12CD34",
+        person_key: "hashim",
+        person_label: "Hashim",
+        amount_paise: 500000,
+        paid_paise: 200000,
+        payment_method: "UPI",
+        note: "Flight tickets",
+        lent_date: "2026-12-01",
+        status: "OPEN",
+        settled_at: null,
+        created_at: "2026-12-01 10:00:00",
+      },
+      cadenceHours: 72,
+      isPeriodic: true,
+    });
+    expect(iouRemCard).toContain("Collection Reminder");
+    expect(iouRemCard).toContain("₹3,000.00");
+    expect(iouRemCard).toContain("████░░░░░░");
+    expect(iouRemCard).toContain("Every 3 Days");
+    expect(iouRemCard).not.toContain("<pre>");
+
+    const manualCard = renderManualReminderCard({
+      title: "Pay electricity bill",
+      amountPaise: 240000,
+      cadenceHours: 24,
+      isPeriodic: true,
+    });
+    expect(manualCard).toContain("Pay electricity bill");
+    expect(manualCard).toContain("₹2,400.00");
+    expect(manualCard).not.toContain("<pre>");
+
+    expect(renderReminderResolvedCard({ title: "Pay electricity bill", amountPaise: 240000 })).toContain("Reminder Resolved");
+    expect(renderReminderSnoozedCard({ title: "Collect from Hashim", amountPaise: 300000, snoozeDays: 3 })).toContain("Reminder Snoozed");
+  });
+
+  it("supports Personal Trackers tag normalization, overview/created cards, CSV export, and solo-topic conversion", () => {
+    expect(normalizeTrackerTag("Doctor Visits")).toEqual({ tag: "#DoctorVisits", name: "Doctor Visits" });
+    expect(normalizeTrackerTag("#advocate")).toEqual({ tag: "#Advocate", name: "advocate" });
+
+    expect(renderTrackersOverviewCard([])).toContain("/track new Doctor");
+
+    const tracker: PersonalTrackerRecord = {
+      id: 3,
+      tag: "#Advocate",
+      name: "Advocate",
+      thread_id: null,
+      dashboard_message_id: null,
+      target_budget_paise: 0,
+      include_in_monthly: 0,
+      status: "ACTIVE",
+      created_at: "2026-11-01 00:00:00",
+      updated_at: "2026-11-01 00:00:00",
+    };
+
+    const overview = renderTrackersOverviewCard([
+      { ...tracker, total_paise: 1500000, entry_count: 3, last_entry_date: "2026-12-10" },
+    ]);
+    expect(overview).toContain("Personal Trackers");
+    expect(overview).toContain("#Advocate");
+    expect(overview).toContain("₹15,000.00");
+
+    const created = renderTrackerCreatedCard({ tracker, hasSoloTopic: false });
+    expect(created).toContain("Personal Tracker Ready");
+    expect(created).toContain("Tracked Separately");
+
+    const csv = buildTrackerCsv("#Advocate", [
+      {
+        id: "TX-ADV00001",
+        expense_date: "2026-12-10",
+        category: "Other",
+        description: "Court filing fee",
+        amount_paise: 500000,
+        payment_method: "UPI",
+        has_receipt: true,
+      },
+    ]);
+    expect(csv).toContain("ID,Date,Tracker,Category,Description,Method,Receipt,Amount (INR)");
+    expect(csv).toContain("#Advocate");
+    expect(csv).toContain("5000.00");
+    expect(csv).toContain("Yes");
+
+    const topicKb = topicOnboardingKeyboard(42, 9999);
+    expect(allButtonLabels(topicKb)).toContain("Switch to Personal Tracker");
   });
 });
 

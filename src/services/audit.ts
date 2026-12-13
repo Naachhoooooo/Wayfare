@@ -13,7 +13,7 @@ export async function logAuditEvent(params: {
   actorUserId: number;
   actorLabel: string;
   details: string;
-  refType?: "TX" | "DEP" | "SWP" | "ADJ" | "IOU" | "BAL" | "EVENT" | "SET";
+  refType?: "TX" | "DEP" | "SWP" | "ADJ" | "IOU" | "BAL" | "EVENT" | "SET" | "TRACKER";
   refId?: string;
   includeRestore?: boolean;
 }): Promise<void> {

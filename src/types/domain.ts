@@ -32,6 +32,7 @@ export type Category =
 
 export type DraftScope = "PERSONAL" | "EVENT";
 export type DraftStep = "AMOUNT" | "PURPOSE" | "METHOD";
+export type ReminderCadenceHours = 0 | 24 | 72 | 168;
 
 export interface TxDraftRecord {
   token: string;
@@ -40,6 +41,7 @@ export interface TxDraftRecord {
   actor_telegram_id: number;
   scope: DraftScope;
   event_id: number | null;
+  tracker_id?: number | null;
   step: DraftStep;
   amount_paise: number | null;
   purpose: string | null;
@@ -62,6 +64,44 @@ export interface WorkspaceConfig {
   dm_chat_id: string | null;
   dm_dashboard_message_id: number | null;
   bot_username: string | null;
+  reminder_cadence_hours: ReminderCadenceHours;
+  iou_reminders_enabled: number;
+  reminders_settings_message_id: number | null;
+}
+
+export type TrackerStatus = "ACTIVE" | "ARCHIVED";
+
+export interface PersonalTrackerRecord {
+  id: number;
+  tag: string;
+  name: string;
+  thread_id: number | null;
+  target_budget_paise: number;
+  include_in_monthly: number;
+  dashboard_message_id: number | null;
+  status: TrackerStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrackerEntryRecord {
+  id: string;
+  expense_date: string;
+  category: string;
+  description: string;
+  amount_paise: number;
+  payment_method: string;
+  has_receipt: boolean;
+}
+
+export interface TrackerSummary {
+  tracker: PersonalTrackerRecord;
+  totalPaise: number;
+  thisMonthPaise: number;
+  entryCount: number;
+  firstDate: string | null;
+  lastDate: string | null;
+  recentEntries: TrackerEntryRecord[];
 }
 
 export interface UserRecord {

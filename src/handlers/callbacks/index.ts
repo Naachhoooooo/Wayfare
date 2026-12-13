@@ -12,6 +12,7 @@ import { handleIouCallbacks } from "./ious";
 import { handleMirrorAndReceiptCallbacks } from "./mirror";
 import { handlePoolCallbacks } from "./pool";
 import { handleSettingsAndDashboardCallbacks } from "./settings";
+import { handleTrackerCallbacks } from "./trackers";
 import { handleTxCallbacks } from "./tx";
 
 export async function handleCallbackQuery(
@@ -44,6 +45,7 @@ export async function handleCallbackQuery(
   if (await handleEventCallbacks(shared)) return new Response("OK");
   if (await handleMirrorAndReceiptCallbacks(shared)) return new Response("OK");
   if (await handlePoolCallbacks(shared)) return new Response("OK");
+  if (await handleTrackerCallbacks(shared)) return new Response("OK");
   if (await handleSettingsAndDashboardCallbacks(shared)) return new Response("OK");
 
   await tg.answerCallbackQuery(cq.id);

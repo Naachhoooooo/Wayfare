@@ -22,6 +22,7 @@ export class DraftsRepo {
           actor_telegram_id INTEGER NOT NULL,
           scope TEXT NOT NULL CHECK (scope IN ('PERSONAL', 'EVENT')),
           event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,
+          tracker_id INTEGER,
           step TEXT NOT NULL CHECK (step IN ('AMOUNT', 'PURPOSE', 'METHOD')),
           amount_paise INTEGER,
           purpose TEXT,
@@ -43,6 +44,16 @@ export class DraftsRepo {
          ON tx_drafts(expires_at)`
       ),
     ]);
+    try {
+      const { results } = await this.db
+        .prepare("PRAGMA table_info(tx_drafts)")
+        .all<{ name: string }>();
+      if (!results.some((r) => r.name === "tracker_id")) {
+        await this.db.prepare("ALTER TABLE tx_drafts ADD COLUMN tracker_id INTEGER").run();
+      }
+    } catch {
+      // Ignore concurrent add
+    }
     ensuredDbs.add(this.db);
   }
 
@@ -52,6 +63,7 @@ export class DraftsRepo {
     actorTelegramId: number;
     scope: DraftScope;
     eventId?: number | null;
+    trackerId?: number | null;
     step: DraftStep;
     amountPaise?: number | null;
     purpose?: string | null;
@@ -86,10 +98,10 @@ export class DraftsRepo {
       this.db
         .prepare(
           `INSERT INTO tx_drafts (
-             token, chat_id, thread_id, actor_telegram_id, scope, event_id, step,
+             token, chat_id, thread_id, actor_telegram_id, scope, event_id, tracker_id, step,
              amount_paise, purpose, category, payment_source, payment_method,
              draft_message_id, expires_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
         )
         .bind(
           token,
@@ -98,6 +110,7 @@ export class DraftsRepo {
           params.actorTelegramId,
           params.scope,
           params.eventId ?? null,
+          params.trackerId ?? null,
           params.step,
           params.amountPaise ?? null,
           params.purpose ?? null,
@@ -116,6 +129,7 @@ export class DraftsRepo {
         actor_telegram_id: params.actorTelegramId,
         scope: params.scope,
         event_id: params.eventId ?? null,
+        tracker_id: params.trackerId ?? null,
         step: params.step,
         amount_paise: params.amountPaise ?? null,
         purpose: params.purpose ?? null,
@@ -148,9 +162,7 @@ export class DraftsRepo {
     try {
       return await this.db
         .prepare(
-          `SELECT token, chat_id, thread_id, actor_telegram_id, scope, event_id, step,
-                  amount_paise, purpose, category, payment_source, payment_method,
-                  draft_message_id, expires_at
+          `SELECT *
            FROM tx_drafts
            WHERE chat_id = ? AND thread_id = ? AND actor_telegram_id = ? AND expires_at >= ?
            LIMIT 1`
@@ -168,9 +180,7 @@ export class DraftsRepo {
     const nowSec = Math.floor(Date.now() / 1000);
     return this.db
       .prepare(
-        `SELECT token, chat_id, thread_id, actor_telegram_id, scope, event_id, step,
-                amount_paise, purpose, category, payment_source, payment_method,
-                draft_message_id, expires_at
+        `SELECT *
          FROM tx_drafts
          WHERE token = ? AND expires_at >= ?`
       )
@@ -241,9 +251,7 @@ export class DraftsRepo {
       .prepare(
         `DELETE FROM tx_drafts
          WHERE token = ? AND actor_telegram_id = ? AND expires_at >= ?
-         RETURNING token, chat_id, thread_id, actor_telegram_id, scope, event_id, step,
-                   amount_paise, purpose, category, payment_source, payment_method,
-                   draft_message_id, expires_at`
+         RETURNING *`
       )
       .bind(token, actorTelegramId, nowSec)
       .first<TxDraftRecord>();

@@ -1,4 +1,4 @@
-// Wayfare v3.11 Inline Keyboard Builders
+// Wayfare v3.12 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
 // Compact Mobile-First Layout Policy:
@@ -8,7 +8,7 @@
 
 import { CATEGORIES } from "../config/categories";
 import { CB, IOU_PAGE_SIZE, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
-import { iouRemainingPaise } from "../db/ious";
+import { groupIousByPerson, iouRemainingPaise } from "../db/ious";
 import { formatINR } from "../domain/money";
 import {
   DraftScope,
@@ -19,9 +19,12 @@ import {
   PaymentMethod,
   PaymentSource,
   PersonalIouRecord,
+  PersonalTrackerRecord,
+  ReminderCadenceHours,
   SettlementRecord,
 } from "../types/domain";
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
+import { formatINRCompact, truncateLabel } from "./html";
 
 const SHORT_PAIR_MAX_LEN = 16;
 
@@ -72,14 +75,18 @@ export function dashboardKeyboard(activeEventsCount: number, owedOpenCount = 0):
   if (owedOpenCount > 0) {
     rows.push([
       { text: `Owed to You (${owedOpenCount})`, callback_data: CB.DASH_OWED },
-      { text: "Export CSV", callback_data: CB.DASH_CSV },
+      { text: "Trackers", callback_data: CB.TRK_LIST },
     ]);
-    rows.push([{ text: "Refresh", callback_data: CB.DASH_REF }]);
-  } else {
     rows.push([
       { text: "Refresh", callback_data: CB.DASH_REF },
       { text: "Export CSV", callback_data: CB.DASH_CSV },
     ]);
+  } else {
+    rows.push([
+      { text: "Trackers", callback_data: CB.TRK_LIST },
+      { text: "Export CSV", callback_data: CB.DASH_CSV },
+    ]);
+    rows.push([{ text: "Refresh", callback_data: CB.DASH_REF }]);
   }
   return { inline_keyboard: rows };
 }
@@ -101,10 +108,13 @@ export function startActiveKeyboard(): InlineKeyboardMarkup {
     inline_keyboard: [
       [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
       [
+        { text: "Trackers", callback_data: CB.TRK_LIST },
         { text: "Active Events", callback_data: CB.DASH_TRIPS },
-        { text: "This Month Log", callback_data: CB.DASH_MONTH },
       ],
-      [{ text: "Help & Entry Guide", callback_data: CB.OPEN_HELP }],
+      [
+        { text: "This Month Log", callback_data: CB.DASH_MONTH },
+        { text: "Help & Guide", callback_data: CB.OPEN_HELP },
+      ],
     ],
   };
 }
@@ -143,14 +153,14 @@ export function helpFullKeyboard(): InlineKeyboardMarkup {
 export function configReadyKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: layoutTwoButtons(
-      { text: "Config Menu", callback_data: CB.CFG_VIEW },
+      { text: "Settings", callback_data: CB.CFG_VIEW },
       { text: "Entry Guide", callback_data: CB.OPEN_HELP }
     ),
   };
 }
 
-// /config Linked Chat Settings Panel -> compact 2-column grid + full-width footer
-export function configPanelKeyboard(remindersOn: boolean): InlineKeyboardMarkup {
+// Clean /config Settings Panel -> 2x2 mobile grid (zero automatic command-menu sync clutter)
+export function configPanelKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [
@@ -158,18 +168,52 @@ export function configPanelKeyboard(remindersOn: boolean): InlineKeyboardMarkup 
         { text: "Re-pin Dashboards", callback_data: CB.CFG_REPIN },
       ],
       [
-        { text: `Split Nudges: ${remindersOn ? "ON" : "OFF"} ↻`, callback_data: CB.CFG_NUDGE },
-        { text: "Sync / Menu", callback_data: CB.CFG_SYNC_MENU },
+        { text: "Reminders Settings", callback_data: CB.CFG_REMINDERS },
+        { text: "Relink Chat", callback_data: CB.CFG_RELINK },
       ],
-      [{ text: "Relink / Change Chat", callback_data: CB.CFG_RELINK }],
     ],
   };
 }
 
-// /config Relink view -> 1-step Back to Linked Chat Config
+// Dedicated Reminders Settings Panel (usable in #Reminders topic, DM, or via /config)
+export function remindersSettingsKeyboard(params: {
+  cadenceHours: ReminderCadenceHours;
+  splitNudgesOn: boolean;
+  iouRemindersOn: boolean;
+  includeBackToConfig?: boolean;
+}): InlineKeyboardMarkup {
+  const { cadenceHours, splitNudgesOn, iouRemindersOn, includeBackToConfig } = params;
+  const mark = (hours: ReminderCadenceHours, label: string) =>
+    cadenceHours === hours ? `• ${label}` : label;
+
+  const rows: InlineKeyboardButton[][] = [
+    [
+      { text: mark(0, "Off"), callback_data: `${CB.REM_CADENCE}0` },
+      { text: mark(24, "Daily"), callback_data: `${CB.REM_CADENCE}24` },
+      { text: mark(72, "3 Days"), callback_data: `${CB.REM_CADENCE}72` },
+      { text: mark(168, "Weekly"), callback_data: `${CB.REM_CADENCE}168` },
+    ],
+    [
+      { text: `IOUs: ${iouRemindersOn ? "ON" : "OFF"} ↻`, callback_data: CB.REM_TOGGLE_IOU },
+      { text: `Splits: ${splitNudgesOn ? "ON" : "OFF"} ↻`, callback_data: CB.REM_TOGGLE_SPLIT },
+    ],
+    [
+      { text: "Pin in #Reminders", callback_data: CB.REM_PIN_SETTINGS },
+      { text: "Check Due Now", callback_data: CB.REM_RUN_NOW },
+    ],
+  ];
+
+  if (includeBackToConfig) {
+    rows.push([{ text: "← Back to Settings", callback_data: CB.CFG_VIEW }]);
+  }
+
+  return { inline_keyboard: rows };
+}
+
+// /config Relink view -> 1-step Back to Settings
 export function configRelinkKeyboard(): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "← Back to Config", callback_data: CB.CFG_VIEW }]],
+    inline_keyboard: [[{ text: "← Back to Settings", callback_data: CB.CFG_VIEW }]],
   };
 }
 
@@ -411,7 +455,7 @@ export function payerPickerKeyboard(txId: string, participants: ParticipantRecor
   };
 }
 
-// Members panel: single Refresh button directly from /members, or 2 short buttons side-by-side when opened from Event Status
+// Members panel
 export function membersPanelKeyboard(
   eventId: number,
   includeBackToPool = false
@@ -431,7 +475,6 @@ export function membersPanelKeyboard(
   return { inline_keyboard: [[refreshBtn]] };
 }
 
-// Retroactive full-group expense prompt -> 2 long confirmation buttons stacked vertically
 export function retroSplitKeyboard(token: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -441,7 +484,6 @@ export function retroSplitKeyboard(token: string): InlineKeyboardMarkup {
   };
 }
 
-// 2 short buttons side-by-side
 export function depositOwnerKeyboard(depId: string, method: KittyMethod): InlineKeyboardMarkup {
   return {
     inline_keyboard: layoutTwoButtons(
@@ -484,7 +526,6 @@ export function auditRestoreKeyboard(
   };
 }
 
-// 3 buttons -> strictly vertical
 export function expenseShortfallKeyboard(params: {
   token: string;
   shortfallPaise: number;
@@ -501,7 +542,6 @@ export function expenseShortfallKeyboard(params: {
   };
 }
 
-// 2 long buttons -> strictly vertical
 export function swapShortfallKeyboard(token: string, deficitPaise: number, method: KittyMethod): InlineKeyboardMarkup {
   return {
     inline_keyboard: layoutTwoButtons(
@@ -530,7 +570,6 @@ export function shortfallMemberPickerKeyboard(
   };
 }
 
-// Confirmation / destructive pair -> always vertical
 export function confirmKeyboard(token: string, confirmLabel = "Confirm"): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -601,7 +640,7 @@ export function settlementOverviewKeyboard(
   return { inline_keyboard: [[reportBtn, refreshBtn]] };
 }
 
-// Paginated Pending Settlements Picker (5 per page, Prev / Page X / Y (noop) / Next only when multi-page)
+// Paginated Pending Settlements Picker (5 per page)
 export function settlementsPickerKeyboard(params: {
   eventId: number;
   transfers: SettlementRecord[];
@@ -651,7 +690,6 @@ export function settlementsPickerKeyboard(params: {
   };
 }
 
-// Individual Settlement Card -> 3 vertical buttons (Mark Paid, Mute/Unmute, ← Settlements; NO Send to Event Group)
 export function individualSettlementKeyboard(params: {
   settlementId: string;
   eventId: number;
@@ -669,7 +707,6 @@ export function individualSettlementKeyboard(params: {
   };
 }
 
-// Cleared Settlement Card -> Undo + ← Settlements (2 short buttons side-by-side)
 export function splitDetailClearedKeyboard(params: {
   settlementId: string;
   eventId: number;
@@ -702,7 +739,6 @@ export function tripReportKeyboard(eventId: number, includeCsv: boolean): Inline
   };
 }
 
-// Mirror Pairing (2-3 buttons -> vertical) & Active Control (4 buttons -> strictly vertical)
 export function mirrorPairingKeyboard(params: {
   token: string;
   mode: MirrorMode;
@@ -741,7 +777,6 @@ export function mirrorActiveKeyboard(eventId: number, mode: MirrorMode): InlineK
   };
 }
 
-// Receipts — 2 buttons with long primary & destructive reject -> vertical
 export function receiptVerifyKeyboard(token: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -763,12 +798,15 @@ export function receiptJumpKeyboard(url: string): InlineKeyboardMarkup {
   };
 }
 
-// Topic Onboarding (3 buttons -> vertical), Topic Closed (2 long buttons -> vertical)
+// Topic Onboarding -> lets owner switch a new #Topic into a Solo Personal Tracker in 1 tap!
 export function topicOnboardingKeyboard(threadId: number, eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "Set ₹10k Budget", callback_data: `${CB.EVT_CAP}${threadId}:1000000` }],
-      [{ text: "Event Status", callback_data: `${CB.NAV_POOL}${eventId}` }],
+      [
+        { text: "Set ₹10k Budget", callback_data: `${CB.EVT_CAP}${threadId}:1000000` },
+        { text: "Event Status", callback_data: `${CB.NAV_POOL}${eventId}` },
+      ],
+      [{ text: "Switch to Personal Tracker", callback_data: `${CB.EVT_AS_TRACKER}${threadId}` }],
       [{ text: "Disconnect Topic", callback_data: `${CB.EVT_UNTRACK}${threadId}` }],
     ],
   };
@@ -783,7 +821,7 @@ export function topicClosedKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// Automated Settlement Reminder Card -> 2 vertical buttons (NO Mute All; clean per-settlement Mute only)
+// Redesigned Actionable Reminder Keyboards
 export function splitReminderKeyboard(
   settlementId: string,
   amountPaise: number,
@@ -797,50 +835,82 @@ export function splitReminderKeyboard(
   };
 }
 
+export function iouReminderKeyboard(params: {
+  reminderId: number;
+  iouId: string;
+  remainingPaise: number;
+}): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: `Mark Repaid · ${formatINR(params.remainingPaise)}`,
+          callback_data: `${CB.REM_IOU_PAID}${params.reminderId}:${params.iouId}`,
+        },
+      ],
+      [
+        { text: "Snooze 3d", callback_data: `${CB.REM_SNOOZE}I:${params.iouId}` },
+        { text: "Resolve", callback_data: `${CB.REM_CLEAR}${params.reminderId}` },
+      ],
+    ],
+  };
+}
+
 export function manualReminderKeyboard(reminderId: number): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "Mark Resolved", callback_data: `${CB.REM_CLEAR}${reminderId}` }]],
+    inline_keyboard: [
+      [
+        { text: "Snooze 3d", callback_data: `${CB.REM_SNOOZE}${reminderId}` },
+        { text: "Mark Resolved", callback_data: `${CB.REM_CLEAR}${reminderId}` },
+      ],
+    ],
   };
 }
 
 export function optInRestoreKeyboard(): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "Turn Reminders Back On", callback_data: CB.OPT_ON }]],
+    inline_keyboard: [[{ text: "Open Reminders Settings", callback_data: CB.CFG_REMINDERS }]],
   };
 }
 
-// Personal IOU Recorded Card -> 3 buttons -> strictly vertical
+// Personal IOU Recorded Card
 export function iouRecordedKeyboard(iou: PersonalIouRecord): InlineKeyboardMarkup {
   const rem = iouRemainingPaise(iou);
   return {
     inline_keyboard: [
       [{ text: `Mark Repaid · ${formatINR(rem)}`, callback_data: `${CB.IOU_PAID}${iou.id}` }],
-      [{ text: `Method: ${iou.payment_method} ↻`, callback_data: `${CB.IOU_METHOD}${iou.id}` }],
-      [{ text: "Undo", callback_data: `${CB.IOU_UNDO}${iou.id}` }],
+      [
+        { text: `Method: ${iou.payment_method} ↻`, callback_data: `${CB.IOU_METHOD}${iou.id}` },
+        { text: "Undo", callback_data: `${CB.IOU_UNDO}${iou.id}` },
+      ],
     ],
   };
 }
 
-// Paginated /owed picker (5 per page; compact pagination row only when >1 page)
+// Clean Person-Grouped /owed Picker (compact 2-column person buttons — zero duplicate text)
 export function owedPickerKeyboard(params: {
   ious: PersonalIouRecord[];
   page: number;
 }): { markup: InlineKeyboardMarkup; page: number; totalPages: number } {
-  const totalPages = Math.max(1, Math.ceil(params.ious.length / IOU_PAGE_SIZE));
+  const grouped = groupIousByPerson(params.ious);
+  const pageSize = IOU_PAGE_SIZE * 2; // 10 people per page (5 compact 2-col rows)
+  const totalPages = Math.max(1, Math.ceil(grouped.length / pageSize));
   const safePage = Math.min(Math.max(1, params.page), totalPages);
-  const start = (safePage - 1) * IOU_PAGE_SIZE;
-  const slice = params.ious.slice(start, start + IOU_PAGE_SIZE);
+  const start = (safePage - 1) * pageSize;
+  const slice = grouped.slice(start, start + pageSize);
 
-  const rows: InlineKeyboardButton[][] = slice.map((iou) => {
-    const rem = iouRemainingPaise(iou);
-    const shortNote = iou.note.length > 18 ? `${iou.note.slice(0, 17)}…` : iou.note;
-    return [
-      {
-        text: `${iou.person_label} · ${formatINR(rem)} — ${shortNote}`,
-        callback_data: `${CB.IOU_VIEW}${iou.id}:${safePage}`,
-      },
-    ];
+  const personButtons: InlineKeyboardButton[] = slice.map((g) => {
+    const shortKey = g.personKey.slice(0, 32);
+    return {
+      text: `${truncateLabel(g.personLabel, 12)} · ${formatINRCompact(g.remainingPaise)}`,
+      callback_data: `${CB.IOU_PERSON}${shortKey}:${safePage}`,
+    };
   });
+
+  const rows: InlineKeyboardButton[][] = [];
+  for (let i = 0; i < personButtons.length; i += 2) {
+    rows.push(personButtons.slice(i, i + 2));
+  }
 
   if (totalPages > 1) {
     const pager: InlineKeyboardButton[] = [];
@@ -858,19 +928,60 @@ export function owedPickerKeyboard(params: {
   return { markup: { inline_keyboard: rows }, page: safePage, totalPages };
 }
 
-// Individual IOU Card -> 3 buttons -> strictly vertical (simple 1-step Back to Owed to You)
+// Person Detail Keyboard (for a borrower with 2+ open IOUs; 1-entry borrowers use individualIouKeyboard directly)
+export function iouPersonDetailKeyboard(params: {
+  personKey: string;
+  ious: PersonalIouRecord[];
+  page: number;
+}): InlineKeyboardMarkup {
+  const { personKey, ious, page } = params;
+  if (ious.length === 1) {
+    return individualIouKeyboard(ious[0], page);
+  }
+
+  const totalRem = ious.reduce((sum, item) => sum + iouRemainingPaise(item), 0);
+  const shortKey = personKey.slice(0, 32);
+
+  const rows: InlineKeyboardButton[][] = [
+    [
+      {
+        text: `Mark All Repaid · ${formatINR(totalRem)}`,
+        callback_data: `${CB.IOU_PERSON_PAID}${shortKey}:${page}`,
+      },
+    ],
+  ];
+
+  // Compact entry picker buttons (up to 6) to inspect/settle one entry
+  const entryBtns: InlineKeyboardButton[] = ious.slice(0, 6).map((iou) => ({
+    text: `${formatINRCompact(iouRemainingPaise(iou))} · ${truncateLabel(iou.note, 11)}`,
+    callback_data: `${CB.IOU_VIEW}${iou.id}:${page}`,
+  }));
+  for (let i = 0; i < entryBtns.length; i += 2) {
+    rows.push(entryBtns.slice(i, i + 2));
+  }
+
+  rows.push([
+    { text: "Remind All", callback_data: `${CB.IOU_PERSON_REMIND}${shortKey}` },
+    { text: "← Owed to You", callback_data: `${CB.IOU_LIST}${page}` },
+  ]);
+
+  return { inline_keyboard: rows };
+}
+
+// Individual IOU Card -> compact primary + 2-col secondary
 export function individualIouKeyboard(iou: PersonalIouRecord, page = 1): InlineKeyboardMarkup {
   const rem = iouRemainingPaise(iou);
   return {
     inline_keyboard: [
       [{ text: `Mark Repaid · ${formatINR(rem)}`, callback_data: `${CB.IOU_PAID}${iou.id}:${page}` }],
-      [{ text: "Remind in Reminders", callback_data: `${CB.IOU_REMIND}${iou.id}` }],
-      [{ text: "← Owed to You", callback_data: `${CB.IOU_LIST}${page}` }],
+      [
+        { text: "Remind", callback_data: `${CB.IOU_REMIND}${iou.id}` },
+        { text: "← Owed to You", callback_data: `${CB.IOU_LIST}${page}` },
+      ],
     ],
   };
 }
 
-// IOU Repaid Confirmation -> 2 short non-destructive buttons side-by-side when opened from /owed, or single Undo
 export function iouClearedKeyboard(iouId: string, page?: number): InlineKeyboardMarkup {
   const undoBtn: InlineKeyboardButton = {
     text: "Undo",
@@ -887,7 +998,6 @@ export function iouClearedKeyboard(iouId: string, page?: number): InlineKeyboard
   return { inline_keyboard: [[undoBtn]] };
 }
 
-// /repaid Confirmation -> Undo Repayment + View Owed to You (vertical, destructive-adjacent)
 export function iouRepaymentUndoKeyboard(token: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -895,4 +1005,45 @@ export function iouRepaymentUndoKeyboard(token: string): InlineKeyboardMarkup {
       [{ text: "View Owed to You", callback_data: CB.DASH_OWED }],
     ],
   };
+}
+
+// Long-History Personal Trackers Keyboards
+export function trackersOverviewKeyboard(
+  trackers: (PersonalTrackerRecord & { total_paise: number })[]
+): InlineKeyboardMarkup {
+  const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => ({
+    text: `${truncateLabel(t.tag, 13)} · ${formatINRCompact(t.total_paise)}`,
+    callback_data: `${CB.TRK_VIEW}${t.id}`,
+  }));
+  const rows: InlineKeyboardButton[][] = [];
+  for (let i = 0; i < btns.length; i += 2) {
+    rows.push(btns.slice(i, i + 2));
+  }
+  rows.push([{ text: "Refresh", callback_data: CB.TRK_LIST }]);
+  return { inline_keyboard: rows };
+}
+
+export function trackerDashboardKeyboard(
+  tracker: PersonalTrackerRecord,
+  includeBackToList = false
+): InlineKeyboardMarkup {
+  const monthlyLabel =
+    tracker.include_in_monthly === 1 ? "Monthly: ON ↻" : "Monthly: OFF ↻";
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: "+ Add Entry", callback_data: `${CB.REC_START}T:${tracker.id}` }],
+    [
+      { text: monthlyLabel, callback_data: `${CB.TRK_MONTHLY}${tracker.id}` },
+      { text: "Export CSV", callback_data: `${CB.TRK_CSV}${tracker.id}` },
+    ],
+    includeBackToList
+      ? [
+          { text: "← Trackers", callback_data: CB.TRK_LIST },
+          { text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` },
+        ]
+      : [
+          { text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` },
+          { text: "Archive", callback_data: `${CB.TRK_ARCHIVE}${tracker.id}` },
+        ],
+  ];
+  return { inline_keyboard: rows };
 }

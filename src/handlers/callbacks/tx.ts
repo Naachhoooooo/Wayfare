@@ -11,6 +11,7 @@ import {
   checkAndAlertCategoryBudget,
   refreshEventPinnedDashboards,
   refreshPinnedDashboard,
+  refreshTrackerPinnedDashboard,
 } from "../../services/dashboard";
 import { deleteOrRedactMirroredCard, editMirroredCard, sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
@@ -74,6 +75,7 @@ export async function renderAndSyncTxCard(params: {
         paymentMethod: tx.payment_method,
         expenseDate: tx.expense_date,
         hasReceipt: Boolean(tx.receipt_file_id),
+        trackerTag: tx.tracker_tag ?? null,
       }),
       reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
     });
@@ -210,6 +212,7 @@ export async function restoreEntityById(params: {
           paymentMethod: tx.payment_method,
           expenseDate: tx.expense_date,
           hasReceipt: Boolean(tx.receipt_file_id),
+          trackerTag: tx.tracker_tag ?? null,
         }),
         reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
         silent: true,
@@ -285,6 +288,7 @@ export async function restoreEntityById(params: {
     await Promise.all([
       refreshPinnedDashboard(env, tg, ws),
       tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
+      tx.tracker_id ? refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id) : Promise.resolve(),
     ]);
     await logAuditEvent({
       env,
@@ -598,6 +602,7 @@ export async function handleTxCallbacks(params: {
       Promise.all([
         refreshPinnedDashboard(env, tg, ws),
         tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
+        tx.tracker_id ? refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id) : Promise.resolve(),
         logAuditEvent({
           env,
           tg,
@@ -608,7 +613,7 @@ export async function handleTxCallbacks(params: {
           refType: "TX",
           refId: tx.id,
           includeRestore: tx.approval_status === "APPROVED",
-          details: `removed ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description}, ${tx.event_tag || "Personal"})`,
+          details: `removed ${tx.id} (${formatINR(tx.amount_paise)}, ${tx.description}, ${tx.event_tag || tx.tracker_tag || "Personal"})`,
         }),
       ])
     );
@@ -672,6 +677,7 @@ export async function handleTxCallbacks(params: {
         Promise.all([
           refreshPinnedDashboard(env, tg, ws),
           tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
+          tx.tracker_id ? refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id) : Promise.resolve(),
           checkAndAlertCategoryBudget({
             env,
             tg,
@@ -710,17 +716,20 @@ export async function handleTxCallbacks(params: {
     await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
     await tg.answerCallbackQuery(cq.id, `Method: ${nextMethod}`);
     ctx.waitUntil(
-      logAuditEvent({
-        env,
-        tg,
-        ws,
-        action: "TX_EDIT",
-        actorUserId: actor.id,
-        actorLabel,
-        refType: "TX",
-        refId: tx.id,
-        details: `switched ${tx.id} method to ${nextMethod}`,
-      })
+      Promise.all([
+        tx.tracker_id ? refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id) : Promise.resolve(),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_EDIT",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TX",
+          refId: tx.id,
+          details: `switched ${tx.id} method to ${nextMethod}`,
+        }),
+      ])
     );
     return true;
   }

@@ -5,10 +5,12 @@ import { PersonalIouRecord } from "../src/types/domain";
 import {
   renderIndividualIouCard,
   renderIouClearedCard,
+  renderIouPersonCard,
   renderIouRecordedCard,
   renderIouRepaymentAppliedCard,
   renderOwedListCard,
 } from "../src/ui/cards";
+import { iouPersonDetailKeyboard, owedPickerKeyboard } from "../src/ui/keyboards";
 
 function makeIou(overrides: Partial<PersonalIouRecord> = {}): PersonalIouRecord {
   return {
@@ -153,10 +155,35 @@ describe("Personal IOU helpers & Swiss editorial cards", () => {
 
     const shortOwed = renderOwedListCard({ ious: [sample], page: 1, totalPages: 1 });
     expect(shortOwed).toContain("Owed to You");
+    expect(shortOwed).not.toContain("Open Entries");
     expect(shortOwed).not.toContain("<blockquote");
 
-    const manyIous = Array.from({ length: 7 }, (_, i) =>
-      makeIou({ id: `IOU-0000000${i + 1}`, person_key: `p${i + 1}`, person_label: `Person${i + 1}` })
+    // Deduplicated person-first view: 2 entries for Hashim appear once with (2 entries)
+    const multiSamePerson = [
+      makeIou({ id: "IOU-H1", person_key: "hashim", person_label: "Hashim", amount_paise: 300000, note: "Flight" }),
+      makeIou({ id: "IOU-H2", person_key: "hashim", person_label: "Hashim", amount_paise: 200000, note: "Dinner" }),
+    ];
+    const dedupOwed = renderOwedListCard({ ious: multiSamePerson, page: 1, totalPages: 1 });
+    expect(dedupOwed).toContain("Hashim");
+    expect(dedupOwed).toContain("₹5,000.00");
+    expect(dedupOwed).toContain("(2 entries)");
+    expect(dedupOwed).not.toContain("Open Entries");
+
+    const picker = owedPickerKeyboard({ ious: multiSamePerson, page: 1 });
+    expect(picker.markup.inline_keyboard[0]).toHaveLength(1);
+    expect(picker.markup.inline_keyboard[0][0].text).toBe("Hashim · ₹5k");
+
+    const personCard = renderIouPersonCard({ personLabel: "Hashim", ious: multiSamePerson });
+    expect(personCard).toContain("Owed by Hashim");
+    expect(personCard).toContain("₹5,000.00");
+    expect(personCard).toContain("Flight");
+    expect(personCard).toContain("Dinner");
+
+    const personKb = iouPersonDetailKeyboard({ personKey: "hashim", ious: multiSamePerson, page: 1 });
+    expect(personKb.inline_keyboard[0][0].text).toBe("Mark All Repaid · ₹5,000.00");
+
+    const manyIous = Array.from({ length: 11 }, (_, i) =>
+      makeIou({ id: `IOU-000000${String(i + 1).padStart(2, "0")}`, person_key: `p${i + 1}`, person_label: `Person${i + 1}` })
     );
     const longOwed = renderOwedListCard({ ious: manyIous, page: 1, totalPages: 2 });
     expect(longOwed).toContain("<blockquote expandable>");

@@ -1,4 +1,5 @@
 import { generateShortId } from "./client";
+import { TrackersRepo } from "./trackers";
 import { splitEvenlyPaise } from "../domain/splitter";
 import {
   ApprovalStatus,
@@ -18,6 +19,8 @@ export interface TxRecord {
   id: string;
   event_id: number | null;
   event_tag: string | null;
+  tracker_id?: number | null;
+  tracker_tag?: string | null;
   paid_by_participant_id: number | null;
   payer_label: string | null;
   created_by_user_id: number;
@@ -89,6 +92,7 @@ export class LedgerRepo {
 
   async recordExpenseAtomic(params: {
     eventId: number | null;
+    trackerId?: number | null;
     paidByParticipantId: number | null;
     createdByUserId: number;
     paymentSource: PaymentSource;
@@ -105,6 +109,7 @@ export class LedgerRepo {
     sourceThreadId?: number;
     parentTxId?: string | null;
   }): Promise<{ txId: string; splits: SplitAllocation[] }> {
+    await new TrackersRepo(this.db).ensureSchema();
     const txId = generateShortId("TX");
     const status = params.approvalStatus ?? "APPROVED";
     const splitMode: SplitMode = params.splitMode ?? "ALL";
@@ -112,15 +117,16 @@ export class LedgerRepo {
       this.db
         .prepare(
           `INSERT INTO transactions (
-             id, event_id, paid_by_participant_id, created_by_user_id,
+             id, event_id, tracker_id, paid_by_participant_id, created_by_user_id,
              payment_source, payment_method, amount_paise, category, description,
              is_personal, split_mode, expense_date, approval_status, parent_tx_id,
              source_chat_id, source_thread_id, is_active
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
         )
         .bind(
           txId,
           params.eventId,
+          params.trackerId ?? null,
           params.paidByParticipantId,
           params.createdByUserId,
           params.paymentSource,
@@ -180,13 +186,15 @@ export class LedgerRepo {
   }
 
   async getTransaction(txId: string): Promise<TxRecord | null> {
+    await new TrackersRepo(this.db).ensureSchema();
     return this.db
       .prepare(
-        `SELECT t.*, e.tag as event_tag, ep.display_name as payer_label,
+        `SELECT t.*, e.tag as event_tag, pt.tag as tracker_tag, ep.display_name as payer_label,
                 u.first_name as creator_first_name, u.username as creator_username
          FROM transactions t
          JOIN users u ON t.created_by_user_id = u.id
          LEFT JOIN events e ON t.event_id = e.id
+         LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
          LEFT JOIN event_participants ep ON t.paid_by_participant_id = ep.id
          WHERE t.id = ?`
       )
@@ -862,13 +870,16 @@ export class LedgerRepo {
     totalPaise: number;
     entries: { expense_date: string; category: string; description: string; amount_paise: number; payment_method: string }[];
   }> {
+    await new TrackersRepo(this.db).ensureSchema();
     const { results } = await this.db
       .prepare(
-        `SELECT expense_date, category, description, amount_paise, payment_method
-         FROM transactions
-         WHERE is_personal = 1 AND is_active = 1 AND approval_status = 'APPROVED'
-           AND expense_date >= ? AND expense_date <= ?
-         ORDER BY expense_date DESC, created_at DESC
+        `SELECT t.expense_date, t.category, t.description, t.amount_paise, t.payment_method
+         FROM transactions t
+         LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
+         WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
+           AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
+           AND t.expense_date >= ? AND t.expense_date <= ?
+         ORDER BY t.expense_date DESC, t.created_at DESC
          LIMIT 50`
       )
       .bind(startDate, endDate)
@@ -879,15 +890,18 @@ export class LedgerRepo {
   }
 
   async getOwnerMonthlyCategorySpend(ownerUserId: number, yearMonth: string, category: string): Promise<number> {
+    await new TrackersRepo(this.db).ensureSchema();
     const startDate = `${yearMonth}-01`;
     const endDate = `${yearMonth}-31`;
     const [pRes, eRes] = await this.db.batch([
       this.db
         .prepare(
-          `SELECT COALESCE(SUM(amount_paise), 0) as total
-           FROM transactions
-           WHERE is_personal = 1 AND is_active = 1 AND approval_status = 'APPROVED'
-             AND category = ? AND expense_date >= ? AND expense_date <= ?`
+          `SELECT COALESCE(SUM(t.amount_paise), 0) as total
+           FROM transactions t
+           LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
+           WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
+             AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
+             AND t.category = ? AND t.expense_date >= ? AND t.expense_date <= ?`
         )
         .bind(category, startDate, endDate),
       this.db
@@ -914,16 +928,19 @@ export class LedgerRepo {
     activeTripsCount: number;
     categories: { category: string; total_paise: number; tx_count: number }[];
   }> {
+    await new TrackersRepo(this.db).ensureSchema();
     const startDate = `${yearMonth}-01`;
     const endDate = `${yearMonth}-31`;
 
     const [pRes, eRes, catRes, activeRes] = await this.db.batch([
       this.db
         .prepare(
-          `SELECT COUNT(*) as c, COALESCE(SUM(amount_paise), 0) as s
-           FROM transactions
-           WHERE is_personal = 1 AND is_active = 1 AND approval_status = 'APPROVED'
-             AND expense_date >= ? AND expense_date <= ?`
+          `SELECT COUNT(*) as c, COALESCE(SUM(t.amount_paise), 0) as s
+           FROM transactions t
+           LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
+           WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
+             AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
+             AND t.expense_date >= ? AND t.expense_date <= ?`
         )
         .bind(startDate, endDate),
       this.db
@@ -940,10 +957,12 @@ export class LedgerRepo {
         .prepare(
           `SELECT category, SUM(share_paise) as total_paise, COUNT(*) as tx_count
            FROM (
-             SELECT category, amount_paise as share_paise
-             FROM transactions
-             WHERE is_personal = 1 AND is_active = 1 AND approval_status = 'APPROVED'
-               AND expense_date >= ? AND expense_date <= ?
+             SELECT t.category, t.amount_paise as share_paise
+             FROM transactions t
+             LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
+             WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
+               AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
+               AND t.expense_date >= ? AND t.expense_date <= ?
              UNION ALL
              SELECT t.category, ts.amount_paise as share_paise
              FROM transaction_splits ts
@@ -974,16 +993,18 @@ export class LedgerRepo {
   }
 
   async exportPersonalMonthRows(ownerUserId: number, yearMonth: string): Promise<CsvTxRow[]> {
+    await new TrackersRepo(this.db).ensureSchema();
     const startDate = `${yearMonth}-01`;
     const endDate = `${yearMonth}-31`;
     const { results } = await this.db
       .prepare(
         `SELECT id, expense_date, scope, category, description, paid_by, source, method, amount_paise, owner_share_paise
          FROM (
-           SELECT t.id, t.expense_date, 'Personal' as scope, t.category, t.description,
+           SELECT t.id, t.expense_date, COALESCE(pt.tag, 'Personal') as scope, t.category, t.description,
                   'Owner' as paid_by, t.payment_source as source, t.payment_method as method,
                   t.amount_paise, t.amount_paise as owner_share_paise
            FROM transactions t
+           LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
            WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
              AND t.expense_date >= ? AND t.expense_date <= ?
            UNION ALL

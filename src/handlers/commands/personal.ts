@@ -1,12 +1,19 @@
 import { normalizeCategory } from "../../config/categories";
 import { UNDO_TTL_SECONDS } from "../../config/constants";
+import { WorkspaceRepo } from "../../db/workspace";
 import { parseAddBalanceCommand, parsePocketArg } from "../../domain/balance-parser";
-import { buildPersonalCsv, buildTripCsv } from "../../domain/csv";
+import { buildPersonalCsv, buildTrackerCsv, buildTripCsv } from "../../domain/csv";
 import { formatINR, parseRupeesToPaise } from "../../domain/money";
 import { parseBareAmountOnly } from "../../domain/parser";
 import { logAuditEvent } from "../../services/audit";
-import { refreshEventPinnedDashboards, refreshPinnedDashboard } from "../../services/dashboard";
+import {
+  refreshEventPinnedDashboards,
+  refreshPinnedDashboard,
+  refreshTrackerPinnedDashboard,
+} from "../../services/dashboard";
+import { syncPinnedRemindersSettingsCard } from "../../services/reminders";
 import { TelegramClient } from "../../services/telegram";
+import { ReminderCadenceHours } from "../../types/domain";
 import {
   renderActiveEventsCard,
   renderBalanceAddedCard,
@@ -17,9 +24,18 @@ import {
   renderHelpQuickCard,
   renderManualReminderCard,
   renderPeriodSummaryCard,
+  renderRemindersSettingsCard,
   renderStartCard,
+  renderTrackerDashboardCard,
 } from "../../ui/cards";
-import { escapeHTML, formatDisplayDate, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
+import {
+  escapeHTML,
+  formatCadenceLabel,
+  formatDisplayDate,
+  formatYearMonthShort,
+  istDateString,
+  istYearMonth,
+} from "../../ui/html";
 import {
   activeEventsKeyboard,
   balanceAddedKeyboard,
@@ -27,9 +43,10 @@ import {
   helpFullKeyboard,
   helpQuickKeyboard,
   manualReminderKeyboard,
-  optInRestoreKeyboard,
   periodSummaryKeyboard,
+  remindersSettingsKeyboard,
   startActiveKeyboard,
+  trackerDashboardKeyboard,
 } from "../../ui/keyboards";
 import { restoreEntityById } from "../callbacks/tx";
 import { handleConfigCommand } from "../config";
@@ -39,7 +56,7 @@ import { OwnerCommandContext } from "./context";
 
 export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext): Promise<Response | null> {
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
-  const { actions, balance, budgets, events, ledger, reminders, users } = repos;
+  const { actions, balance, budgets, events, ledger, reminders, trackers, users } = repos;
 
   if (cmd === "/start") {
     const configured = Boolean(ws.supergroup_id);
@@ -63,19 +80,22 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
   if (cmd === "/add") {
     const body = (msg.text || "").replace(/^\/add(?:@\S+)?/i, "").trim();
     const activeEvt = threadId ? await events.getByThreadId(threadId) : null;
+    const activeTracker = !activeEvt && threadId ? await trackers.getByThreadId(threadId) : null;
     const bareAmountPaise = body ? parseBareAmountOnly(body) : null;
 
     if (!body || bareAmountPaise !== null) {
       const scope = activeEvt ? "EVENT" : "PERSONAL";
-      const scopeLabel = activeEvt ? activeEvt.tag : "Personal";
+      const scopeLabel = activeEvt ? activeEvt.tag : activeTracker ? activeTracker.tag : "Personal";
       const targetThreadId =
         msg.chat.type === "private"
           ? undefined
           : activeEvt
             ? activeEvt.thread_id
-            : threadId === ws.topic_dashboard && ws.topic_personal
-              ? ws.topic_personal
-              : threadId;
+            : activeTracker
+              ? activeTracker.thread_id ?? threadId
+              : threadId === ws.topic_dashboard && ws.topic_personal
+                ? ws.topic_personal
+                : threadId;
 
       await startTransactionDraft({
         env,
@@ -85,6 +105,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         actorTelegramId: msg.from!.id,
         scope,
         eventId: activeEvt?.id ?? null,
+        trackerId: activeTracker?.id ?? null,
         scopeLabel,
         initialAmountPaise: bareAmountPaise,
         isEventGroup: false,
@@ -101,6 +122,14 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
     if (activeEvt) {
       await refreshEventPinnedDashboards(env, tg, ws, activeEvt.id, {
         targetSurface: "TOPIC",
+        repostFresh: true,
+        forceRepin: true,
+      });
+      return new Response("OK");
+    }
+    const activeTracker = threadId ? await trackers.getByThreadId(threadId) : null;
+    if (activeTracker) {
+      await refreshTrackerPinnedDashboard(env, tg, ws, activeTracker.id, {
         repostFresh: true,
         forceRepin: true,
       });
@@ -274,10 +303,48 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
     });
   }
 
-  // Personal monthly / category /budget (event-scoped /budget is handled in pool.ts)
+  // Personal monthly / category / tracker /budget (event-scoped /budget is handled in pool.ts)
   if (cmd === "/budget") {
     const activeEvt = threadId ? await events.getByThreadId(threadId) : null;
     if (activeEvt) return null;
+
+    // Inside a Solo Personal Tracker topic -> set or clear lifetime tracker budget
+    const activeTracker = threadId ? await trackers.getByThreadId(threadId) : null;
+    if (activeTracker) {
+      const amtRaw = args[0]?.trim();
+      if (!amtRaw) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: renderCommandSyntaxCard({
+            command: "/budget",
+            title: `Set ${activeTracker.tag} Lifetime Budget`,
+            syntax: "/budget <amount|0>",
+            examples: ["/budget 25000", "/budget 0"],
+            note: "Set a cumulative budget bar for this tracker, or 0 to track uncapped.",
+          }),
+        });
+      }
+      const budgetPaise = amtRaw === "0" ? 0 : parseRupeesToPaise(amtRaw);
+      if (amtRaw !== "0" && budgetPaise <= 0) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `Invalid budget amount <code>${escapeHTML(amtRaw)}</code>. Use a number like <code>25000</code> or <code>0</code> to clear.`,
+        });
+      }
+      await trackers.setBudget(activeTracker.id, budgetPaise);
+      const summary = await trackers.getSummary(activeTracker.id, istYearMonth());
+      ctx.waitUntil(refreshTrackerPinnedDashboard(env, tg, ws, activeTracker.id));
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: summary
+          ? renderTrackerDashboardCard(summary)
+          : `Updated budget for <code>${escapeHTML(activeTracker.tag)}</code>.`,
+        ...(summary ? { reply_markup: trackerDashboardKeyboard(summary.tracker, false) } : {}),
+      });
+    }
 
     const budgetSyntaxCard = () =>
       renderCommandSyntaxCard({
@@ -424,6 +491,28 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       return new Response("OK");
     }
 
+    const activeTracker = threadId ? await trackers.getByThreadId(threadId) : null;
+    if (activeTracker) {
+      const rows = await trackers.exportRows(activeTracker.id);
+      const csv = buildTrackerCsv(activeTracker.tag, rows);
+      const total = rows.reduce((a, r) => a + r.amount_paise, 0);
+      await tg.sendTextFile({
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        filename: `wayfare-tracker-${activeTracker.tag.replace(/^#+/, "").toLowerCase()}.csv`,
+        content: csv,
+        caption: renderCsvExportCaption({
+          label: activeTracker.tag,
+          scope: "Lifetime Personal Tracker",
+          rowCount: rows.length,
+          rowUnit: rows.length === 1 ? "entry" : "entries",
+          totalPaise: total,
+        }),
+        silent: true,
+      });
+      return new Response("OK");
+    }
+
     const ym = args[0] && /^\d{4}-\d{2}$/.test(args[0]) ? args[0] : istYearMonth();
     const rows = await ledger.exportPersonalMonthRows(actor.id, ym);
     const csv = buildPersonalCsv(rows);
@@ -477,27 +566,64 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
 
   if (cmd === "/reminders") {
     const mode = (args[0] || "").toLowerCase();
+    const wsRepo = new WorkspaceRepo(env.DB);
+    let currentWs = ws;
+    let currentActor = actor;
+    let notice: string | undefined;
+
     if (mode === "off") {
-      await users.setGlobalReminderOptIn(actor.id, false);
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `<b>Reminder Preferences</b>\nAutomated split nudges are now <b>OFF</b>.`,
-        reply_markup: optInRestoreKeyboard(),
-      });
+      await wsRepo.setReminderCadence(0);
+      currentWs = { ...ws, reminder_cadence_hours: 0 };
+      notice = "Periodic reminders paused (Off).";
+    } else if (mode === "on") {
+      const nextCadence: ReminderCadenceHours = ws.reminder_cadence_hours > 0 ? ws.reminder_cadence_hours : 72;
+      await Promise.all([
+        wsRepo.setReminderCadence(nextCadence),
+        users.setGlobalReminderOptIn(actor.id, true),
+        wsRepo.setIouRemindersEnabled(true),
+      ]);
+      currentWs = { ...ws, reminder_cadence_hours: nextCadence, iou_reminders_enabled: 1 };
+      currentActor = { ...actor, reminder_opt_in: 1 };
+      notice = `Periodic reminders enabled (${formatCadenceLabel(nextCadence)}).`;
+    } else if (mode === "daily" || mode === "1d" || mode === "24h") {
+      await wsRepo.setReminderCadence(24);
+      currentWs = { ...ws, reminder_cadence_hours: 24 };
+      notice = "Periodic cadence set to Daily.";
+    } else if (mode === "3d" || mode === "3days" || mode === "72h") {
+      await wsRepo.setReminderCadence(72);
+      currentWs = { ...ws, reminder_cadence_hours: 72 };
+      notice = "Periodic cadence set to Every 3 Days.";
+    } else if (mode === "weekly" || mode === "7d" || mode === "168h") {
+      await wsRepo.setReminderCadence(168);
+      currentWs = { ...ws, reminder_cadence_hours: 168 };
+      notice = "Periodic cadence set to Weekly.";
     }
-    if (mode === "on") {
-      await users.setGlobalReminderOptIn(actor.id, true);
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: `<b>Reminder Preferences</b>\nAutomated split nudges are now <b>ON</b>.`,
-      });
+
+    if (notice && currentWs.reminders_settings_message_id) {
+      ctx.waitUntil(
+        syncPinnedRemindersSettingsCard({ env, tg, ws: currentWs, actor: currentActor }).catch(() => undefined)
+      );
     }
+
+    const isInRemindersTopic =
+      Boolean(currentWs.topic_reminders) && threadId === currentWs.topic_reminders;
+
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `<b>Reminder Preferences</b>\nGlobal split nudges: <b>${actor.reminder_opt_in === 1 ? "ON" : "OFF"}</b>\nUse <code>/reminders on</code> or <code>/reminders off</code>. To mute an individual transfer, tap <b>Mute</b> on its settlement card.`,
+      text: renderRemindersSettingsCard({
+        cadenceHours: currentWs.reminder_cadence_hours,
+        splitNudgesOn: currentActor.reminder_opt_in === 1,
+        iouRemindersOn: currentWs.iou_reminders_enabled === 1,
+        isPinnedInTopic: Boolean(currentWs.reminders_settings_message_id),
+        notice,
+      }),
+      reply_markup: remindersSettingsKeyboard({
+        cadenceHours: currentWs.reminder_cadence_hours,
+        splitNudgesOn: currentActor.reminder_opt_in === 1,
+        iouRemindersOn: currentWs.iou_reminders_enabled === 1,
+        includeBackToConfig: !isInRemindersTopic && Boolean(currentWs.supergroup_id),
+      }),
     });
   }
 

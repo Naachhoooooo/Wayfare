@@ -261,7 +261,7 @@ src/
 ```mermaid
 flowchart TD
     B[Browser] -->|GET/POST /setup| S[Authenticated Setup Console<br/>src/handlers/setup.ts]
-    S -->|setWebhook + setMyCommands| TG[Telegram]
+    S -->|setWebhook| TG[Telegram]
     TG -->|webhook POST /| W[Cloudflare Worker<br/>src/index.ts]
     W --> V{Secret token<br/>valid?}
     V -- no --> X[401]
@@ -314,13 +314,14 @@ yesterday 300 cab               → backdated by 1 day
 | Command | Scope | Description |
 |---|---|---|
 | `/start` · `/help [full]` | Owner Vault | Workspace status launchpad and two-tier Quick Start ↔ Full Command Guide |
-| `/config [supergroup_id]` | Owner Vault | Linked Chat settings panel (verify topics, re-pin dashboard, nudges, menu, relink) or initial provisioning |
+| `/config [supergroup_id]` | Owner Vault | Clean 2×2 Settings panel (verify topics, re-pin dashboards, reminders settings, relink chat) or initial provisioning |
+| `/track [new <name> [budget]]` | Owner Vault | Long-history Personal Trackers (Doctor, Advocate, Home…) via `/track` folders or solo `#Topic`s |
 | `/addbal 5000 salary [upi\|cash\|card]` | Owner Vault | Add money / top-up personal balance with `BAL-` audit ID, `Method ↻`, and `Undo` |
 | `/pocket 25000` · `/pocket +5000` · `/pocket -2000` | Owner Vault | Set or adjust monthly pocket / income (tap bare for Entry Guide) |
 | `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget (tap bare for Entry Guide) |
 | `/today` · `/month` · `/export` | Owner Vault | Personal summaries (`Today` / `This Week` / `This Month`) and RFC-4180 CSV export |
 | `/lent Jo 1500 flight tickets [cash\|upi]` | Owner Vault | Record money someone owes you (separate from monthly spend) |
-| `/owed [person]` · `/repaid Jo 500` | Owner Vault | View open receivables, mark repaid in one tap, or log FIFO partial repayments |
+| `/owed [person]` · `/repaid Jo 500` | Owner Vault | Person-grouped open receivables, one-tap repayment, or FIFO partial repayments |
 | `/events` | Owner Vault | List active events and jump straight into any event's live Status & Pool card |
 | `/members` | `#Event` Topic | View Active Ledger Members & Unmapped Group Members with `[ Refresh ]` |
 | `/member add Jo, @viz, 123456789` | `#Event` Topic | Add Event Members (prompts to re-split past full-group expenses) |
@@ -328,20 +329,24 @@ yesterday 300 cab               → backdated by 1 day
 | `/member merge <virtual alias> <@user/id>` | `#Event` Topic | Merge duplicate members or link a virtual member to a Telegram user |
 | `/deposit Jo 5000 [cash\|upi]` | `#Event` Topic | Record pool deposit into UPI or Cash bucket |
 | `/pool` · `/status` · `/pool atm 3000` · `/pool bank 2000` · `/pool swap 3000 upi cash` | `#Event` Topic | View Event Status / Pool or rebalance UPI ↔ Cash buckets |
-| `/budget 20000` · `/budget +5000` · `/budget -2000` | `#Event` Topic | Set or adjust the event target budget |
+| `/budget 20000` · `/budget +5000` · `/budget -2000` | `#Event` / `#Tracker` | Set or adjust the event or personal tracker target budget |
 | `/settle` · `/report` | `#Event` / Event Group | Settlement Summary (with paginated `Settlements` picker & Rounding Dust) and tap-to-copy Event Summary |
 | `/mirror [collab]` | `#Event` Topic | Link Event Group, toggle mode, post summary, or run `Test Connection` |
-| `/add 1200 dinner` | Collab Event Group | Event Member expense submission (verified by Event Manager) |
-| `/remind 850 dinner` · `/reminders on\|off` | Owner Vault | Manual nudges and global reminder toggle (mute individual transfers on each settlement card) |
+| `/add [1200 dinner]` | DM / `#Event` / `#Tracker` / Group | Guided 3-step expense wizard (Amount → Purpose → Method) or instant one-liner |
+| `/dashboard` | DM / `#Event` / `#Tracker` / Group | Refresh & pin the live solid-block progress dashboard in the current chat or topic |
+| `/remind 850 dinner` · `/reminders [daily\|3d\|weekly\|off]` | Owner Vault | Manual reminders and configurable periodic reminder settings (pinnable in `#Reminders`) |
 | `/restore TX-XXXXXXXX` | Owner Vault | Restore undone `TX-`, `BAL-`, `DEP-`, `SWP-`, `ADJ-`, or `IOU-` record |
 | `/wipe` · `/hardwipe #Tag` | `#Event` Topic | Archive or permanently purge an event |
 
 <details>
-<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Auto-synced by <code>/config</code> &amp; <code>/setup</code>)</strong></summary>
+<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Manual Menu Setup)</strong></summary>
 
-Wayfare syncs these automatically via Telegram's `setMyCommands`, or you can paste them directly into `@BotFather` → `/setcommands`:
+Wayfare never overwrites your Telegram menu automatically. Paste the list below into `@BotFather` → `/setcommands` to configure or customize your `/` menu at any time:
 
 ```text
+add - Record an expense (guided or one-line)
+dashboard - Refresh & pin live dashboard here
+track - Long-history personal trackers (Doctor, etc.)
 today - Today's personal spend
 month - Current month personal log
 lent - Record money someone owes you
@@ -349,7 +354,7 @@ owed - View who owes you money
 repaid - Log partial or full IOU repayment
 addbal - Add money to your personal balance
 pocket - Set or adjust monthly pocket (+amt/-amt)
-budget - Set monthly, category, or event budget
+budget - Set monthly, category, event, or tracker budget
 events - List active events & open live pools
 pool - Event status, pool & UPI/Cash swaps
 members - Manage Event Members & link users
@@ -357,12 +362,12 @@ deposit - Record an Event Pool deposit
 settle - Settlement Summary & pending transfers
 report - Tap-to-copy Event Summary
 mirror - Link or manage Event Group chat
-export - Download monthly or event CSV
+export - Download monthly, tracker, or event CSV
 remind - Post a manual reminder
-reminders - Toggle automated split nudges
+reminders - Periodic reminders & schedule settings
 restore - Restore an undone record by ID
 help - Entry quick-start & full command guide
-config - Linked chat settings & topic setup
+config - Settings, topics & reminders
 ```
 
 </details>
@@ -375,8 +380,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.10.0 -m "Wayfare v3.10.0"
-git push origin v3.10.0
+git tag -a v3.12.0 -m "Wayfare v3.12.0"
+git push origin v3.12.0
 ```
 
 ---

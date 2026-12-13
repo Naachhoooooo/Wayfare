@@ -9,6 +9,7 @@ import { DraftsRepo } from "../db/drafts";
 import { EventsRepo } from "../db/events";
 import { LedgerRepo } from "../db/ledger";
 import { MirrorsRepo } from "../db/mirrors";
+import { TrackersRepo } from "../db/trackers";
 import { UsersRepo } from "../db/users";
 import { displayHandle, formatINR, parseRupeesToPaise } from "../domain/money";
 import { logAuditEvent } from "../services/audit";
@@ -16,6 +17,7 @@ import {
   checkAndAlertCategoryBudget,
   refreshEventPinnedDashboards,
   refreshPinnedDashboard,
+  refreshTrackerPinnedDashboard,
 } from "../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../services/mirror";
 import { isOwner } from "../services/security";
@@ -64,6 +66,10 @@ async function resolveScopeLabel(env: Env, draft: TxDraftRecord): Promise<{
     const evt = await new EventsRepo(env.DB).getById(draft.event_id);
     if (evt) return { scopeLabel: evt.tag, event: evt };
     return { scopeLabel: "#Event", event: null };
+  }
+  if (draft.tracker_id) {
+    const tracker = await new TrackersRepo(env.DB).getById(draft.tracker_id, true);
+    if (tracker) return { scopeLabel: tracker.tag, event: null };
   }
   return { scopeLabel: "Personal", event: null };
 }
@@ -136,6 +142,7 @@ export async function startTransactionDraft(params: {
   actorTelegramId: number;
   scope: DraftScope;
   eventId?: number | null;
+  trackerId?: number | null;
   scopeLabel: string;
   initialAmountPaise?: number | null;
   isEventGroup?: boolean;
@@ -148,6 +155,7 @@ export async function startTransactionDraft(params: {
     actorTelegramId,
     scope,
     eventId,
+    trackerId,
     scopeLabel,
     initialAmountPaise,
     isEventGroup,
@@ -163,6 +171,7 @@ export async function startTransactionDraft(params: {
     actorTelegramId,
     scope,
     eventId: eventId ?? null,
+    trackerId: trackerId ?? null,
     step,
     amountPaise: hasInitialAmount ? initialAmountPaise! : null,
   });
@@ -276,11 +285,16 @@ async function commitConsumedDraft(params: {
   const events = new EventsRepo(env.DB);
   const mirrors = new MirrorsRepo(env.DB);
 
-  // 1. Personal expense commit (DM or Personal topic)
+  // 1. Personal (or Personal Tracker) expense commit
   if (draft.scope === "PERSONAL" || !draft.event_id) {
     const effectiveMethod: PaymentMethod = paymentMethod;
+    const tracker = draft.tracker_id
+      ? await new TrackersRepo(env.DB).getById(draft.tracker_id, true)
+      : null;
+
     const { txId } = await ledger.recordExpenseAtomic({
       eventId: null,
+      trackerId: tracker?.id ?? null,
       paidByParticipantId: null,
       createdByUserId: actor.id,
       paymentSource: "PERSONAL",
@@ -303,6 +317,7 @@ async function commitConsumedDraft(params: {
       paymentMethod: effectiveMethod,
       expenseDate,
       hasReceipt: false,
+      trackerTag: tracker?.tag ?? null,
     });
     const slipMarkup = personalSlipKeyboard(txId, effectiveMethod);
 
@@ -335,6 +350,9 @@ async function commitConsumedDraft(params: {
       finalMsgId = sent.result?.message_id ?? null;
     }
 
+    const shouldCheckMonthlyBudget = !tracker || tracker.include_in_monthly === 1;
+    const scopeAuditLabel = tracker ? tracker.tag : "Personal";
+
     ctx.waitUntil(
       (async () => {
         if (finalMsgId) {
@@ -342,14 +360,19 @@ async function commitConsumedDraft(params: {
         }
         await Promise.all([
           refreshPinnedDashboard(env, tg, ws),
-          checkAndAlertCategoryBudget({
-            env,
-            tg,
-            ws,
-            ownerUserId: actor.id,
-            category,
-            expenseDate,
-          }),
+          tracker
+            ? refreshTrackerPinnedDashboard(env, tg, ws, tracker.id)
+            : Promise.resolve(),
+          shouldCheckMonthlyBudget
+            ? checkAndAlertCategoryBudget({
+                env,
+                tg,
+                ws,
+                ownerUserId: actor.id,
+                category,
+                expenseDate,
+              })
+            : Promise.resolve(),
           logAuditEvent({
             env,
             tg,
@@ -359,7 +382,7 @@ async function commitConsumedDraft(params: {
             actorLabel,
             refType: "TX",
             refId: txId,
-            details: `logged ${txId} (${formatINR(amountPaise)}, ${description}, Personal · ${effectiveMethod})`,
+            details: `logged ${txId} (${formatINR(amountPaise)}, ${description}, ${scopeAuditLabel} · ${effectiveMethod})`,
           }),
         ]);
       })()
@@ -917,6 +940,40 @@ export async function handleDraftCallbacks(params: {
         eventId: evt.id,
         scopeLabel: evt.tag,
         isEventGroup: Boolean(activeMirror),
+      });
+      await tg.answerCallbackQuery(cq.id, "Enter the amount");
+      return true;
+    }
+
+    if (spec.startsWith("T:")) {
+      if (!ownerActor || activeMirror) {
+        await tg.answerCallbackQuery(cq.id, "Personal Trackers are Owner-only.", true);
+        return true;
+      }
+      const trackerId = Number.parseInt(spec.slice(2), 10);
+      const tracker = Number.isInteger(trackerId)
+        ? await new TrackersRepo(env.DB).getById(trackerId)
+        : null;
+      if (!tracker) {
+        await tg.answerCallbackQuery(cq.id, "Tracker is archived or unavailable.", true);
+        return true;
+      }
+
+      const inDm = msg.chat.type === "private";
+      const targetChatId = inDm ? String(msg.chat.id) : (ws.supergroup_id || String(msg.chat.id));
+      const targetThreadId = inDm ? undefined : (tracker.thread_id ?? msg.message_thread_id);
+
+      await startTransactionDraft({
+        env,
+        tg,
+        chatId: targetChatId,
+        threadId: targetThreadId,
+        actorTelegramId: cq.from.id,
+        scope: "PERSONAL",
+        eventId: null,
+        trackerId: tracker.id,
+        scopeLabel: tracker.tag,
+        isEventGroup: false,
       });
       await tg.answerCallbackQuery(cq.id, "Enter the amount");
       return true;

@@ -4,6 +4,7 @@ import { EventsRepo } from "../db/events";
 import { IousRepo } from "../db/ious";
 import { LedgerRepo } from "../db/ledger";
 import { MirrorsRepo } from "../db/mirrors";
+import { TrackersRepo } from "../db/trackers";
 import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
 import { Env } from "../types/env";
@@ -12,9 +13,14 @@ import {
   renderBudgetThresholdAlertCard,
   renderMonthlyDashboardCard,
   renderPoolStatusCard,
+  renderTrackerDashboardCard,
 } from "../ui/cards";
 import { daysRemainingInMonthIST, istYearMonth } from "../ui/html";
-import { dashboardKeyboard, poolStatusKeyboard } from "../ui/keyboards";
+import {
+  dashboardKeyboard,
+  poolStatusKeyboard,
+  trackerDashboardKeyboard,
+} from "../ui/keyboards";
 import { sendToEventGroupWithRecovery } from "./mirror";
 import { getOwnerId } from "./security";
 import { TelegramClient } from "./telegram";
@@ -296,16 +302,82 @@ export async function refreshAllEventPinnedDashboards(
 ): Promise<number> {
   const eventsRepo = new EventsRepo(env.DB);
   const activeEvents = await eventsRepo.listActive();
-  if (activeEvents.length === 0) return 0;
 
-  const results = await Promise.all(
-    activeEvents.map((e) =>
-      refreshEventPinnedDashboards(env, tg, ws, e.id, { forceRepin: opts?.forceRepin }).catch(
-        () => false
+  const trackersRepo = new TrackersRepo(env.DB);
+  const activeTrackers = await trackersRepo.listActive().catch(() => []);
+  const soloTopicTrackers = activeTrackers.filter((t) => Boolean(t.thread_id));
+
+  const [eventResults] = await Promise.all([
+    Promise.all(
+      activeEvents.map((e) =>
+        refreshEventPinnedDashboards(env, tg, ws, e.id, { forceRepin: opts?.forceRepin }).catch(
+          () => false
+        )
       )
-    )
-  );
-  return results.filter(Boolean).length;
+    ),
+    Promise.all(
+      soloTopicTrackers.map((t) =>
+        refreshTrackerPinnedDashboard(env, tg, ws, t.id, { forceRepin: opts?.forceRepin }).catch(
+          () => false
+        )
+      )
+    ),
+  ]);
+  return eventResults.filter(Boolean).length;
+}
+
+export async function refreshTrackerPinnedDashboard(
+  env: Env,
+  tg: TelegramClient,
+  ws: WorkspaceConfig,
+  trackerId: number,
+  opts?: { forceRepin?: boolean; repostFresh?: boolean }
+): Promise<boolean> {
+  if (!ws.supergroup_id) return false;
+  const trackersRepo = new TrackersRepo(env.DB);
+  const summary = await trackersRepo.getSummary(trackerId, istYearMonth());
+  if (!summary || !summary.tracker.thread_id) return false;
+
+  const { tracker } = summary;
+  const text = renderTrackerDashboardCard(summary);
+  const markup = trackerDashboardKeyboard(tracker, false);
+
+  let editedOk = false;
+  if (tracker.dashboard_message_id && !opts?.repostFresh) {
+    const edited = await tg.safeEditMessageText({
+      chat_id: ws.supergroup_id,
+      message_id: tracker.dashboard_message_id,
+      text,
+      reply_markup: markup,
+    });
+    if (edited.ok || edited.unchanged) {
+      editedOk = true;
+      if (opts?.forceRepin) {
+        await tg.pinChatMessage(ws.supergroup_id, tracker.dashboard_message_id, true);
+      }
+      return true;
+    }
+  }
+
+  if (!editedOk) {
+    if (tracker.dashboard_message_id && opts?.repostFresh) {
+      await tg.deleteMessage(ws.supergroup_id, tracker.dashboard_message_id);
+    }
+    const sent = await tg.sendMessage({
+      chat_id: ws.supergroup_id,
+      message_thread_id: tracker.thread_id ?? undefined,
+      text,
+      reply_markup: markup,
+      silent: true,
+    });
+    if (sent.ok && sent.result?.message_id) {
+      await trackersRepo.setDashboardMessageId(tracker.id, sent.result.message_id);
+      await tg.pinChatMessage(ws.supergroup_id, sent.result.message_id, true);
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export async function checkAndAlertCategoryBudget(params: {

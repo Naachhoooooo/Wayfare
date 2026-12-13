@@ -10,25 +10,30 @@ export function renderPersonalExpenseSlip(params: {
   paymentMethod: PaymentMethod;
   expenseDate: string;
   hasReceipt: boolean;
+  trackerTag?: string | null;
 }): string {
   const rows: SwissTableRow[] = [
     { label: "Category", value: params.category },
     { label: "Method", value: params.paymentMethod },
     { label: "Date", value: formatDisplayDate(params.expenseDate) },
   ];
+  if (params.trackerTag) {
+    rows.unshift({ label: "Tracker", value: params.trackerTag });
+  }
   if (params.hasReceipt) {
     rows.push({ label: "Receipt", value: "Attached" });
   }
 
+  const badge = params.trackerTag ? escapeHTML(params.trackerTag) : "Personal";
   const lines = [
-    `<b>Personal</b> · <code>${escapeHTML(params.txId)}</code>`,
+    `<b>${badge}</b> · <code>${escapeHTML(params.txId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)}`,
     ``,
     swissTable(rows),
   ];
   if (!params.hasReceipt) {
-    lines.push(`<i>Reply with photo or PDF to archive receipt.</i>`);
+    lines.push(``, `<i>Reply with photo or PDF to archive receipt.</i>`);
   }
   return lines.join("\n");
 }
@@ -83,7 +88,7 @@ export function renderTripExpenseSlip(params: {
   ];
 
   if (!params.pendingSubmitter && !params.hasReceipt && !params.forEventGroup) {
-    lines.push(`<i>Reply with photo or PDF to archive receipt.</i>`);
+    lines.push(``, `<i>Reply with photo or PDF to archive receipt.</i>`);
   }
 
   return lines.join("\n");

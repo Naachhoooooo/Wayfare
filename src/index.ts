@@ -1,5 +1,5 @@
-// Wayfare v3.11 — Cloudflare Workers Free Tier Entrypoint
-// Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Live Event Groups
+// Wayfare v3.12 — Cloudflare Workers Free Tier Entrypoint
+// Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Personal Trackers + Live Event Groups
 
 import { claimUpdateId } from "./db/client";
 import { DraftsRepo } from "./db/drafts";
@@ -7,6 +7,7 @@ import { EventsRepo } from "./db/events";
 import { MirrorsRepo } from "./db/mirrors";
 import { UsersRepo } from "./db/users";
 import { WorkspaceRepo } from "./db/workspace";
+import { parseExpenseString } from "./domain/parser";
 import { handleCallbackQuery } from "./handlers/callbacks";
 import { handleCommand } from "./handlers/commands";
 import { handleDraftTextReply } from "./handlers/drafts";
@@ -33,7 +34,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.11 Online", { status: 200 });
+      return new Response("Wayfare v3.12 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -168,6 +169,27 @@ export default {
       if (!msgText) return new Response("OK");
 
       if (msgText.startsWith("/")) {
+        // Clear any abandoned draft in this chat/topic slot so commands never leave stale prompts behind
+        const draftsRepo = new DraftsRepo(env.DB);
+        const staleDraft = await draftsRepo.getActiveForSlot(
+          String(chat.id),
+          msg.message_thread_id,
+          actorId
+        );
+        if (staleDraft) {
+          ctx.waitUntil(
+            (async () => {
+              await draftsRepo.deleteDraft(staleDraft.token, actorId);
+              if (staleDraft.draft_message_id) {
+                await tg.safeEditReplyMarkup({
+                  chat_id: chat.id,
+                  message_id: staleDraft.draft_message_id,
+                  reply_markup: { inline_keyboard: [] },
+                });
+              }
+            })().catch(() => undefined)
+          );
+        }
         return await handleCommand(msg, env, tg, ctx, ws, activeMirror);
       }
 
@@ -185,21 +207,51 @@ export default {
       }
 
       if (inOwnerPrivateVault) {
-        const vaultDraft = await new DraftsRepo(env.DB).getActiveForSlot(
+        const draftsRepo = new DraftsRepo(env.DB);
+        const vaultDraft = await draftsRepo.getActiveForSlot(
           String(chat.id),
           msg.message_thread_id,
           actorId
         );
         if (vaultDraft) {
-          return await handleDraftTextReply({
-            msg,
-            draft: vaultDraft,
-            env,
-            tg,
-            ctx,
-            ws,
-            activeMirror: null,
-          });
+          // If the user sends a complete one-line expense (e.g. "shawarma 200") while an older
+          // AMOUNT or METHOD draft is still sitting open, cancel the stale draft and log immediately!
+          const quickParsed =
+            vaultDraft.step === "AMOUNT" || vaultDraft.step === "METHOD"
+              ? parseExpenseString(msgText, { strictChatFilter: false })
+              : null;
+          const isCompleteOneLiner = Boolean(
+            quickParsed &&
+              quickParsed.isExpenseCandidate &&
+              !quickParsed.isAmbiguous &&
+              quickParsed.amountPaise > 0 &&
+              quickParsed.description !== "General Expense"
+          );
+
+          if (isCompleteOneLiner) {
+            await draftsRepo.deleteDraft(vaultDraft.token, actorId);
+            if (vaultDraft.draft_message_id) {
+              ctx.waitUntil(
+                tg
+                  .safeEditReplyMarkup({
+                    chat_id: chat.id,
+                    message_id: vaultDraft.draft_message_id,
+                    reply_markup: { inline_keyboard: [] },
+                  })
+                  .catch(() => undefined)
+              );
+            }
+          } else {
+            return await handleDraftTextReply({
+              msg,
+              draft: vaultDraft,
+              env,
+              tg,
+              ctx,
+              ws,
+              activeMirror: null,
+            });
+          }
         }
       }
 

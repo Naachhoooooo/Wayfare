@@ -1,4 +1,6 @@
 // Module-level singleton Intl formatters (prevents 0.3-0.5ms V8 constructor overhead per call)
+import { ReminderCadenceHours } from "../types/domain";
+
 const IST_FULL_FMT = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
   day: "2-digit",
@@ -50,11 +52,44 @@ export const SWISS_TABLE_WIDTH = 30;
 
 export type SwissTableRow = { label: string; value: string } | "---";
 
+// Thick solid-block progress bar (e.g. ██████░░░░) — crisp in cards & Telegram Pinned Message bars
 export function progressBar(ratio: number, width = 10): string {
   const w = Math.max(4, Math.trunc(width));
   const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
   const filled = Math.round(clamped * w);
-  return `[${"#".repeat(filled)}${"-".repeat(w - filled)}]`;
+  return `${"█".repeat(filled)}${"░".repeat(w - filled)}`;
+}
+
+// Ultra-compact INR formatter for Telegram Pinned Message HUD lines (e.g. ₹0, ₹450, ₹1.5k, ₹39k, ₹1.2L)
+export function formatINRCompact(paise: number): string {
+  const sign = paise < 0 ? "-" : "";
+  const rupees = Math.abs(paise) / 100;
+  if (rupees >= 100_000) {
+    const lakhs = rupees / 100_000;
+    const str = lakhs >= 10 ? lakhs.toFixed(0) : lakhs.toFixed(1).replace(/\.0$/, "");
+    return `${sign}₹${str}L`;
+  }
+  if (rupees >= 1_000) {
+    const k = rupees / 1_000;
+    const str = k >= 10 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, "");
+    return `${sign}₹${str}k`;
+  }
+  return `${sign}₹${Math.round(rupees)}`;
+}
+
+export function formatCadenceLabel(hours: ReminderCadenceHours | number): string {
+  switch (hours) {
+    case 0:
+      return "Off";
+    case 24:
+      return "Daily";
+    case 72:
+      return "Every 3 Days";
+    case 168:
+      return "Weekly";
+    default:
+      return `Every ${hours}h`;
+  }
 }
 
 export function truncateLabel(input: string, maxLen: number): string {
@@ -65,7 +100,7 @@ export function truncateLabel(input: string, maxLen: number): string {
 }
 
 export function swissDivider(width = SWISS_TABLE_WIDTH): string {
-  return "-".repeat(Math.max(4, width));
+  return "─".repeat(Math.max(4, Math.min(width, 24)));
 }
 
 // Formats clean native key-value ledger lines with bold values and zero <pre> copy-header boxes.
@@ -156,7 +191,9 @@ export function daysRemainingInMonthIST(nowMs = Date.now()): number {
 export function daysSince(sqliteTimestamp: string, nowMs = Date.now()): number {
   const iso = sqliteTimestamp.includes("T")
     ? sqliteTimestamp
-    : `${sqliteTimestamp.replace(" ", "T")}Z`;
+    : /^\d{4}-\d{2}-\d{2}$/.test(sqliteTimestamp.trim())
+      ? `${sqliteTimestamp.trim()}T00:00:00Z`
+      : `${sqliteTimestamp.replace(" ", "T")}Z`;
   const ms = nowMs - Date.parse(iso);
   if (!Number.isFinite(ms) || ms < 0) return 0;
   return Math.floor(ms / 86_400_000);

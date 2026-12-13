@@ -4,6 +4,29 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.0] - 2026-12-13
+
+### Added
+- **Long-History Personal Trackers (`/track` Folders & Solo Supergroup Topics)**:
+  - Dedicated `personal_trackers` D1 ledger (`migrations/0005_trackers_and_reminder_prefs.sql` + idempotent once-per-isolate `ensureSchema()` guard in `src/db/trackers.ts`) for tracking multi-month ongoing personal expenses (such as Doctor, Advocate, or Home) separately from shared group Events.
+  - Supports `/track`, `/track new <name> [budget]`, `/track <name> <amt> <note>`, `/track budget <name> <amt>`, 1-tap `Switch to Personal Tracker` on newly created Supergroup `#Topic`s, live pinned lifetime tracker dashboards with optional budget progress bars, `Monthly: ON/OFF` toggle, guided `+ Add Entry` flow, and lifetime CSV export (`buildTrackerCsv`).
+- **Configurable Periodic Reminders & Redesigned Actionable Reminder Cards (`src/services/reminders.ts`)**:
+  - Dedicated **Reminders Settings** panel accessible from `/config`, `/reminders [on|off|daily|3d|weekly]`, or pinned directly inside the `#Reminders` topic (`Pin in #Reminders`) with one-tap cadence controls (`Off`, `Daily`, `3 Days`, `Weekly`), independent toggles for `IOUs` & `Splits`, and `Check Due Now`.
+  - Replaced legacy `<pre>` copy-box reminder messages with clean, native-HTML reminder cards (`renderIouReminderCard`, `renderManualReminderCard`, `renderSplitReminderCard`) featuring direct `Mark Repaid · ₹X` settlement, `Snooze 3d`, and `Resolve` actions.
+- **Pinned Message Line 1 Solid-Block HUD (`src/ui/html.ts`, `src/ui/cards/`)**:
+  - Upgraded `progressBar()` across all dashboards, trackers, drafts, alerts, and reports to crisp solid blocks (`██████░░░░ 60%`) and placed a compact ~36-character progress meter (`██████░░░░ 60% · Dec · ₹15k/₹25k`) on Line 1 of every pinned Monthly Dashboard, Event Pool, and Personal Tracker card so live progress renders directly inside Telegram's single-line pinned banner.
+
+### Changed
+- **Clean, Deduplicated Person-First `/owed` Menu (`src/ui/cards/ious.ts`, `src/handlers/callbacks/ious.ts`)**:
+  - Removed the duplicated `Open Entries` section so each borrower appears once with their total outstanding balance and compact 2-column person buttons (`Hashim · ₹5k`). Tapping a person opens their consolidated profile with `Mark All Repaid`, per-entry drill-down, and `Remind All`.
+- **Streamlined Settings (`/config`) & Manual Command Menu Management**:
+  - Removed all automatic Telegram `setMyCommands` sync calls (`syncTelegramCommandMenu`) and the `Sync / Menu` button so you can manage the BotFather `/` menu manually.
+  - Simplified `/config` into a clean 2×2 Settings panel (`Verify Topics`, `Re-pin Dashboards`, `Reminders Settings`, `Relink Chat`) and bumped Worker healthcheck to `Wayfare v3.12 Online`.
+
+### Fixed
+- **Direct One-Line Expense Logging in Bot DM (`shawarma 200`)**:
+  - Cleared stale open `tx_drafts` sessions whenever a slash command is run and bypassed/cancelled stale `AMOUNT`/`METHOD` drafts whenever a complete one-line expense (e.g. `shawarma 200`) is sent so transactions always log immediately as fresh slips at the bottom of chat.
+
 ## [3.11.0] - 2026-12-13
 
 ### Added

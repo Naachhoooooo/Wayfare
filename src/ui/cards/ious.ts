@@ -1,7 +1,7 @@
 import { groupIousByPerson, iouRemainingPaise } from "../../db/ious";
 import { formatINR } from "../../domain/money";
 import { PersonalIouRecord } from "../../types/domain";
-import { escapeHTML, formatDisplayDate, swissTable, SwissTableRow } from "../html";
+import { daysSince, escapeHTML, formatDisplayDate, progressBar, swissTable, SwissTableRow } from "../html";
 import { pluralize } from "./helpers";
 
 export function renderIouRecordedCard(iou: PersonalIouRecord): string {
@@ -27,10 +27,12 @@ export function renderIouRecordedCard(iou: PersonalIouRecord): string {
     `<code>${escapeHTML(iou.person_label)}</code> owes you`,
     ``,
     swissTable(rows),
-    `<i>Use /owed to view all receivables or /repaid ${escapeHTML(iou.person_label)} &lt;amt&gt; for partial repayment.</i>`,
+    ``,
+    `<i>Use /owed to review receivables or /repaid ${escapeHTML(iou.person_label)} &lt;amt&gt; for partial repayment.</i>`,
   ].join("\n");
 }
 
+// Deduplicated Person-First /owed Overview — each person appears ONCE with their net owed total.
 export function renderOwedListCard(params: {
   ious: PersonalIouRecord[];
   filterPerson?: string;
@@ -55,42 +57,68 @@ export function renderOwedListCard(params: {
 
   const totalRemaining = ious.reduce((sum, item) => sum + iouRemainingPaise(item), 0);
   const grouped = groupIousByPerson(ious);
-  const summaryRows: SwissTableRow[] = grouped.slice(0, 12).map((g) => ({
-    label: g.openCount > 1 ? `${g.personLabel} (${g.openCount})` : g.personLabel,
-    value: formatINR(g.remainingPaise),
-  }));
 
-  const lines: string[] = [
+  const personLines = grouped.map((g) => {
+    const countSuffix = g.openCount > 1 ? ` <i>(${g.openCount} entries)</i>` : "";
+    return `• <b>${escapeHTML(g.personLabel)}</b> — <b>${escapeHTML(formatINR(g.remainingPaise))}</b>${countSuffix}`;
+  });
+
+  const body = grouped.length > 10 ? `<blockquote expandable>${personLines.join("\n")}</blockquote>` : personLines.join("\n");
+  const pageNote = totalPages > 1 ? `Page ${page} of ${totalPages} · ` : "";
+
+  return [
     `<b>Owed to You</b>${titleSuffix}`,
     ``,
     `<b>${escapeHTML(formatINR(totalRemaining))}</b>  <i>across ${pluralize(grouped.length, "person", "people")}</i>`,
     ``,
-    swissTable(summaryRows),
-  ];
+    body,
+    ``,
+    `<i>${pageNote}Tap a person below to inspect, mark repaid, or send a reminder.</i>`,
+  ].join("\n");
+}
 
-  const entryLines = ious.map((item) => {
-    const rem = iouRemainingPaise(item);
-    const partial = item.paid_paise > 0 ? ` <i>(${escapeHTML(formatINR(item.paid_paise))} repaid)</i>` : "";
-    return `• <code>${escapeHTML(item.person_label)}</code> — <b>${escapeHTML(formatINR(rem))}</b> · ${escapeHTML(item.note)}${partial}`;
-  });
+// Person Detail Card opened from /owed overview
+export function renderIouPersonCard(params: {
+  personLabel: string;
+  ious: PersonalIouRecord[];
+}): string {
+  const { personLabel, ious } = params;
+  const totalRemaining = ious.reduce((sum, item) => sum + iouRemainingPaise(item), 0);
 
-  if (ious.length > 6) {
-    lines.push(`<b>Open Entries</b>`, `<blockquote expandable>${entryLines.join("\n")}</blockquote>`);
-  } else {
-    lines.push(`<b>Open Entries</b>`, ...entryLines);
+  if (ious.length === 1) {
+    return renderIndividualIouCard(ious[0]);
   }
 
-  const pageNote = totalPages > 1 ? `Page ${page} of ${totalPages} · ` : "";
-  lines.push(``, `<i>${pageNote}Tap an entry below to mark repaid or send a reminder.</i>`);
-  return lines.join("\n");
+  const entryLines = ious.map((item, idx) => {
+    const rem = iouRemainingPaise(item);
+    const days = daysSince(item.lent_date);
+    const age = days === 0 ? "today" : `${days}d ago`;
+    const partial =
+      item.paid_paise > 0
+        ? ` · <i>${escapeHTML(formatINR(item.paid_paise))} repaid</i>`
+        : "";
+    return `${idx + 1}. <b>${escapeHTML(formatINR(rem))}</b> — ${escapeHTML(item.note)} <i>(${formatDisplayDate(item.lent_date)}, ${age}${partial})</i>`;
+  });
+
+  return [
+    `<b>Owed by ${escapeHTML(personLabel)}</b> · <code>${ious.length} open</code>`,
+    ``,
+    `<b>${escapeHTML(formatINR(totalRemaining))}</b>  <i>total outstanding</i>`,
+    ``,
+    entryLines.join("\n"),
+    ``,
+    `<i>Tap an entry to inspect individually, or settle all below.</i>`,
+  ].join("\n");
 }
 
 export function renderIndividualIouCard(iou: PersonalIouRecord): string {
   const remaining = iouRemainingPaise(iou);
+  const days = daysSince(iou.lent_date);
+  const age = days === 0 ? "Today" : `${days}d open`;
   const rows: SwissTableRow[] = [
     { label: "Reason", value: iou.note },
     { label: "Method", value: iou.payment_method },
-    { label: "Date", value: formatDisplayDate(iou.lent_date) },
+    { label: "Lent On", value: `${formatDisplayDate(iou.lent_date)} (${age})` },
     { label: "Status", value: iou.status === "SETTLED" ? "Repaid" : "Open" },
   ];
   if (iou.paid_paise > 0) {
@@ -101,14 +129,23 @@ export function renderIndividualIouCard(iou: PersonalIouRecord): string {
     );
   }
 
+  const heroLines: string[] = [
+    `<b>${escapeHTML(formatINR(remaining))}</b>`,
+    `<code>${escapeHTML(iou.person_label)}</code> owes you`,
+  ];
+  if (iou.paid_paise > 0 && iou.amount_paise > 0) {
+    const ratio = iou.paid_paise / iou.amount_paise;
+    heroLines.push(`<code>${progressBar(ratio)}</code> <b>${Math.round(ratio * 100)}%</b> repaid`);
+  }
+
   return [
     `<b>IOU</b> · <code>${escapeHTML(iou.id)}</code>`,
     ``,
-    `<b>${escapeHTML(formatINR(remaining))}</b>`,
-    `<code>${escapeHTML(iou.person_label)}</code> owes you`,
+    ...heroLines,
     ``,
     swissTable(rows),
-    `<i>Use /repaid ${escapeHTML(iou.id)} &lt;amt&gt; for a partial payment or tap Mark Repaid below.</i>`,
+    ``,
+    `<i>Use /repaid ${escapeHTML(iou.id)} &lt;amt&gt; for partial repayment or tap Mark Repaid below.</i>`,
   ].join("\n");
 }
 
@@ -126,14 +163,14 @@ export function renderIouClearedCard(params: {
   return [
     `<b>IOU Repaid</b> · <code>${escapeHTML(iou.id)}</code>`,
     ``,
-    `<b>${escapeHTML(formatINR(iou.amount_paise))}</b>`,
-    `<code>${escapeHTML(iou.person_label)}</code> settled`,
+    `<s><b>${escapeHTML(formatINR(iou.amount_paise))}</b> · ${escapeHTML(iou.person_label)}</s>`,
     ``,
     swissTable([
       { label: "Reason", value: iou.note },
       { label: "Method", value: iou.payment_method },
       { label: "Status", value: "Repaid" },
     ]),
+    ``,
     `<i>${escapeHTML(progressLine)}</i>`,
   ].join("\n");
 }
@@ -161,6 +198,7 @@ export function renderIouRepaymentAppliedCard(params: {
     `<b>${escapeHTML(formatINR(params.appliedPaise))}</b>  <i>received from ${escapeHTML(params.personLabel)}</i>`,
     ``,
     swissTable(rows),
+    ``,
     params.remainingForPersonPaise === 0
       ? `<i>${escapeHTML(params.personLabel)} is all settled up.</i>`
       : `<i>Use /owed ${escapeHTML(params.personLabel)} to review remaining entries.</i>`,
@@ -182,6 +220,7 @@ export function renderIouRepaymentUndoneCard(params: {
       { label: "Entries Restored", value: pluralize(params.restoredCount, "IOU", "IOUs") },
       { label: "Status", value: "Open" },
     ]),
+    ``,
     `<i>Use /owed ${escapeHTML(params.personLabel)} to view updated open balances.</i>`,
   ].join("\n");
 }

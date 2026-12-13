@@ -7,6 +7,7 @@ import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { RemindersRepo } from "../../db/reminders";
 import { SettlementsRepo } from "../../db/settlements";
+import { TrackersRepo } from "../../db/trackers";
 import { UsersRepo } from "../../db/users";
 import { WorkspaceRepo } from "../../db/workspace";
 import { TelegramClient } from "../../services/telegram";
@@ -25,6 +26,7 @@ export interface CommandRepos {
   budgets: BudgetsRepo;
   balance: BalanceRepo;
   ious: IousRepo;
+  trackers: TrackersRepo;
   wsRepo: WorkspaceRepo;
 }
 

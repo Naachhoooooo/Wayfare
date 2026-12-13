@@ -1,8 +1,7 @@
-// Wayfare v3.6 — Built-In Swiss Minimalist Webhook Setup Console (/setup)
+// Wayfare v3.12 — Built-In Swiss Minimalist Webhook Setup Console (/setup)
 // Zero external dependencies, strict CSP with per-request nonce, constant-time secret verification,
 // and safe textContent-only browser updates.
 
-import { syncTelegramCommandMenu } from "../config/commands";
 import { getOwnerId, isSameOriginRequest, verifySecretValue } from "../services/security";
 import { TelegramClient } from "../services/telegram";
 import { Env } from "../types/env";
@@ -111,7 +110,7 @@ export async function handleSetupRequest(request: Request, env: Env): Promise<Re
     });
   }
 
-  // Register webhook + sync native Telegram slash-command menus
+  // Register webhook (BotFather command menu is managed manually)
   if (!expectedUrl.startsWith("https://")) {
     return jsonResponse(
       {
@@ -138,10 +137,9 @@ export async function handleSetupRequest(request: Request, env: Env): Promise<Re
     );
   }
 
-  const [meRes, infoRes, commandsSynced] = await Promise.all([
+  const [meRes, infoRes] = await Promise.all([
     tg.getMe(),
     tg.getWebhookInfo(),
-    syncTelegramCommandMenu(tg).catch(() => false),
   ]);
 
   const currentUrl = infoRes.result?.url || expectedUrl;
@@ -153,7 +151,6 @@ export async function handleSetupRequest(request: Request, env: Env): Promise<Re
     expectedUrl,
     matchesOrigin: currentUrl === expectedUrl,
     pendingUpdates: infoRes.result?.pending_update_count ?? 0,
-    commandsSynced,
     lastErrorMessage: infoRes.result?.last_error_message || null,
   });
 }
@@ -373,7 +370,7 @@ function renderSetupPageResponse(request: Request, env: Env): Response {
   <header class="topbar">
     <div class="topbar-inner">
       <span class="brand">Wayfare</span>
-      <span class="meta">Webhook Setup · v3.6</span>
+      <span class="meta">Webhook Setup · v3.12</span>
     </div>
   </header>
 
@@ -400,7 +397,7 @@ function renderSetupPageResponse(request: Request, env: Env): Response {
         <label for="secret">Webhook Secret (<code>TELEGRAM_WEBHOOK_SECRET</code>)</label>
         <input id="secret" name="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Enter the secret configured in Cloudflare Worker Settings" required />
         <div class="actions">
-          <button type="submit" id="btn-register" class="primary"${allReady ? "" : " disabled"}>Register Webhook &amp; Sync Menu</button>
+          <button type="submit" id="btn-register" class="primary"${allReady ? "" : " disabled"}>Register Webhook</button>
           <button type="button" id="btn-status" class="secondary">Check Status</button>
         </div>
       </form>
@@ -461,7 +458,7 @@ function renderSetupPageResponse(request: Request, env: Env): Response {
         setBusy(true);
         resultBox.classList.add("visible");
         resultHead.className = "result-head";
-        resultHead.textContent = action === "register" ? "Registering webhook and syncing commands..." : "Checking Telegram webhook status...";
+        resultHead.textContent = action === "register" ? "Registering webhook..." : "Checking Telegram webhook status...";
         renderRows([]);
 
         try {
@@ -487,13 +484,6 @@ function renderSetupPageResponse(request: Request, env: Env): Response {
             { label: "Active Webhook", value: data.webhookUrl || "Not set", cls: data.matchesOrigin ? "ok endpoint" : "warn endpoint" },
             { label: "Pending Updates", value: String(data.pendingUpdates ?? 0) }
           ];
-          if (action === "register") {
-            rows.push({
-              label: "Command Menu",
-              value: data.commandsSynced ? "Synced" : "Pending",
-              cls: data.commandsSynced ? "ok" : "warn"
-            });
-          }
           if (data.lastErrorMessage) {
             rows.push({ label: "Last Delivery Error", value: data.lastErrorMessage, cls: "err endpoint" });
           }

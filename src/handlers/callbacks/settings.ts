@@ -1,9 +1,8 @@
-import { syncTelegramCommandMenu } from "../../config/commands";
 import { CB } from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
 import { BudgetsRepo } from "../../db/budgets";
 import { EventsRepo } from "../../db/events";
-import { IousRepo } from "../../db/ious";
+import { IousRepo, iouRemainingPaise } from "../../db/ious";
 import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { RemindersRepo } from "../../db/reminders";
@@ -18,9 +17,13 @@ import {
   refreshPinnedDashboard,
 } from "../../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
+import {
+  runPeriodicRemindersPass,
+  syncPinnedRemindersSettingsCard,
+} from "../../services/reminders";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
-import { Category, UserRecord, WorkspaceConfig } from "../../types/domain";
+import { Category, ReminderCadenceHours, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderActiveEventsCard,
@@ -33,11 +36,15 @@ import {
   renderMembersPanelCard,
   renderOwedListCard,
   renderPeriodSummaryCard,
+  renderReminderResolvedCard,
+  renderRemindersSettingsCard,
+  renderReminderSnoozedCard,
   renderTopicOnboardingCard,
   renderWipedEventCard,
 } from "../../ui/cards";
 import {
   escapeHTML,
+  formatCadenceLabel,
   formatDisplayDate,
   formatYearMonthShort,
   istDateString,
@@ -52,6 +59,7 @@ import {
   membersPanelKeyboard,
   owedPickerKeyboard,
   periodSummaryKeyboard,
+  remindersSettingsKeyboard,
   topicOnboardingKeyboard,
   undoWipeKeyboard,
 } from "../../ui/keyboards";
@@ -208,51 +216,219 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     return true;
   }
 
-  // Linked Chat Config Panel — Toggle Automated Split Nudges
-  if (data === CB.CFG_NUDGE) {
-    if (!ws.supergroup_id) {
-      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
-      return true;
-    }
-    const nextOn = actor.reminder_opt_in !== 1;
-    await users.setGlobalReminderOptIn(actor.id, nextOn);
-    const updatedActor: UserRecord = { ...actor, reminder_opt_in: nextOn ? 1 : 0 };
-    const panel = await buildConfigPanelView({
-      tg,
-      ws,
-      actor: updatedActor,
-      notice: nextOn ? "Automated split nudges turned ON." : "Automated split nudges turned OFF.",
+  // Settings Panel -> Reminders Settings (in-place)
+  if (data === CB.CFG_REMINDERS) {
+    const isInRemindersTopic =
+      Boolean(ws.topic_reminders) && msg.message_thread_id === ws.topic_reminders;
+    const includeBackToConfig = !isInRemindersTopic && Boolean(ws.supergroup_id);
+    const text = renderRemindersSettingsCard({
+      cadenceHours: ws.reminder_cadence_hours,
+      splitNudgesOn: actor.reminder_opt_in === 1,
+      iouRemindersOn: ws.iou_reminders_enabled === 1,
+      isPinnedInTopic: Boolean(ws.reminders_settings_message_id),
+    });
+    const markup = remindersSettingsKeyboard({
+      cadenceHours: ws.reminder_cadence_hours,
+      splitNudgesOn: actor.reminder_opt_in === 1,
+      iouRemindersOn: ws.iou_reminders_enabled === 1,
+      includeBackToConfig,
     });
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
-      text: panel.text,
-      reply_markup: panel.replyMarkup,
+      text,
+      reply_markup: markup,
     });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // Reminders Settings -> Select Periodic Cadence (0 | 24 | 72 | 168)
+  if (data.startsWith(CB.REM_CADENCE)) {
+    const raw = Number.parseInt(data.slice(CB.REM_CADENCE.length), 10);
+    const validCadences: ReminderCadenceHours[] = [0, 24, 72, 168];
+    const cadence = validCadences.includes(raw as ReminderCadenceHours)
+      ? (raw as ReminderCadenceHours)
+      : 72;
+    await wsRepo.setReminderCadence(cadence);
+    const updatedWs: WorkspaceConfig = { ...ws, reminder_cadence_hours: cadence };
+    const isPinnedSelf =
+      Boolean(ws.supergroup_id) &&
+      String(msg.chat.id) === ws.supergroup_id &&
+      msg.message_id === ws.reminders_settings_message_id;
+    const includeBackToConfig =
+      !isPinnedSelf &&
+      Boolean(ws.supergroup_id) &&
+      msg.message_thread_id !== ws.topic_reminders;
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderRemindersSettingsCard({
+        cadenceHours: cadence,
+        splitNudgesOn: actor.reminder_opt_in === 1,
+        iouRemindersOn: updatedWs.iou_reminders_enabled === 1,
+        isPinnedInTopic: Boolean(updatedWs.reminders_settings_message_id),
+        notice: `Periodic cadence updated to ${formatCadenceLabel(cadence)}.`,
+      }),
+      reply_markup: remindersSettingsKeyboard({
+        cadenceHours: cadence,
+        splitNudgesOn: actor.reminder_opt_in === 1,
+        iouRemindersOn: updatedWs.iou_reminders_enabled === 1,
+        includeBackToConfig,
+      }),
+    });
+    if (!isPinnedSelf && updatedWs.reminders_settings_message_id) {
+      ctx.waitUntil(
+        syncPinnedRemindersSettingsCard({ env, tg, ws: updatedWs, actor }).catch(() => undefined)
+      );
+    }
+    await tg.answerCallbackQuery(cq.id, `Cadence: ${formatCadenceLabel(cadence)}`);
+    return true;
+  }
+
+  // Reminders Settings -> Toggle IOU Periodic Reminders
+  if (data === CB.REM_TOGGLE_IOU) {
+    const nextOn = ws.iou_reminders_enabled !== 1;
+    await wsRepo.setIouRemindersEnabled(nextOn);
+    const updatedWs: WorkspaceConfig = { ...ws, iou_reminders_enabled: nextOn ? 1 : 0 };
+    const isPinnedSelf =
+      Boolean(ws.supergroup_id) &&
+      String(msg.chat.id) === ws.supergroup_id &&
+      msg.message_id === ws.reminders_settings_message_id;
+    const includeBackToConfig =
+      !isPinnedSelf &&
+      Boolean(ws.supergroup_id) &&
+      msg.message_thread_id !== ws.topic_reminders;
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderRemindersSettingsCard({
+        cadenceHours: updatedWs.reminder_cadence_hours,
+        splitNudgesOn: actor.reminder_opt_in === 1,
+        iouRemindersOn: nextOn,
+        isPinnedInTopic: Boolean(updatedWs.reminders_settings_message_id),
+        notice: nextOn ? "IOU collection reminders turned ON." : "IOU collection reminders turned OFF.",
+      }),
+      reply_markup: remindersSettingsKeyboard({
+        cadenceHours: updatedWs.reminder_cadence_hours,
+        splitNudgesOn: actor.reminder_opt_in === 1,
+        iouRemindersOn: nextOn,
+        includeBackToConfig,
+      }),
+    });
+    if (!isPinnedSelf && updatedWs.reminders_settings_message_id) {
+      ctx.waitUntil(
+        syncPinnedRemindersSettingsCard({ env, tg, ws: updatedWs, actor }).catch(() => undefined)
+      );
+    }
+    await tg.answerCallbackQuery(cq.id, nextOn ? "IOU reminders ON" : "IOU reminders OFF");
+    return true;
+  }
+
+  // Reminders Settings -> Toggle Automated Split Nudges (also preserves legacy CB.CFG_NUDGE)
+  if (data === CB.REM_TOGGLE_SPLIT || data === CB.CFG_NUDGE) {
+    const nextOn = actor.reminder_opt_in !== 1;
+    await users.setGlobalReminderOptIn(actor.id, nextOn);
+    const updatedActor: UserRecord = { ...actor, reminder_opt_in: nextOn ? 1 : 0 };
+    const isPinnedSelf =
+      Boolean(ws.supergroup_id) &&
+      String(msg.chat.id) === ws.supergroup_id &&
+      msg.message_id === ws.reminders_settings_message_id;
+    const includeBackToConfig =
+      !isPinnedSelf &&
+      Boolean(ws.supergroup_id) &&
+      msg.message_thread_id !== ws.topic_reminders;
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderRemindersSettingsCard({
+        cadenceHours: ws.reminder_cadence_hours,
+        splitNudgesOn: nextOn,
+        iouRemindersOn: ws.iou_reminders_enabled === 1,
+        isPinnedInTopic: Boolean(ws.reminders_settings_message_id),
+        notice: nextOn ? "Automated split nudges turned ON." : "Automated split nudges turned OFF.",
+      }),
+      reply_markup: remindersSettingsKeyboard({
+        cadenceHours: ws.reminder_cadence_hours,
+        splitNudgesOn: nextOn,
+        iouRemindersOn: ws.iou_reminders_enabled === 1,
+        includeBackToConfig,
+      }),
+    });
+    if (!isPinnedSelf && ws.reminders_settings_message_id) {
+      ctx.waitUntil(
+        syncPinnedRemindersSettingsCard({ env, tg, ws, actor: updatedActor }).catch(() => undefined)
+      );
+    }
     await tg.answerCallbackQuery(cq.id, nextOn ? "Split nudges ON" : "Split nudges OFF");
     return true;
   }
 
-  // Linked Chat Config Panel — Sync Telegram / Command Menu
-  if (data === CB.CFG_SYNC_MENU) {
-    if (!ws.supergroup_id) {
-      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+  // Reminders Settings -> Pin Live Reminders Settings Card in #Reminders Topic
+  if (data === CB.REM_PIN_SETTINGS) {
+    if (!ws.supergroup_id || !ws.topic_reminders) {
+      await tg.answerCallbackQuery(cq.id, "Link a Supergroup with /config first.", true);
       return true;
     }
-    const synced = await syncTelegramCommandMenu(tg, ws.supergroup_id).catch(() => false);
-    const panel = await buildConfigPanelView({
+    const pinned = await syncPinnedRemindersSettingsCard({
+      env,
       tg,
       ws,
       actor,
-      notice: synced ? "Telegram / command menu synced." : "Could not sync menu — please retry.",
+      forcePin: true,
     });
-    await tg.safeEditMessageText({
-      chat_id: msg.chat.id,
-      message_id: msg.message_id,
-      text: panel.text,
-      reply_markup: panel.replyMarkup,
+    const refreshedWs = await wsRepo.get();
+    const isPinnedSelf =
+      String(msg.chat.id) === ws.supergroup_id &&
+      msg.message_id === refreshedWs.reminders_settings_message_id;
+    const includeBackToConfig =
+      !isPinnedSelf && msg.message_thread_id !== ws.topic_reminders;
+
+    if (!isPinnedSelf) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderRemindersSettingsCard({
+          cadenceHours: refreshedWs.reminder_cadence_hours,
+          splitNudgesOn: actor.reminder_opt_in === 1,
+          iouRemindersOn: refreshedWs.iou_reminders_enabled === 1,
+          isPinnedInTopic: Boolean(refreshedWs.reminders_settings_message_id),
+          notice: pinned
+            ? "Pinned live Reminders Settings inside #Reminders."
+            : "Could not pin card — verify Pin Messages permission.",
+        }),
+        reply_markup: remindersSettingsKeyboard({
+          cadenceHours: refreshedWs.reminder_cadence_hours,
+          splitNudgesOn: actor.reminder_opt_in === 1,
+          iouRemindersOn: refreshedWs.iou_reminders_enabled === 1,
+          includeBackToConfig,
+        }),
+      });
+    }
+    await tg.answerCallbackQuery(cq.id, pinned ? "Pinned in #Reminders" : "Pin failed");
+    return true;
+  }
+
+  // Reminders Settings -> Check Due Now (runs periodic pass immediately)
+  if (data === CB.REM_RUN_NOW) {
+    if (!ws.supergroup_id || !ws.topic_reminders) {
+      await tg.answerCallbackQuery(cq.id, "Link a Supergroup with /config first.", true);
+      return true;
+    }
+    const outcome = await runPeriodicRemindersPass({
+      env,
+      tg,
+      ws,
+      ownerActor: actor,
     });
-    await tg.answerCallbackQuery(cq.id, synced ? "Command menu synced" : "Sync failed");
+    const summaryToast =
+      outcome.totalSent > 0
+        ? `Posted ${outcome.totalSent} due reminder${outcome.totalSent === 1 ? "" : "s"}`
+        : "No reminders due right now";
+    await tg.answerCallbackQuery(cq.id, summaryToast);
     return true;
   }
 
@@ -798,18 +974,146 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
-      text: `<b>Reminder Preferences</b>\nAutomated split nudges are now <b>ON</b>.`,
-      reply_markup: { inline_keyboard: [] },
+      text: renderRemindersSettingsCard({
+        cadenceHours: ws.reminder_cadence_hours,
+        splitNudgesOn: true,
+        iouRemindersOn: ws.iou_reminders_enabled === 1,
+        isPinnedInTopic: Boolean(ws.reminders_settings_message_id),
+        notice: "Automated split nudges turned ON.",
+      }),
+      reply_markup: remindersSettingsKeyboard({
+        cadenceHours: ws.reminder_cadence_hours,
+        splitNudgesOn: true,
+        iouRemindersOn: ws.iou_reminders_enabled === 1,
+      }),
     });
     await tg.answerCallbackQuery(cq.id, "Reminders enabled");
     return true;
   }
 
+  // Snooze an IOU or Manual reminder for 3 days (72h)
+  if (data.startsWith(CB.REM_SNOOZE)) {
+    const spec = data.slice(CB.REM_SNOOZE.length);
+    if (spec.startsWith("I:")) {
+      const iouId = spec.slice(2);
+      const iou = await ious.getById(iouId);
+      if (!iou || iou.status !== "OPEN") {
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: renderReminderResolvedCard({
+            title: iou ? `${iou.person_label} (${iou.note})` : iouId,
+            note: "Already settled or closed.",
+          }),
+          reply_markup: { inline_keyboard: [] },
+        });
+        await tg.answerCallbackQuery(cq.id, "Already closed");
+        return true;
+      }
+      await ious.snoozeIou(iou.id, 72);
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderReminderSnoozedCard({
+          title: `${iou.person_label} · ${iou.note}`,
+          amountPaise: iouRemainingPaise(iou),
+          snoozeDays: 3,
+        }),
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Snoozed for 3 days");
+      return true;
+    }
+
+    const remId = Number.parseInt(spec, 10);
+    if (Number.isInteger(remId)) {
+      const rem = await reminders.getById(remId);
+      await reminders.snoozeReminder(remId, 72);
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderReminderSnoozedCard({
+          title: rem?.title ?? "Reminder",
+          amountPaise: rem?.amount_paise ?? 0,
+          snoozeDays: 3,
+        }),
+        reply_markup: { inline_keyboard: [] },
+      });
+    }
+    await tg.answerCallbackQuery(cq.id, "Snoozed for 3 days");
+    return true;
+  }
+
+  // One-tap Mark Repaid directly from an IOU Collection Reminder card
+  if (data.startsWith(CB.REM_IOU_PAID)) {
+    const [remIdStr, iouId] = data.slice(CB.REM_IOU_PAID.length).split(":");
+    const remId = Number.parseInt(remIdStr, 10);
+    const settled = iouId ? await ious.markSettled(iouId) : null;
+    if (Number.isInteger(remId)) {
+      await reminders.clearReminder(remId);
+    }
+    if (iouId) {
+      await reminders.clearByIouId(iouId);
+    }
+    if (!settled) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderReminderResolvedCard({
+          title: iouId || "IOU Reminder",
+          note: "Already repaid or resolved.",
+        }),
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Already repaid");
+      return true;
+    }
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderReminderResolvedCard({
+        title: `${settled.person_label} · ${settled.note}`,
+        amountPaise: settled.amount_paise,
+        note: "Marked repaid · Dashboard updated",
+      }),
+      reply_markup: { inline_keyboard: [] },
+    });
+    await tg.answerCallbackQuery(cq.id, "Marked repaid");
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "IOU_REPAY",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "IOU",
+          refId: settled.id,
+          details: `settled ${formatINR(settled.amount_paise)} from ${settled.person_label} via #Reminders`,
+        }),
+      ])
+    );
+    return true;
+  }
+
+  // Resolve a manual or IOU reminder cleanly in place
   if (data.startsWith(CB.REM_CLEAR)) {
     const remId = Number.parseInt(data.slice(CB.REM_CLEAR.length), 10);
     if (Number.isInteger(remId)) {
+      const rem = await reminders.getById(remId);
       await reminders.clearReminder(remId);
-      await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<b>Reminder Resolved</b>`);
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderReminderResolvedCard({
+          title: rem?.title ?? "Reminder",
+          amountPaise: rem?.amount_paise ?? 0,
+        }),
+        reply_markup: { inline_keyboard: [] },
+      });
     }
     await tg.answerCallbackQuery(cq.id, "Resolved");
     return true;

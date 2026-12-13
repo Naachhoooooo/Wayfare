@@ -1,6 +1,6 @@
 import { formatINR } from "../../domain/money";
 import { KittyMethod, PoolSummary } from "../../types/domain";
-import { escapeHTML, formatISTTimeOnly, progressBar, swissTable } from "../html";
+import { escapeHTML, formatINRCompact, formatISTTimeOnly, progressBar, swissTable } from "../html";
 import { pluralize } from "./helpers";
 
 export function renderDepositCard(params: {
@@ -73,6 +73,7 @@ export function renderExpenseShortfallCard(params: {
       "---",
       { label: "Shortfall", value: formatINR(params.shortfallPaise) },
     ]),
+    ``,
     `<i>How was the extra ${escapeHTML(formatINR(params.shortfallPaise))} covered?</i>`,
   ].join("\n");
 }
@@ -93,6 +94,7 @@ export function renderSwapShortfallCard(params: {
       { label: "Swap Amount", value: formatINR(params.amountPaise) },
       { label: `${bucketLabel} Deficit`, value: `-${formatINR(params.deficitPaise)}` },
     ]),
+    ``,
     `<i>Did an event member contribute money that isn't logged yet?</i>`,
   ].join("\n");
 }
@@ -109,6 +111,7 @@ export function renderCapConfirmCard(eventTag: string, currentCap: number, newCa
       "---",
       { label: "New Budget", value: formatINR(newCap) },
     ]),
+    ``,
     `<i>Expires in 60 Seconds</i>`,
   ].join("\n");
 }
@@ -142,32 +145,44 @@ export function renderTopicOnboardingCard(params: {
   const budgetText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
   return [
     `<b>${escapeHTML(params.tag)}</b> · Event Active`,
-    `<i>Event ledger initialized.</i>`,
     ``,
     swissTable([
+      { label: "Mode", value: "Shared Event" },
       { label: "Event Manager", value: params.custodianName },
       { label: "Event Members", value: String(params.memberNames.length) },
       { label: "Target Budget", value: budgetText },
     ]),
-    `<i>Add members: /member add Jo, Viz · Log: 1200 dinner · 600 snacks pool</i>`,
+    ``,
+    `<i>Tracking solo ongoing expenses (e.g. Doctor or Advocate)? Tap Switch to Personal Tracker below.</i>`,
   ].join("\n");
 }
 
 export function renderPoolStatusCard(summary: PoolSummary): string {
   const budgetRatio = summary.targetBudget > 0 ? summary.totalSpent / summary.targetBudget : 0;
   const poolRatio = summary.totalDeposited > 0 ? summary.kittySpent / summary.totalDeposited : 0;
-  const budgetPct = summary.targetBudget > 0 ? `${(budgetRatio * 100).toFixed(1)}%` : "0.0%";
+  const budgetPctInt = summary.targetBudget > 0 ? Math.round(budgetRatio * 100) : 0;
   const poolPct = summary.totalDeposited > 0 ? `${(poolRatio * 100).toFixed(1)}%` : "0.0%";
+
+  // Line 1 Pinned Message Preview HUD (shows solid progress bar cleanly inside Telegram's pin bar)
+  const headerLines: string[] = [];
+  if (summary.targetBudget > 0) {
+    headerLines.push(
+      `<code>${progressBar(budgetRatio)}</code> <b>${budgetPctInt}%</b> · ${escapeHTML(summary.tag)} · ${escapeHTML(formatINRCompact(summary.totalSpent))}/${escapeHTML(formatINRCompact(summary.targetBudget))}`,
+      `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`
+    );
+  } else if (summary.totalDeposited > 0) {
+    headerLines.push(
+      `<code>${progressBar(poolRatio)}</code> <b>${Math.round(poolRatio * 100)}%</b> · ${escapeHTML(summary.tag)} Pool`,
+      `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`
+    );
+  } else {
+    headerLines.push(`<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`);
+  }
 
   const spendLine =
     summary.targetBudget > 0
       ? `<b>${escapeHTML(formatINR(summary.totalSpent))}</b>  <i>of ${escapeHTML(formatINR(summary.targetBudget))} budget</i>`
       : `<b>${escapeHTML(formatINR(summary.totalSpent))}</b>  <i>total spent</i>`;
-
-  const meterLines: string[] = [];
-  if (summary.targetBudget > 0) {
-    meterLines.push(`<code>${progressBar(budgetRatio)}</code>  ${budgetPct}`);
-  }
 
   const poolTable = swissTable([
     { label: "Pool Collected", value: formatINR(summary.totalDeposited) },
@@ -179,19 +194,18 @@ export function renderPoolStatusCard(summary: PoolSummary): string {
   ]);
 
   const lines = [
-    `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`,
+    ...headerLines,
     `<i>Event Manager: ${escapeHTML(summary.custodianName)} · ${pluralize(summary.memberNames.length, "Event Member", "Event Members")}</i>`,
     ``,
     spendLine,
-    ...meterLines,
     ``,
     poolTable,
   ];
 
   if (summary.totalDeposited > 0) {
-    lines.push(`Pool Used  <code>${progressBar(poolRatio)}</code>  ${poolPct}`);
+    lines.push(``, `Pool Used: <code>${progressBar(poolRatio)}</code> <b>${poolPct}</b>`);
   }
 
-  lines.push(`<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
+  lines.push(``, `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
   return lines.join("\n");
 }

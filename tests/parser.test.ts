@@ -4,7 +4,7 @@ import { parseBareAmountOnly, parseExpenseString } from "../src/domain/parser";
 const FIXED_NOW = Date.parse("2026-11-24T06:00:00Z"); // 2026-11-24 11:30 IST
 
 describe("parseExpenseString", () => {
-  it("extracts trailing amount on quantity-first Indian phrasing '2 shawarma 240'", () => {
+  it("extracts trailing amount on quantity-first Indian phrasing '2 shawarma 240' and 'shawarma 200'", () => {
     const res = parseExpenseString("2 shawarma 240", { strictChatFilter: false, nowMs: FIXED_NOW });
     expect(res.isAmbiguous).toBe(false);
     expect(res.amountPaise).toBe(24000);
@@ -12,6 +12,14 @@ describe("parseExpenseString", () => {
     expect(res.category).toBe("Food");
     expect(res.paymentMethod).toBe("UPI");
     expect(res.expenseDate).toBe("2026-11-24");
+
+    const simple = parseExpenseString("shawarma 200", { strictChatFilter: false, nowMs: FIXED_NOW });
+    expect(simple.isExpenseCandidate).toBe(true);
+    expect(simple.isAmbiguous).toBe(false);
+    expect(simple.amountPaise).toBe(20000);
+    expect(simple.description).toBe("shawarma");
+    expect(simple.category).toBe("Food");
+    expect(parseBareAmountOnly("shawarma 200")).toBeNull();
   });
 
   it("handles k shorthand, /- suffix, and repeated number substrings cleanly", () => {

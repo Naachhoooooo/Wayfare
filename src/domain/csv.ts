@@ -79,3 +79,42 @@ export function buildTripCsv(rows: CsvTxRow[]): string {
   }
   return lines.join("\r\n") + "\r\n";
 }
+
+export interface TrackerCsvRow {
+  id: string;
+  expense_date: string;
+  category: string;
+  description: string;
+  payment_method: string;
+  amount_paise: number;
+  has_receipt: boolean;
+}
+
+export function buildTrackerCsv(trackerTag: string, rows: TrackerCsvRow[]): string {
+  const header = [
+    "ID",
+    "Date",
+    "Tracker",
+    "Category",
+    "Description",
+    "Method",
+    "Receipt",
+    "Amount (INR)",
+  ];
+  const lines = [header.join(",")];
+  for (const r of rows) {
+    lines.push(
+      [
+        csvCell(r.id),
+        csvCell(r.expense_date),
+        csvCell(trackerTag),
+        csvCell(r.category),
+        csvCell(r.description),
+        csvCell(r.payment_method),
+        csvCell(r.has_receipt ? "Yes" : "No"),
+        csvCell((r.amount_paise / 100).toFixed(2)),
+      ].join(",")
+    );
+  }
+  return lines.join("\r\n") + "\r\n";
+}

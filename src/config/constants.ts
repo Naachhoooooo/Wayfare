@@ -84,7 +84,7 @@ export const CB = {
   CFG_VERIFY: "cfg:vf",
   CFG_REPIN: "cfg:rp",
   CFG_NUDGE: "cfg:nd",
-  CFG_SYNC_MENU: "cfg:cm",
+  CFG_REMINDERS: "cfg:rm",
   CFG_RELINK: "cfg:rl",
   BUDGET_UNDO: "bg:un:",
 
@@ -161,13 +161,24 @@ export const CB = {
   UNDO_WIPE: "wp:re:",         // wp:re:<eventId>
   EVT_JOIN: "ev:jn:",          // ev:jn:<threadId>
   EVT_CAP: "ev:cp:",           // ev:cp:<threadId>:<paise>
+  EVT_AS_TRACKER: "ev:tr:",    // ev:tr:<threadId> (Switch #Topic to Solo Personal Tracker)
   EVT_UNTRACK: "ev:un:",       // ev:un:<threadId>
   OPT_OFF: "op:off",
   OPT_ON: "op:on",
   REM_CLEAR: "rm:cl:",         // rm:cl:<remId>
+  REM_SNOOZE: "rm:sn:",        // rm:sn:<remId> | rm:sn:I:<iouId>
+  REM_IOU_PAID: "rm:ip:",      // rm:ip:<remId>:<iouId>
+  REM_CADENCE: "rm:cd:",       // rm:cd:<0|24|72|168>
+  REM_TOGGLE_SPLIT: "rm:ts",   // Toggle split nudges in Reminders Settings
+  REM_TOGGLE_IOU: "rm:ti",     // Toggle periodic IOU reminders in Reminders Settings
+  REM_PIN_SETTINGS: "rm:pn",   // Pin Reminders Settings panel inside #Reminders topic
+  REM_RUN_NOW: "rm:rn",        // Trigger immediate check of due periodic reminders
 
-  // Personal IOUs ("Owed to You")
+  // Personal IOUs ("Owed to You" — Person-first + Individual detail)
   IOU_LIST: "io:ls:",          // io:ls:<page>
+  IOU_PERSON: "io:pr:",        // io:pr:<personKey>:<page>
+  IOU_PERSON_PAID: "io:pp:",   // io:pp:<personKey>:<page>
+  IOU_PERSON_REMIND: "io:pm:", // io:pm:<personKey>
   IOU_VIEW: "io:vw:",          // io:vw:IOU-XXXXXXXX:<page>
   IOU_PAID: "io:pd:",          // io:pd:IOU-XXXXXXXX[:<page>]
   IOU_UNPAID: "io:up:",        // io:up:IOU-XXXXXXXX[:<page>]
@@ -183,8 +194,16 @@ export const CB = {
   BAL_UNDO: "bl:un:",          // bl:un:BAL-XXXXXXXX (18B)
   BAL_RESTORE: "bl:re:",       // bl:re:BAL-XXXXXXXX (18B)
 
+  // Long-History Personal Trackers (/track & solo topics)
+  TRK_LIST: "tk:ls",           // Open Personal Trackers overview
+  TRK_VIEW: "tk:vw:",          // tk:vw:<trackerId>
+  TRK_REF: "tk:rf:",           // tk:rf:<trackerId>
+  TRK_MONTHLY: "tk:mo:",       // tk:mo:<trackerId> (Toggle include in monthly spend)
+  TRK_CSV: "tk:cv:",           // tk:cv:<trackerId> (Export lifetime tracker CSV)
+  TRK_ARCHIVE: "tk:ar:",       // tk:ar:<trackerId> (Archive tracker)
+
   // Interactive 3-Step Transaction Wizard (Amount -> Purpose -> Payment Method)
-  REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> (7-16B)
+  REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> | rc:go:T:<trackerId>
   DFT_CAT: "df:ct:",           // df:ct:DFT-XXXXXXXX:<Category> (23-28B)
   DFT_SAVE: "df:sv:",          // df:sv:DFT-XXXXXXXX:<PU|PC|PD|KU|KC> (21B)
   DFT_BACK: "df:bk:",          // df:bk:DFT-XXXXXXXX (18B)

@@ -123,7 +123,7 @@ describe("Built-In /setup Webhook Registration Console", () => {
     expect(httpOnly.status).toBe(400);
   });
 
-  it("registers Telegram webhook and syncs commands on authenticated POST /setup", async () => {
+  it("registers Telegram webhook on authenticated POST /setup without auto-syncing command menus", async () => {
     const calls: { url: string; body: Record<string, unknown> }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
@@ -147,9 +147,6 @@ describe("Built-In /setup Webhook Registration Console", () => {
             },
           })
         );
-      }
-      if (url.endsWith("/setMyCommands")) {
-        return new Response(JSON.stringify({ ok: true, result: true }));
       }
       return new Response(JSON.stringify({ ok: false, description: "unexpected" }), { status: 404 });
     });
@@ -177,9 +174,10 @@ describe("Built-In /setup Webhook Registration Console", () => {
       expectedUrl: "https://wayfare.example.workers.dev/",
       matchesOrigin: true,
       pendingUpdates: 0,
-      commandsSynced: true,
       lastErrorMessage: null,
     });
+
+    expect(calls.some((c) => c.url.endsWith("/setMyCommands"))).toBe(false);
 
     const webhookCall = calls.find((c) => c.url.endsWith("/setWebhook"));
     expect(webhookCall?.body).toEqual({

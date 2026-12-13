@@ -1,4 +1,4 @@
-import { CB } from "../../config/constants";
+import { CB, UNDO_TTL_SECONDS } from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
 import { IousRepo, iouRemainingPaise } from "../../db/ious";
 import { RemindersRepo } from "../../db/reminders";
@@ -17,16 +17,20 @@ import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderIndividualIouCard,
   renderIouClearedCard,
+  renderIouPersonCard,
   renderIouRecordedCard,
+  renderIouReminderCard,
+  renderIouRepaymentAppliedCard,
   renderIouRepaymentUndoneCard,
-  renderManualReminderCard,
   renderOwedListCard,
 } from "../../ui/cards";
 import {
   individualIouKeyboard,
   iouClearedKeyboard,
+  iouPersonDetailKeyboard,
   iouRecordedKeyboard,
-  manualReminderKeyboard,
+  iouReminderKeyboard,
+  iouRepaymentUndoKeyboard,
   owedPickerKeyboard,
 } from "../../ui/keyboards";
 import { restoreEntityById } from "./tx";
@@ -86,7 +90,137 @@ export async function handleIouCallbacks(params: {
     return true;
   }
 
-  // Inspect single IOU from /owed picker
+  // Inspect person profile from person-grouped /owed picker
+  if (data.startsWith(CB.IOU_PERSON)) {
+    const { id: personKey, page } = parseIdAndPage(data.slice(CB.IOU_PERSON.length));
+    const list = await ious.listOpenByPersonKey(personKey);
+    if (list.length === 0) {
+      await tg.answerCallbackQuery(cq.id, "No open IOUs left for this person.", true);
+      return true;
+    }
+    if (msg) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderIouPersonCard({ personLabel: list[0].person_label, ious: list }),
+        reply_markup: iouPersonDetailKeyboard({
+          personKey: list[0].person_key,
+          ious: list,
+          page: page ?? 1,
+        }),
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // Mark all open IOUs for a person repaid (with 24h Undo Repayment)
+  if (data.startsWith(CB.IOU_PERSON_PAID)) {
+    const { id: personKey } = parseIdAndPage(data.slice(CB.IOU_PERSON_PAID.length));
+    const res = await ious.markAllSettledForPerson(personKey);
+    if (!res) {
+      await tg.answerCallbackQuery(cq.id, "Already settled.", true);
+      return true;
+    }
+
+    const actions = new ActionsRepo(env.DB);
+    const reminders = new RemindersRepo(env.DB);
+    const undoToken = await actions.stagePendingAction({
+      actionType: "UNDO_IOU_REPAY",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        personLabel: res.personLabel,
+        appliedPaise: res.appliedPaise,
+        snapshots: res.snapshots,
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
+
+    if (msg) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderIouRepaymentAppliedCard({
+          personLabel: res.personLabel,
+          appliedPaise: res.appliedPaise,
+          remainingForPersonPaise: 0,
+          settledCount: res.settledCount,
+        }),
+        reply_markup: iouRepaymentUndoKeyboard(undoToken),
+      });
+    }
+
+    ctx.waitUntil(
+      Promise.all([
+        ...res.snapshots.map((s) => reminders.clearByIouId(s.id)),
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "IOU_REPAY",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "IOU",
+          refId: res.snapshots[0]?.id,
+          details: `settled all ${res.settledCount} IOUs (${formatINR(res.appliedPaise)}) for ${res.personLabel}`,
+        }),
+      ])
+    );
+    await tg.answerCallbackQuery(cq.id, "All marked repaid");
+    return true;
+  }
+
+  // Post actionable collection reminders for every open IOU of a person
+  if (data.startsWith(CB.IOU_PERSON_REMIND)) {
+    const personKey = data.slice(CB.IOU_PERSON_REMIND.length);
+    const list = await ious.listOpenByPersonKey(personKey);
+    if (list.length === 0) {
+      await tg.answerCallbackQuery(cq.id, "No open IOUs left for this person.", true);
+      return true;
+    }
+    if (!ws.supergroup_id || !ws.topic_reminders) {
+      await tg.answerCallbackQuery(cq.id, "Run /config in your Supergroup first.", true);
+      return true;
+    }
+
+    const reminders = new RemindersRepo(env.DB);
+    const remindedIds: string[] = [];
+    for (const iou of list.slice(0, 6)) {
+      const remPaise = iouRemainingPaise(iou);
+      if (remPaise <= 0) continue;
+      const remId = await reminders.createReminder({
+        kind: "MANUAL",
+        iouId: iou.id,
+        title: `Collect from ${iou.person_label} (${iou.note})`,
+        amountPaise: remPaise,
+      });
+      await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: ws.topic_reminders,
+        text: renderIouReminderCard({
+          iou,
+          cadenceHours: ws.reminder_cadence_hours,
+          isPeriodic: false,
+        }),
+        reply_markup: iouReminderKeyboard({
+          reminderId: remId,
+          iouId: iou.id,
+          remainingPaise: remPaise,
+        }),
+        silent: false,
+      });
+      remindedIds.push(iou.id);
+    }
+    await ious.markIousRemindedBatch(remindedIds);
+    await tg.answerCallbackQuery(
+      cq.id,
+      `Posted ${remindedIds.length} reminder${remindedIds.length === 1 ? "" : "s"}`
+    );
+    return true;
+  }
+
+  // Inspect single IOU from /owed or person detail picker
   if (data.startsWith(CB.IOU_VIEW)) {
     const { id, page } = parseIdAndPage(data.slice(CB.IOU_VIEW.length));
     const iou = await ious.getById(id);
@@ -147,8 +281,10 @@ export async function handleIouCallbacks(params: {
         reply_markup: iouClearedKeyboard(settled.id, page),
       });
     }
+    const reminders = new RemindersRepo(env.DB);
     ctx.waitUntil(
       Promise.all([
+        reminders.clearByIouId(settled.id),
         refreshPinnedDashboard(env, tg, ws),
         logAuditEvent({
           env,
@@ -295,7 +431,7 @@ export async function handleIouCallbacks(params: {
     return true;
   }
 
-  // Post sounded manual reminder to Reminders topic for this IOU
+  // Post actionable IOU Collection Reminder to #Reminders topic
   if (data.startsWith(CB.IOU_REMIND)) {
     const iouId = data.slice(CB.IOU_REMIND.length);
     const iou = await ious.getById(iouId);
@@ -311,15 +447,29 @@ export async function handleIouCallbacks(params: {
     const rem = iouRemainingPaise(iou);
     const title = `Collect from ${iou.person_label} (${iou.note})`;
     const reminders = new RemindersRepo(env.DB);
-    const remId = await reminders.createReminder({ kind: "MANUAL", title, amountPaise: rem });
+    const remId = await reminders.createReminder({
+      kind: "MANUAL",
+      iouId: iou.id,
+      title,
+      amountPaise: rem,
+    });
 
     await tg.sendMessage({
       chat_id: ws.supergroup_id,
       message_thread_id: ws.topic_reminders,
-      text: renderManualReminderCard({ title, amountPaise: rem }),
-      reply_markup: manualReminderKeyboard(remId),
+      text: renderIouReminderCard({
+        iou,
+        cadenceHours: ws.reminder_cadence_hours,
+        isPeriodic: false,
+      }),
+      reply_markup: iouReminderKeyboard({
+        reminderId: remId,
+        iouId: iou.id,
+        remainingPaise: rem,
+      }),
       silent: false,
     });
+    await ious.markIousRemindedBatch([iou.id]);
     await tg.answerCallbackQuery(cq.id, "Posted to Reminders");
     return true;
   }
