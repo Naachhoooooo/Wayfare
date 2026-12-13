@@ -121,20 +121,21 @@ Connect this repository directly to **Cloudflare Workers Builds** so every push 
 
 ### Step 3: Connect Your GitHub Repo to Cloudflare Workers
 1. In the Cloudflare Dashboard, go to **Compute (Workers) → Workers & Pages → Create → Import a repository**.
-2. Authorize GitHub and select your **`wayfare-bot`** repository.
+2. Authorize GitHub and select your **`Wayfare`** repository.
 3. Configure the build settings:
-   - **Project / Worker name**: `wayfare-bot`
+   - **Project / Worker name**: `wayfare`
    - **Production branch**: `main`
    - **Build command**: `npm run build`
    - **Deploy command**: `npx wrangler deploy`
 4. Expand **Build variables** (under Build configuration) and add:
    - `D1_DATABASE_ID` = `<paste your wayfare-db UUID from Step 2>`
    - *(Optional)* `D1_DATABASE_NAME` = `wayfare-db` *(only needed if you chose a different D1 database name)*
+   - *(Optional)* `CF_WORKER_NAME` = `<your worker name>` *(only needed if your Cloudflare Worker is not named `wayfare`)*
 5. Click **Save and Deploy**.
    > During each GitHub deploy, `npm run build` typechecks the project and injects `D1_DATABASE_ID` into `wrangler.toml` inside the ephemeral build container—so your public GitHub repo never exposes your personal D1 UUID.
 
 ### Step 4: Configure Secrets in Worker Settings
-1. Open your deployed Worker (`wayfare-bot`) → **Settings → Variables and Secrets**.
+1. Open your deployed Worker (`wayfare`) → **Settings → Variables and Secrets**.
 2. Click **Add** and create the following **Encrypted Secrets** (select **Secret**, not Text):
 
 | Name | Type | Value |
@@ -147,11 +148,11 @@ Connect this repository directly to **Cloudflare Workers Builds** so every push 
 3. Click **Deploy** / **Save**. Because `wrangler.toml` sets `keep_vars = true`, future GitHub pushes will never overwrite these dashboard secrets.
 
 ### Step 5: Verify Health & Register the Telegram Webhook
-1. Visit your Worker URL (`https://wayfare-bot.<your-subdomain>.workers.dev`) in a browser — you should see `Wayfare v3.0 Online`.
+1. Confirm `workers.dev` is enabled under **Settings → Domains & Routes**, then visit `https://wayfare.<your-subdomain>.workers.dev` in a browser — you should see `Wayfare v3.0 Online`.
 2. Register the webhook with Telegram (replace placeholders with your values):
 
 ```bash
-curl -F "url=https://wayfare-bot.<your-subdomain>.workers.dev" \
+curl -F "url=https://wayfare.<your-subdomain>.workers.dev" \
      -F "secret_token=<YOUR_TELEGRAM_WEBHOOK_SECRET>" \
      -F 'allowed_updates=["message","callback_query","my_chat_member"]' \
      https://api.telegram.org/bot<YOUR_TELEGRAM_BOT_TOKEN>/setWebhook

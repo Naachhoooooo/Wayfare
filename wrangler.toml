@@ -1,6 +1,7 @@
-name = "wayfare-bot"
+name = "wayfare"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+workers_dev = true
 keep_vars = true
 
 # Zero hardcoded credentials, Supergroup IDs, or Topic IDs.
@@ -17,7 +18,7 @@ keep_vars = true
 [[d1_databases]]
 binding = "DB"
 database_name = "wayfare-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "3d4edec4-9a14-439b-a0a1-1c80b24f0053"
 migrations_dir = "migrations"
 
 [ai]
