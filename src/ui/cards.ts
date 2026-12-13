@@ -1,4 +1,4 @@
-// Wayfare v3.0 Telegram HTML Card Catalog (M01 - M43)
+// Wayfare v3.1 Telegram HTML Card Catalog (M01 - M43)
 // Data & Ledger Layer stays strictly tone-free; Voice Layer applies only to conversational subtitles.
 
 import { formatINR } from "../domain/money";
@@ -26,6 +26,15 @@ import {
 } from "./html";
 import { voiceLine } from "./tones";
 
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function sharePercent(partPaise: number, totalPaise: number): number {
+  if (totalPaise <= 0 || partPaise <= 0) return 0;
+  return Math.round((partPaise / totalPaise) * 100);
+}
+
 // ==========================================
 // Group 1: Onboarding & Setup (M01 - M05)
 // ==========================================
@@ -33,24 +42,24 @@ export function renderStartCard(configured: boolean): string {
   if (configured) {
     return [
       `<b>Wayfare</b>`,
-      `Your personal expense ledger &amp; trip accountant is active.`,
+      `Your personal expense ledger &amp; event accountant is active.`,
       ``,
       `• Drop daily spends in <b>Personal</b> (or right here in DM).`,
-      `• Create any <code>#Topic</code> in your Supergroup to track a trip.`,
+      `• Create any <code>#Topic</code> in your Supergroup to track an event.`,
       `• Run <code>/help</code> for the full command reference.`,
     ].join("\n");
   }
 
   return [
     `<b>Wayfare</b>`,
-    `Personal expense ledger &amp; trip accountant.`,
+    `Personal expense ledger &amp; event accountant.`,
     ``,
     `<b>Quick Setup</b>`,
     `1. Create a private Supergroup and enable <b>Topics</b> in Group Settings.`,
     `2. Add this bot as Admin with <b>Manage Topics</b>, <b>Delete Messages</b>, and <b>Pin Messages</b>.`,
     `3. Run <code>/config</code> inside that group (or send <code>/config -100xxxxxxxxxx</code> here).`,
     ``,
-    `<i>Your workspace is strictly locked to your owner account.</i>`,
+    `<i>Your workspace is strictly locked to your Event Manager account.</i>`,
   ].join("\n");
 }
 
@@ -95,8 +104,8 @@ export function renderHelpCard(): string {
     `• <code>/budget 18000</code> — Set monthly spend cap`,
     `• <code>/budget food 6000</code> — Set category soft cap`,
     ``,
-    `<b>Trips &amp; Events</b> <i>(create any #Topic, e.g. #Goa2026)</i>`,
-    `• <code>/member add Jo, Viz</code> — Add virtual members`,
+    `<b>Events &amp; Event Groups</b> <i>(create any #Topic, e.g. #Goa2026)</i>`,
+    `• <code>/member add Jo, Viz</code> — Add virtual event members`,
     `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks kitty cash</code>`,
     `• <code>900 cab @jo @viz</code> · <code>900 cab only:@jo @viz</code>`,
     `• <code>/deposit Jo 5000 [cash|upi]</code> — Add kitty deposit`,
@@ -105,7 +114,7 @@ export function renderHelpCard(): string {
     ``,
     `<b>Controls &amp; Settings</b>`,
     `• <code>/restore TX-XXXXXXXX</code> — Restore an undone record`,
-    `• <code>/wipe</code> · <code>/hardwipe #Tag</code> — Archive or purge trip`,
+    `• <code>/wipe</code> · <code>/hardwipe #Tag</code> — Archive or purge an event`,
     `• <code>/tone</code> · <code>/reminders on|off|mute</code> · <code>/remind 850 note</code> · <code>/config</code>`,
   ].join("\n");
 }
@@ -169,7 +178,7 @@ export function renderMonthlyDashboardCard(params: {
 
   statsLines.push(
     `• Personal: <code>${escapeHTML(formatINR(personalPaise))}</code> (${personalCount} tx)`,
-    `• Trip Shares: <code>${escapeHTML(formatINR(tripSharePaise))}</code> (${activeTripsCount} active trip${activeTripsCount === 1 ? "" : "s"})`
+    `• Event Shares: <code>${escapeHTML(formatINR(tripSharePaise))}</code> (${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"})`
   );
 
   if (overCap && pocketPaise > 0) {
@@ -199,11 +208,12 @@ export function renderMonthlyDashboardCard(params: {
 
   if (topCategories.length > 0) {
     const catLines = topCategories.slice(0, 4).map((c) => {
+      const share = sharePercent(c.spent_paise, totalSpent);
       if (c.cap_paise && c.cap_paise > 0) {
-        const cpct = Math.round((c.spent_paise / c.cap_paise) * 100);
-        return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> / <code>${escapeHTML(formatINR(c.cap_paise))}</code> (${cpct}%)`;
+        const capPct = Math.round((c.spent_paise / c.cap_paise) * 100);
+        return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%) · ${capPct}% of <code>${escapeHTML(formatINR(c.cap_paise))}</code> cap`;
       }
-      return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code>`;
+      return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.spent_paise))}</code> (${share}%)`;
     });
     lines.push(``, `<b>Top Categories</b>`, ...catLines);
   }
@@ -250,7 +260,7 @@ export function renderBudgetThresholdAlertCard(params: {
 }
 
 // ==========================================
-// Group 3: Personal & Trip Expense Slips (M10, M13, M14, M18, M40)
+// Group 3: Personal & Event Expense Slips (M10, M13, M14, M18, M40)
 // ==========================================
 export function renderPersonalExpenseSlip(params: {
   txId: string;
@@ -295,7 +305,7 @@ export function renderTripExpenseSlip(params: {
 
   const sourceLine =
     params.paymentSource === "KITTY"
-      ? `<b>Paid From:</b> Trip Kitty (${escapeHTML(params.paymentMethod)})`
+      ? `<b>Paid From:</b> Event Kitty (${escapeHTML(params.paymentMethod)})`
       : `<b>Paid By:</b> <code>${escapeHTML(params.payerLabel)}</code> · <i>Out of Pocket</i>`;
 
   const receiptLine = params.hasReceipt ? `\n<b>Receipt:</b> Attached` : "";
@@ -313,7 +323,7 @@ export function renderTripExpenseSlip(params: {
     header,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)}`,
-    `<blockquote><b>Category:</b> ${escapeHTML(params.category)}\n${sourceLine}\n<b>Trip:</b> <code>${escapeHTML(params.eventTag)}</code>\n<b>Split:</b> ${escapeHTML(splitSummary)}${receiptLine}</blockquote>${footer}`,
+    `<blockquote><b>Category:</b> ${escapeHTML(params.category)}\n${sourceLine}\n<b>Event:</b> <code>${escapeHTML(params.eventTag)}</code>\n<b>Split:</b> ${escapeHTML(splitSummary)}${receiptLine}</blockquote>${footer}`,
   ].join("\n");
 }
 
@@ -326,7 +336,7 @@ export function renderCollabPendingAck(params: {
   return [
     `<b>Submitted for Approval</b> · <code>${escapeHTML(params.txId)}</code>`,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> — ${escapeHTML(params.description)} <i>(by ${escapeHTML(params.submitterLabel)})</i>`,
-    `<i>Waiting for admin confirmation.</i>`,
+    `<i>Waiting for Event Manager confirmation.</i>`,
   ].join("\n");
 }
 
@@ -372,7 +382,7 @@ export function renderDepositCard(params: {
     `<b>Kitty Deposit</b> · <code>${escapeHTML(params.depId)}</code>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b> (<code>${params.paymentMethod}</code>) from <code>${escapeHTML(params.depositorLabel)}</code> into <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Custodian:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Kitty Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code> <i>(UPI ${escapeHTML(formatINR(params.upiLeft))} · Cash ${escapeHTML(formatINR(params.cashLeft))})</i></blockquote>`,
+    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Kitty Left:</b> <code>${escapeHTML(formatINR(totalLeft))}</code> <i>(UPI ${escapeHTML(formatINR(params.upiLeft))} · Cash ${escapeHTML(formatINR(params.cashLeft))})</i></blockquote>`,
   ].join("\n");
 }
 
@@ -421,7 +431,7 @@ export function renderSwapShortfallCard(params: {
     `<b>Pool Deficit</b> · <code>${bucketLabel}</code>`,
     ``,
     `Swap moved <code>${escapeHTML(formatINR(params.amountPaise))}</code> to ${params.toMethod}, leaving ${bucketLabel} at <b>-${escapeHTML(formatINR(params.deficitPaise))}</b>.`,
-    `<i>Did someone contribute money that isn't logged yet?</i>`,
+    `<i>Did an event member contribute money that isn't logged yet?</i>`,
   ].join("\n");
 }
 
@@ -431,7 +441,7 @@ export function renderCapConfirmCard(eventTag: string, currentCap: number, newCa
   return [
     `<b>Confirm Cap Change</b> · <code>${escapeHTML(eventTag)}</code>`,
     `<blockquote><b>Current Cap:</b> <code>${escapeHTML(formatINR(currentCap))}</code>\n<b>Adjustment:</b> <code>${sign}${escapeHTML(formatINR(delta))}</code>\n<b>New Cap:</b> <code>${escapeHTML(formatINR(newCap))}</code></blockquote>`,
-    `<i>Expires in 60s.</i>`,
+    `<i>Expires in 60 Seconds</i>`,
   ].join("\n");
 }
 
@@ -444,7 +454,7 @@ export function renderCapAppliedCard(params: {
 }): string {
   const sign = params.deltaPaise >= 0 ? "+" : "";
   return [
-    `<b>Trip Cap Updated</b> · <code>${escapeHTML(params.adjId)}</code>`,
+    `<b>Event Cap Updated</b> · <code>${escapeHTML(params.adjId)}</code>`,
     ``,
     `<code>${escapeHTML(params.eventTag)}</code> cap changed by <b>${sign}${escapeHTML(formatINR(params.deltaPaise))}</b>`,
     `<blockquote><b>Previous:</b> <code>${escapeHTML(formatINR(params.prevCap))}</code>\n<b>Current:</b> <code>${escapeHTML(formatINR(params.newCap))}</code></blockquote>`,
@@ -452,7 +462,7 @@ export function renderCapAppliedCard(params: {
 }
 
 // ==========================================
-// Group 5: 3-Level Trip Cards (M22 - M25) & Onboarding (M16, M17)
+// Group 5: 3-Level Event Cards (M22 - M25) & Onboarding (M16, M17)
 // ==========================================
 export function renderTopicOnboardingCard(params: {
   tag: string;
@@ -463,10 +473,10 @@ export function renderTopicOnboardingCard(params: {
 }): string {
   const capText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
   return [
-    `<b>${escapeHTML(params.tag)}</b> · Trip Ledger Active`,
+    `<b>${escapeHTML(params.tag)}</b> · Event Ledger Active`,
     `<i>${voiceLine(params.tone, "topic_created")}</i>`,
-    `<blockquote><b>Accountant / Custodian:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Members (${params.memberNames.length}):</b> ${escapeHTML(params.memberNames.join(", "))}\n<b>Target Cap:</b> <code>${escapeHTML(capText)}</code></blockquote>`,
-    `<i>Add friends: /member add Jo, Viz · Log: 1200 dinner · by:jo 500 fuel · 600 snacks kitty</i>`,
+    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(params.custodianName)}</code>\n<b>Event Members (${params.memberNames.length}):</b> ${escapeHTML(params.memberNames.join(", "))}\n<b>Target Cap:</b> <code>${escapeHTML(capText)}</code></blockquote>`,
+    `<i>Add event members: /member add Jo, Viz · Log: 1200 dinner · by:jo 500 fuel · 600 snacks kitty</i>`,
   ].join("\n");
 }
 
@@ -477,8 +487,8 @@ export function renderPoolStatusCard(summary: PoolSummary): string {
   const kittyPct = summary.totalDeposited > 0 ? `${(kittyRatio * 100).toFixed(1)}%` : "0.0%";
 
   return [
-    `<b>Trip Status</b> · <code>${escapeHTML(summary.tag)}</code>`,
-    `<blockquote><b>Custodian:</b> <code>${escapeHTML(summary.custodianName)}</code>\n<b>Members (${summary.memberNames.length}):</b> ${escapeHTML(summary.memberNames.join(", "))}\n<b>Target Cap:</b> <code>${escapeHTML(formatINR(summary.targetBudget))}</code>\n<b>Total Spent:</b> <code>${escapeHTML(formatINR(summary.totalSpent))}</code> (${capPct})\n\n<b>Kitty Collected:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code> <i>(UPI ${escapeHTML(formatINR(summary.depositedUpi))} · Cash ${escapeHTML(formatINR(summary.depositedCash))})</i>\n<b>Kitty Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code> <i>(UPI ${escapeHTML(formatINR(summary.kittySpentUpi))} · Cash ${escapeHTML(formatINR(summary.kittySpentCash))})</i>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code>\n<b>Total Kitty Left:</b> <code>${escapeHTML(formatINR(summary.remainingLiquidity))}</code></blockquote>`,
+    `<b>Event Status</b> · <code>${escapeHTML(summary.tag)}</code>`,
+    `<blockquote><b>Event Manager:</b> <code>${escapeHTML(summary.custodianName)}</code>\n<b>Event Members (${summary.memberNames.length}):</b> ${escapeHTML(summary.memberNames.join(", "))}\n<b>Target Cap:</b> <code>${escapeHTML(formatINR(summary.targetBudget))}</code>\n<b>Total Spent:</b> <code>${escapeHTML(formatINR(summary.totalSpent))}</code> (${capPct})\n\n<b>Kitty Collected:</b> <code>${escapeHTML(formatINR(summary.totalDeposited))}</code> <i>(UPI ${escapeHTML(formatINR(summary.depositedUpi))} · Cash ${escapeHTML(formatINR(summary.depositedCash))})</i>\n<b>Kitty Spent:</b> <code>${escapeHTML(formatINR(summary.kittySpent))}</code> <i>(UPI ${escapeHTML(formatINR(summary.kittySpentUpi))} · Cash ${escapeHTML(formatINR(summary.kittySpentCash))})</i>\n<b>UPI Pool Left:</b> <code>${escapeHTML(formatINR(summary.upiLeft))}</code>\n<b>Cash in Hand:</b> <code>${escapeHTML(formatINR(summary.cashLeft))}</code>\n<b>Total Kitty Left:</b> <code>${escapeHTML(formatINR(summary.remainingLiquidity))}</code></blockquote>`,
     `<b>Cap:</b> <code>${progressBar(capRatio)}</code> ${capPct}`,
     `<b>Kitty:</b> <code>${progressBar(kittyRatio)}</code> ${kittyPct}`,
     `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
@@ -505,7 +515,7 @@ export function renderSettlementOverviewCard(params: {
 
   return [
     `<b>Settlement Summary</b> · <code>${escapeHTML(params.eventTag)}</code>`,
-    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Ledger Parity:</b> <code>${escapeHTML(parityText)}</code></blockquote>`,
+    `<blockquote><b>Total Spend:</b> <code>${escapeHTML(formatINR(params.totalSpendPaise))}</code>\n<b>Event Members (${params.memberLabels.length}):</b> ${escapeHTML(params.memberLabels.join(", "))}\n<b>Transfers Needed:</b> ${params.transfers.length}\n<b>Ledger Parity:</b> <code>${escapeHTML(parityText)}</code></blockquote>`,
     footer,
     `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
   ].join("\n");
@@ -517,15 +527,15 @@ export function renderSplitDetailUnpaidCard(
 ): string {
   const details = debtorNet
     ? [
-        `<b>Trip:</b> <code>${escapeHTML(settlement.event_tag)}</code>`,
+        `<b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>`,
         `<b>Paid Out of Pocket:</b> <code>${escapeHTML(formatINR(debtorNet.paidOutOfPocket))}</code>`,
         `<b>Kitty Deposited:</b> <code>${escapeHTML(formatINR(debtorNet.kittyDeposited))}</code>`,
         `<b>Kitty Held (Net):</b> <code>${escapeHTML(formatINR(debtorNet.kittyHeldNet))}</code>`,
-        `<b>Total Trip Share:</b> <code>-${escapeHTML(formatINR(debtorNet.totalShare))}</code>`,
+        `<b>Total Event Share:</b> <code>-${escapeHTML(formatINR(debtorNet.totalShare))}</code>`,
         `<b>Settled So Far:</b> <code>${escapeHTML(formatINR(debtorNet.settledDelta))}</code>`,
         `<b>Net Balance:</b> <code>${escapeHTML(formatINR(debtorNet.balance))}</code>`,
       ].join("\n")
-    : `<b>Trip:</b> <code>${escapeHTML(settlement.event_tag)}</code>`;
+    : `<b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>`;
 
   return [
     `<b>Transfer Detail</b> · <code>${escapeHTML(settlement.id)}</code>`,
@@ -543,7 +553,7 @@ export function renderSplitDetailClearedCard(
     `<b>Settlement Cleared</b> · <code>${escapeHTML(settlement.id)}</code>`,
     ``,
     `<s><code>${escapeHTML(settlement.from_label)}</code> → <code>${escapeHTML(settlement.to_label)}</code> · ${escapeHTML(formatINR(settlement.amount_paise))}</s>`,
-    `<blockquote><b>Trip:</b> <code>${escapeHTML(settlement.event_tag)}</code>\n<b>Marked Paid By:</b> <code>${escapeHTML(markedByLabel)}</code>\n<b>Cleared At:</b> ${escapeHTML(formatISTNow())}</blockquote>`,
+    `<blockquote><b>Event:</b> <code>${escapeHTML(settlement.event_tag)}</code>\n<b>Marked Paid By:</b> <code>${escapeHTML(markedByLabel)}</code>\n<b>Cleared At:</b> ${escapeHTML(formatISTNow())}</blockquote>`,
   ].join("\n");
 }
 
@@ -557,15 +567,15 @@ export function renderMirrorPairingCard(params: {
 }): string {
   const modeDesc =
     params.mode === "COLLAB"
-      ? "<code>Collab</code> <i>(members submit via /add or receipt replies; admin verifies)</i>"
-      : "<code>Read-Only</code> <i>(friends view live updates; only you log)</i>";
+      ? "<code>Collab</code> <i>(event members submit via /add or receipt replies; Event Manager verifies)</i>"
+      : "<code>Read-Only</code> <i>(event members view live updates; only the Event Manager logs)</i>";
 
   return [
     `<b>Link Event Group</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
-    `Connect an Event Group Chat to mirror live trip updates and balances.`,
+    `Connect an Event Group Chat to mirror live event updates and balances.`,
     `<blockquote><b>Mode:</b> ${modeDesc}\n<b>Pairing Code:</b> <code>${escapeHTML(params.token)}</code> <i>(expires in 120s)</i></blockquote>`,
-    `<i>Tap <b>Select Group</b> below, or add Wayfare manually and send /mirror ${escapeHTML(params.token)} inside the Event Group (or /mirror &lt;group_id&gt; here).</i>`,
+    `<i>Tap <b>Select Event Group</b> below, or add Wayfare manually and send /mirror ${escapeHTML(params.token)} inside the Event Group (or /mirror &lt;group_id&gt; here).</i>`,
   ].join("\n");
 }
 
@@ -573,7 +583,7 @@ export function renderMirrorActiveCard(eventTag: string, mirror: EventMirrorReco
   const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
   return [
     `<b>Event Group Connected</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<blockquote><b>Group:</b> ${escapeHTML(mirror.mirror_title)} (<code>${escapeHTML(mirror.mirror_chat_id)}</code>)\n<b>Mode:</b> <code>${modeLabel}</code>\n<b>Status:</b> Live</blockquote>`,
+    `<blockquote><b>Event Group:</b> ${escapeHTML(mirror.mirror_title)} (<code>${escapeHTML(mirror.mirror_chat_id)}</code>)\n<b>Mode:</b> <code>${modeLabel}</code>\n<b>Status:</b> Live</blockquote>`,
   ].join("\n");
 }
 
@@ -581,12 +591,12 @@ export function renderMirrorModeNotice(eventTag: string, mode: MirrorMode): stri
   if (mode === "COLLAB") {
     return [
       `<b>${escapeHTML(eventTag)}</b> · Collab Mode On`,
-      `Submit expenses with <code>/add 1200 dinner</code> or reply to any slip with a receipt <i>(verified by admin before posting)</i>.`,
+      `Submit expenses with <code>/add 1200 dinner</code> or reply to any slip with a receipt <i>(verified by the Event Manager before posting)</i>.`,
     ].join("\n");
   }
   return [
     `<b>${escapeHTML(eventTag)}</b> · Read-Only Mode On`,
-    `Member submissions paused. Live updates and balances will continue mirroring here.`,
+    `Event member submissions paused. Live updates and balances will continue mirroring here.`,
   ].join("\n");
 }
 
@@ -600,7 +610,7 @@ export function renderPendingReceiptVerifyCaption(params: {
   return [
     `<b>Pending Receipt</b> · <code>${escapeHTML(params.txId)}</code>`,
     `<i>Submitted in Event Group by ${escapeHTML(params.submitterLabel)}</i>`,
-    `<blockquote><b>Expense:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code> — ${escapeHTML(params.description)}\n<b>Trip:</b> <code>${escapeHTML(params.eventTag)}</code></blockquote>`,
+    `<blockquote><b>Expense:</b> <code>${escapeHTML(formatINR(params.amountPaise))}</code> — ${escapeHTML(params.description)}\n<b>Event:</b> <code>${escapeHTML(params.eventTag)}</code></blockquote>`,
   ].join("\n");
 }
 
@@ -629,22 +639,52 @@ export function renderReceiptArchivedReply(txId: string, tone: Tone): string {
 // ==========================================
 export function renderWipeConfirmCard(eventTag: string, stats: EventStats, hard: boolean): string {
   if (hard) {
+    const scopeItems = [
+      `• ${pluralize(stats.txCount, "Expense Record", "Expense Records")}`,
+      `• ${pluralize(stats.depositCount, "Deposit", "Deposits")}`,
+      `• ${pluralize(stats.swapCount, "Swap", "Swaps")}`,
+      `• ${pluralize(stats.settlementCount, "Settlement", "Settlements")}`,
+    ];
     return [
       `<b>Confirm Permanent Purge</b> · <code>${escapeHTML(eventTag)}</code>`,
-      `<blockquote><b>Deletes:</b> ${stats.txCount} expenses · ${stats.depositCount} deposits · ${stats.swapCount} swaps · ${stats.settlementCount} settlements\n<b>Volume:</b> <code>${escapeHTML(formatINR(stats.txTotalPaise))}</code>\n<b>Recovery:</b> Impossible</blockquote>`,
-      `<i>Expires in 60s.</i>`,
+      ``,
+      `What will be permanently removed from the system?`,
+      `<blockquote>${scopeItems.join("\n")}</blockquote>`,
+      `<b>Volume:</b> <code>${escapeHTML(formatINR(stats.txTotalPaise))}</code>`,
+      `<b>Recovery:</b> <b>Impossible</b>`,
+      ``,
+      `<b>This action cannot be undone.</b>`,
+      ``,
+      `<i>Expires in 60 Seconds</i>`,
     ].join("\n");
   }
+
+  const archiveItems = [
+    `• ${pluralize(stats.txCount, "Expense Record", "Expense Records")}`,
+    `• ${pluralize(stats.depositCount, "Deposit", "Deposits")}`,
+  ];
+  if (stats.swapCount > 0) {
+    archiveItems.push(`• ${pluralize(stats.swapCount, "Swap", "Swaps")}`);
+  }
+  archiveItems.push(`• ${pluralize(stats.settlementCount, "Settlement", "Settlements")}`);
+
   return [
     `<b>Confirm Archive</b> · <code>${escapeHTML(eventTag)}</code>`,
-    `<blockquote><b>Scope:</b> ${stats.txCount} expenses (<code>${escapeHTML(formatINR(stats.txTotalPaise))}</code>) · ${stats.depositCount} deposits\n<b>Recovery:</b> Reversible anytime</blockquote>`,
-    `<i>Hides trip from active balances and disconnects any linked Event Group. Expires in 60s.</i>`,
+    ``,
+    `What will be hidden from active balances?`,
+    `<blockquote>${archiveItems.join("\n")}</blockquote>`,
+    `<b>Volume:</b> <code>${escapeHTML(formatINR(stats.txTotalPaise))}</code>`,
+    `<b>Recovery:</b> Reversible Anytime`,
+    ``,
+    `Archived records can be restored at any time. Any linked Event Group will also be disconnected.`,
+    ``,
+    `<i>Expires in 60 Seconds</i>`,
   ].join("\n");
 }
 
 export function renderWipedEventCard(eventTag: string): string {
   return [
-    `<b>Trip Archived</b> · <code>${escapeHTML(eventTag)}</code>`,
+    `<b>Event Archived</b> · <code>${escapeHTML(eventTag)}</code>`,
     `<code>${escapeHTML(eventTag)}</code> is archived and hidden from active ledgers.`,
   ].join("\n");
 }
@@ -727,16 +767,16 @@ export function renderMonthlyDigestCard(params: {
     params.categories.length > 0
       ? params.categories
           .slice(0, 5)
-          .map(
-            (c) =>
-              `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.total_paise))}</code> (${c.tx_count} tx)`
-          )
+          .map((c) => {
+            const pct = sharePercent(c.total_paise, total);
+            return `• <b>${escapeHTML(c.category)}</b> — <code>${escapeHTML(formatINR(c.total_paise))}</code> (${pct}% · ${c.tx_count} tx)`;
+          })
           .join("\n")
       : "• No expenses recorded.";
 
   return [
     `<b>Monthly Digest</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
-    `<blockquote>${pocketLine}<b>Personal Spend:</b> <code>${escapeHTML(formatINR(params.personalPaise))}</code>\n<b>Your Trip Shares:</b> <code>${escapeHTML(formatINR(params.eventSharePaise))}</code>\n<b>Total Burn:</b> <code>${escapeHTML(formatINR(total))}</code> (${params.txCount} tx)${savedLine}</blockquote>`,
+    `<blockquote>${pocketLine}<b>Personal Spend:</b> <code>${escapeHTML(formatINR(params.personalPaise))}</code>\n<b>Your Event Shares:</b> <code>${escapeHTML(formatINR(params.eventSharePaise))}</code>\n<b>Total Burn:</b> <code>${escapeHTML(formatINR(total))}</code> (${params.txCount} tx)${savedLine}</blockquote>`,
     `<b>Top Categories</b>`,
     catLines,
     ``,

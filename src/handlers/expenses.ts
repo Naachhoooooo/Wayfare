@@ -145,7 +145,7 @@ export async function handleExpenseMessage(
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `<b>Trip Not Found</b>\nNo active trip matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> first.`,
+        text: `<b>Event Not Found</b>\nNo active event matched <code>${escapeHTML(parsed.tag)}</code>. Create a topic starting with <code>${escapeHTML(parsed.tag)}</code> first.`,
       });
     }
     isPersonal = false;
@@ -398,7 +398,7 @@ export async function handleEventGroupAddCommand(params: {
   if (!isOwnerActor && mirror.mode !== "COLLAB") {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
-      text: `<i>Read-Only mode is active. Only the trip admin can log expenses right now.</i>`,
+      text: `<i>Read-Only mode is active. Only the Event Manager can log expenses right now.</i>`,
     });
   }
 

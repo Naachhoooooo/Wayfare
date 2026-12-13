@@ -1,0 +1,30 @@
+# Wayfare — Project Guide for AI Agents (Google Antigravity)
+
+Wayfare is a single-owner personal expense ledger and live-mirrored **Event** accountant running on **Cloudflare Workers Free Tier**, **Cloudflare D1 (SQLite)**, and **Cloudflare Workers AI** with zero external runtime dependencies.
+
+## Quick Commands
+
+| Task | Command |
+|---|---|
+| Install dependencies | `npm install` |
+| Typecheck (strict TS) | `npm run typecheck` |
+| Run unit test suite (Vitest) | `npm test` |
+| Build & validate CI config | `npm run build` |
+| Local dev server (port 3000) | `npm run dev` |
+| Apply D1 migrations locally | `npm run db:migrate:local` |
+| Apply D1 migrations remotely | `npm run db:migrate:remote` |
+| Deploy manually via Wrangler | `D1_DATABASE_ID=<uuid> npm run build && npm run deploy` |
+
+## Mandatory Verification Before Finishing Any Change
+
+1. Run `npm run typecheck` — must pass with 0 errors.
+2. Run `npm test` — all Vitest suites (money, parser, min-cash-flow, kitty liquidity, keyboards/HTML, security) must pass.
+3. Run `npm run build` — verifies TypeScript compilation and `scripts/cf-build.mjs`.
+4. Confirm zero secrets, bot tokens, Telegram IDs, or personal D1 UUIDs were introduced into tracked files.
+
+## Workspace Rules (Auto-Loaded)
+
+Detailed invariants live in `.agents/rules/`:
+- `.agents/rules/architecture-and-workers.md` — Workers/D1 architecture, integer paise math, zero-downtime compatibility, and zone routing.
+- `.agents/rules/telegram-ui-and-terminology.md` — Inline keyboard layout policy (vertical stacking for 3–4 buttons), HTML escaping, and official **Event / Event Manager** terminology.
+- `.agents/rules/security-and-releases.md` — Zero-secret Git rules, auth/replay protections, and SemVer release checklist.

@@ -135,7 +135,7 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
           category: tx.category,
           description: tx.description,
           payerLabel,
-          eventTag: tx.event_tag || "#Trip",
+          eventTag: tx.event_tag || "#Event",
           paymentSource: tx.payment_source,
           paymentMethod: tx.payment_method,
           splitAmountsPaise: splitAmts,
@@ -169,7 +169,7 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
             category: tx.category,
             description: tx.description,
             payerLabel,
-            eventTag: tx.event_tag || "#Trip",
+            eventTag: tx.event_tag || "#Event",
             paymentSource: tx.payment_source,
             paymentMethod: tx.payment_method,
             splitAmountsPaise: splitAmts,
@@ -287,7 +287,7 @@ export async function handleReceiptSubmission(
     await tg.sendMessage({
       chat_id: msg.chat.id,
       reply_to_message_id: msg.message_id,
-      text: `<i>Receipt for <code>${escapeHTML(tx.id)}</code> sent to admin for verification.</i>`,
+      text: `<i>Receipt for <code>${escapeHTML(tx.id)}</code> sent to the Event Manager for verification.</i>`,
       silent: true,
     });
     return;

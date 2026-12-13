@@ -16,19 +16,19 @@ export type VoiceKey =
 
 const DICTIONARY: Record<Tone, Record<VoiceKey, string>> = {
   MINIMAL: {
-    topic_created: "Trip ledger initialized.",
+    topic_created: "Event ledger initialized.",
     topic_closed: "Topic closed. Run final settlement below.",
-    topic_reopened: "Trip ledger reopened.",
+    topic_reopened: "Event ledger reopened.",
     receipt_archived: "Moved to Receipts and cleared from chat.",
     tone_switched: "Voice set to MINIMAL.",
     settled_clean: "All settled.",
     nudge_header: "Pending settlement:",
-    undo_wipe: "Trip restored to active ledgers.",
+    undo_wipe: "Event restored to active ledgers.",
   },
   BOLD: {
-    topic_created: "Trip ledger locked in. Set your cap and start logging.",
+    topic_created: "Event ledger locked in. Set your cap and start logging.",
     topic_closed: "Topic closed. Execute final settlement below.",
-    topic_reopened: "Trip reactivated. Ready for entries.",
+    topic_reopened: "Event reactivated. Ready for entries.",
     receipt_archived: "Bill verified, stripped from thread, and indexed in Receipts.",
     tone_switched: "Active voice updated to BOLD.",
     settled_clean: "Ledger balanced. Zero outstanding transfers.",
@@ -36,9 +36,9 @@ const DICTIONARY: Record<Tone, Record<VoiceKey, string>> = {
     undo_wipe: "Archive reversed. Event ledger live.",
   },
   GENZ: {
-    topic_created: "New side quest unlocked. Trip ledger locked in — drop your spends.",
-    topic_closed: "Trip wrapped. Tap below to run the final split and clear the board.",
-    topic_reopened: "Back in action. Trip ledger is live again.",
+    topic_created: "New side quest unlocked. Event ledger locked in — drop your spends.",
+    topic_closed: "Event wrapped. Tap below to run the final split and clear the board.",
+    topic_reopened: "Back in action. Event ledger is live again.",
     receipt_archived: "Receipts secured. Cleared the clutter and filed it cleanly.",
     tone_switched: "Vibe check passed. Switched voice to GENZ.",
     settled_clean: "Zero debt. Everybody's square — rare W.",

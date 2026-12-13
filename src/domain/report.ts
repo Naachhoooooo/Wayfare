@@ -16,8 +16,8 @@ export function buildShareableTripReport(params: {
   const avgPaise = Math.round(summary.totalSpent / memberCount);
 
   const lines: string[] = [
-    `TRIP SUMMARY — ${summary.tag}`,
-    `${formatISTDateLabel()} · ${members.length} Member${members.length === 1 ? "" : "s"}`,
+    `EVENT SUMMARY — ${summary.tag}`,
+    `${formatISTDateLabel()} · ${members.length} Event Member${members.length === 1 ? "" : "s"}`,
     ``,
     `Total Spend: ${formatINR(summary.totalSpent)}`,
     `Per-Person Avg: ${formatINR(avgPaise)}`,

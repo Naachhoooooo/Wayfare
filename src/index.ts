@@ -1,4 +1,4 @@
-// Wayfare v3.0 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v3.1 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Optional Live-Mirrored Event Group Chats
 
 import { claimUpdateId } from "./db/client";
@@ -20,7 +20,7 @@ import { TelegramUpdate } from "./types/telegram";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.0 Online", { status: 200 });
+      return new Response("Wayfare v3.1 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check

@@ -27,12 +27,15 @@ export async function generateSpendingCritique(
 
   const topCats = stats.categories
     .slice(0, 5)
-    .map((c) => `${c.category}: ${formatINR(c.total_paise)} (${c.tx_count})`)
+    .map((c) => {
+      const pct = totalPaise > 0 ? Math.round((c.total_paise / totalPaise) * 100) : 0;
+      return `${c.category}: ${formatINR(c.total_paise)} (${pct}%, ${c.tx_count} tx)`;
+    })
     .join(", ");
 
   const prompt = [
     "You are a concise personal finance auditor. Reply in exactly 2 sharp sentences using ₹ currency.",
-    `Pocket: ${formatINR(stats.pocketPaise)} | Personal: ${formatINR(stats.personalPaise)} | Trip Shares: ${formatINR(stats.eventSharePaise)} | Total: ${formatINR(totalPaise)} (${stats.txCount} tx).`,
+    `Pocket: ${formatINR(stats.pocketPaise)} | Personal: ${formatINR(stats.personalPaise)} | Event Shares: ${formatINR(stats.eventSharePaise)} | Total: ${formatINR(totalPaise)} (${stats.txCount} tx).`,
     `Top Categories: ${topCats}.`,
     "Identify the biggest spend driver and suggest one specific ₹ target to cut next month. No greeting or fluff.",
   ].join("\n");

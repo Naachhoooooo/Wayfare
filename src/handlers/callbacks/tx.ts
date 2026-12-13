@@ -84,7 +84,7 @@ export async function renderAndSyncTxCard(params: {
       category: tx.category,
       description: tx.description,
       payerLabel,
-      eventTag: tx.event_tag || "#Trip",
+      eventTag: tx.event_tag || "#Event",
       paymentSource: tx.payment_source,
       paymentMethod: tx.payment_method,
       splitAmountsPaise: splitAmts,
@@ -120,7 +120,7 @@ export async function renderAndSyncTxCard(params: {
           category: tx.category,
           description: tx.description,
           payerLabel,
-          eventTag: tx.event_tag || "#Trip",
+          eventTag: tx.event_tag || "#Event",
           paymentSource: tx.payment_source,
           paymentMethod: tx.payment_method,
           splitAmountsPaise: splitAmts,
@@ -442,7 +442,7 @@ export async function handleTxCallbacks(params: {
   if (!isTxMutating) return false;
 
   if (!ownerActor || !msg) {
-    await tg.answerCallbackQuery(cq.id, "Only the trip admin can edit expenses.", true);
+    await tg.answerCallbackQuery(cq.id, "Only the Event Manager can edit expenses.", true);
     return true;
   }
 

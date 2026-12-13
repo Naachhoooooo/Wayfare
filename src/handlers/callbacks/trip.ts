@@ -69,7 +69,7 @@ export async function handleTripCallbacks(params: {
   async function editToSettlementOverview(eventId: number, toastOnUnchanged?: string) {
     const event = await events.getById(eventId);
     if (!event) {
-      await tg.answerCallbackQuery(cq.id, "Trip is archived or unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Event is archived or unavailable.", true);
       return;
     }
     const { members, totalSpendPaise, ledgerVersion } = await ledger.calculateEventNetBalances(event.id);
@@ -101,7 +101,7 @@ export async function handleTripCallbacks(params: {
     }
     const summary = await ledger.getPoolSummary(eventId);
     if (!summary) {
-      await tg.answerCallbackQuery(cq.id, "Trip unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
       return true;
     }
     const res = await tg.safeEditMessageText({
@@ -180,7 +180,7 @@ export async function handleTripCallbacks(params: {
     }
     const summary = await ledger.getPoolSummary(eventId);
     if (!summary) {
-      await tg.answerCallbackQuery(cq.id, "Trip unavailable.", true);
+      await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
       return true;
     }
     const [{ members, ledgerVersion }, categories] = await Promise.all([
@@ -217,7 +217,7 @@ export async function handleTripCallbacks(params: {
     const eventId = Number.parseInt(data.slice(CB.TRIP_CSV.length), 10);
     const evt = await events.getById(eventId, true);
     if (!evt) {
-      await tg.answerCallbackQuery(cq.id, "Trip not found.", true);
+      await tg.answerCallbackQuery(cq.id, "Event not found.", true);
       return true;
     }
     const rows = await ledger.exportTripRows(evt.id);
@@ -237,7 +237,7 @@ export async function handleTripCallbacks(params: {
   // Mark Paid — STRICTLY OWNER ONLY
   if (data.startsWith(CB.PAY)) {
     if (!ownerActor) {
-      await tg.answerCallbackQuery(cq.id, "Only the trip admin can mark settlements paid.", true);
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can mark settlements paid.", true);
       return true;
     }
     const settlementId = data.slice(CB.PAY.length);
@@ -303,7 +303,7 @@ export async function handleTripCallbacks(params: {
   // Undo Settlement — STRICTLY OWNER ONLY
   if (data.startsWith(CB.UNDO_SET)) {
     if (!ownerActor) {
-      await tg.answerCallbackQuery(cq.id, "Only the trip admin can undo settlements.", true);
+      await tg.answerCallbackQuery(cq.id, "Only the Event Manager can undo settlements.", true);
       return true;
     }
     const settlementId = data.slice(CB.UNDO_SET.length);

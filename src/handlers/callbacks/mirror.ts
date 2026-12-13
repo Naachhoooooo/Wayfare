@@ -113,7 +113,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             category: tx.category,
             description: tx.description,
             payerLabel: tx.payer_label || "Owner",
-            eventTag: tx.event_tag || "#Trip",
+            eventTag: tx.event_tag || "#Event",
             paymentSource: tx.payment_source,
             paymentMethod: tx.payment_method,
             splitAmountsPaise: splits.map((s) => s.amount_paise),
@@ -389,7 +389,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
         tg.sendMessage({
           chat_id: payload.groupChatId,
           reply_to_message_id: payload.groupMsgId,
-          text: `<i>Receipt for <code>${escapeHTML(payload.txId)}</code> was declined by admin.</i>`,
+          text: `<i>Receipt for <code>${escapeHTML(payload.txId)}</code> was declined by the Event Manager.</i>`,
           silent: true,
         })
       );

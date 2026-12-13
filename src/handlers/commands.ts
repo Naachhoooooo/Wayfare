@@ -91,7 +91,7 @@ async function completeMirrorLink(params: {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: params.replyChatId,
       message_thread_id: params.replyThreadId,
-      text: `That group is already linked to another active trip. Unlink it first.`,
+      text: `That group is already linked to another active event. Unlink it first.`,
     });
   }
 
@@ -125,8 +125,8 @@ async function completeMirrorLink(params: {
 
   const modeNote =
     mode === "COLLAB"
-      ? `Collab mode active — members can submit expenses via <code>/add 1200 dinner</code> or reply to slips with receipts (verified by admin).`
-      : `Read-Only mode active — live trip expenses and balances will mirror here automatically.`;
+      ? `Collab mode active — event members can submit expenses via <code>/add 1200 dinner</code> or reply to slips with receipts (verified by the Event Manager).`
+      : `Read-Only mode active — live event expenses and balances will mirror here automatically.`;
 
   return TelegramClient.webhookResponse("sendMessage", {
     chat_id: mirrorChatId,
@@ -444,7 +444,7 @@ export async function handleCommand(
       message_thread_id: threadId,
       filename: `wayfare-personal-${ym}.csv`,
       content: csv,
-      caption: `<b>Export Ready</b> · <code>${escapeHTML(formatYearMonthShort(ym))}</code>\n<blockquote><b>Scope:</b> Personal + Trip Shares\n<b>Rows:</b> <code>${rows.length}</code> transactions · <b>Total:</b> <code>${escapeHTML(formatINR(total))}</code></blockquote>`,
+      caption: `<b>Export Ready</b> · <code>${escapeHTML(formatYearMonthShort(ym))}</code>\n<blockquote><b>Scope:</b> Personal + Event Shares\n<b>Rows:</b> <code>${rows.length}</code> transactions · <b>Total:</b> <code>${escapeHTML(formatINR(total))}</code></blockquote>`,
       silent: true,
     });
     return new Response("OK");
@@ -611,8 +611,8 @@ export async function handleCommand(
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: [
-          `<b>Participants Updated</b> · <code>${escapeHTML(evt.tag)}</code>`,
-          `<blockquote><b>Added:</b> ${added.map((p) => `${escapeHTML(p.display_name)} <i>(alias <code>${escapeHTML(p.alias)}</code>)</i>`).join(", ")}\n<b>Total Members (${all.length}):</b> ${escapeHTML(all.map((m) => m.display_name).join(", "))}</blockquote>`,
+          `<b>Event Members Updated</b> · <code>${escapeHTML(evt.tag)}</code>`,
+          `<blockquote><b>Added:</b> ${added.map((p) => `${escapeHTML(p.display_name)} <i>(alias <code>${escapeHTML(p.alias)}</code>)</i>`).join(", ")}\n<b>Total Event Members (${all.length}):</b> ${escapeHTML(all.map((m) => m.display_name).join(", "))}</blockquote>`,
           `<i>Log on their behalf with <code>by:${escapeHTML(added[0]?.alias || "jo")} 1200 dinner</code> or tap Payer ↻ on any slip.</i>`,
         ].join("\n"),
       });
@@ -642,7 +642,7 @@ export async function handleCommand(
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: [
-        `<b>Members</b> · <code>${escapeHTML(evt.tag)}</code> (${all.length})`,
+        `<b>Event Members</b> · <code>${escapeHTML(evt.tag)}</code> (${all.length})`,
         `<blockquote>${all.map((m) => `• ${escapeHTML(m.display_name)} <i>(<code>${escapeHTML(m.alias)}</code> · ${m.kind === "VIRTUAL" ? "Virtual" : "User"})</i>`).join("\n")}</blockquote>`,
         `<i>Add more with <code>/member add Name1, Name2</code>.</i>`,
       ].join("\n"),
@@ -1141,7 +1141,7 @@ export async function handleCommand(
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/hardwipe #TripTag</code>`,
+        text: `Syntax: <code>/hardwipe #EventTag</code>`,
       });
     }
     const evt = await events.getByTag(tag, true);
@@ -1149,7 +1149,7 @@ export async function handleCommand(
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Trip <code>${escapeHTML(tag)}</code> not found.`,
+        text: `Event <code>${escapeHTML(tag)}</code> not found.`,
       });
     }
     const stats = await events.getEventStats(evt.id);

@@ -1,5 +1,12 @@
-// Wayfare v3.0 Inline Keyboard Builders
+// Wayfare v3.1 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
+//
+// Layout Policy (mobile-first ergonomics):
+// - 1 button: single full-width row.
+// - 2 short non-destructive buttons (<= 16 chars each): side-by-side horizontal pair.
+// - 2 long (> 16 chars) or destructive/confirmation buttons: stacked vertically.
+// - 3 or 4 buttons: ALWAYS stacked vertically (1 button per row).
+// - 5+ buttons: smart grouped rows considering button text length + full-width primary/back rows.
 
 import { CATEGORIES } from "../config/categories";
 import { CB } from "../config/constants";
@@ -15,44 +22,77 @@ import {
 } from "../types/domain";
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
 
-export function dashboardKeyboard(activeTripsCount: number): InlineKeyboardMarkup {
+const SHORT_PAIR_MAX_LEN = 16;
+
+function isShortPair(a: string, b: string): boolean {
+  return a.length <= SHORT_PAIR_MAX_LEN && b.length <= SHORT_PAIR_MAX_LEN;
+}
+
+function layoutTwoButtons(
+  first: InlineKeyboardButton,
+  second: InlineKeyboardButton,
+  forceVertical = false
+): InlineKeyboardButton[][] {
+  if (!forceVertical && isShortPair(first.text, second.text)) {
+    return [[first, second]];
+  }
+  return [[first], [second]];
+}
+
+function layoutPickerButtons(
+  items: InlineKeyboardButton[],
+  footerButton: InlineKeyboardButton
+): InlineKeyboardButton[][] {
+  const totalCount = items.length + 1;
+  // Rule: 3 or 4 buttons total always stack vertically; also stack vertically if any label is long
+  const stackAll =
+    totalCount <= 4 || items.some((b) => b.text.length > SHORT_PAIR_MAX_LEN);
+
+  const rows: InlineKeyboardButton[][] = [];
+  if (stackAll) {
+    for (const item of items) rows.push([item]);
+  } else {
+    for (let i = 0; i < items.length; i += 2) {
+      rows.push(items.slice(i, i + 2));
+    }
+  }
+  rows.push([footerButton]);
+  return rows;
+}
+
+// 4 buttons -> strictly vertical
+export function dashboardKeyboard(activeEventsCount: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [
-        { text: "Refresh", callback_data: CB.DASH_REF },
-        { text: "This Month Log", callback_data: CB.DASH_MONTH },
-      ],
-      [
-        { text: `Active Trips (${activeTripsCount})`, callback_data: CB.DASH_TRIPS },
-        { text: "Export CSV", callback_data: CB.DASH_CSV },
-      ],
+      [{ text: "Refresh", callback_data: CB.DASH_REF }],
+      [{ text: "This Month Log", callback_data: CB.DASH_MONTH }],
+      [{ text: `Active Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS }],
+      [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
     ],
   };
 }
 
+// 3 buttons -> strictly vertical
 export function periodSummaryKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [
-        { text: "This Week", callback_data: CB.VIEW_WEEK },
-        { text: "This Month", callback_data: CB.VIEW_MONTH },
-        { text: "Export CSV", callback_data: CB.DASH_CSV },
-      ],
+      [{ text: "This Week", callback_data: CB.VIEW_WEEK }],
+      [{ text: "This Month", callback_data: CB.VIEW_MONTH }],
+      [{ text: "Export CSV", callback_data: CB.DASH_CSV }],
     ],
   };
 }
 
+// 3 or 4 buttons -> strictly vertical
 export function personalSlipKeyboard(
   txId: string,
   method: PaymentMethod,
   receiptUrl?: string | null
 ): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
-    [
-      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
-      { text: `Method: ${method} ↻`, callback_data: `${CB.TX_METHOD}${txId}` },
-      { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
-    ],
+    [{ text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` }],
+    [{ text: `Method: ${method} ↻`, callback_data: `${CB.TX_METHOD}${txId}` }],
+    [{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }],
   ];
   if (receiptUrl) {
     rows.push([{ text: "View Receipt ↗", url: receiptUrl }]);
@@ -60,6 +100,8 @@ export function personalSlipKeyboard(
   return { inline_keyboard: rows };
 }
 
+// 4 buttons (Kitty non-pending without receipt) -> strictly vertical
+// 5+ buttons -> full-width dynamic toggles, compact short secondary pair, clear vertical primary/destructive rows
 export function tripSlipOwnerKeyboard(params: {
   txId: string;
   payerLabel: string;
@@ -70,33 +112,47 @@ export function tripSlipOwnerKeyboard(params: {
 }): InlineKeyboardMarkup {
   const { txId, payerLabel, paymentSource, paymentMethod, receiptUrl, pendingApproval } = params;
   const sourceLabel =
-    paymentSource === "KITTY"
-      ? `Kitty (${paymentMethod})`
-      : "Pocket";
+    paymentSource === "KITTY" ? `Kitty (${paymentMethod})` : "Pocket";
 
-  const topRow: InlineKeyboardButton[] = [];
-  if (paymentSource === "PERSONAL") {
-    topRow.push({ text: `Payer: ${payerLabel} ↻`, callback_data: `${CB.TX_PAYER_CYC}${txId}` });
+  const hasPayerToggle = paymentSource === "PERSONAL";
+  const hasReceipt = Boolean(receiptUrl);
+  const totalButtons =
+    (hasPayerToggle ? 1 : 0) +
+    1 + // Source
+    2 + // Category + Split Details
+    (pendingApproval ? 2 : 1) + // Confirm & Reject vs Undo
+    (hasReceipt ? 1 : 0);
+
+  if (totalButtons <= 4) {
+    const rows: InlineKeyboardButton[][] = [];
+    if (hasPayerToggle) {
+      rows.push([{ text: `Payer: ${payerLabel} ↻`, callback_data: `${CB.TX_PAYER_CYC}${txId}` }]);
+    }
+    rows.push([{ text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` }]);
+    rows.push([{ text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` }]);
+    rows.push([{ text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` }]);
+    if (!pendingApproval) {
+      rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
+    }
+    return { inline_keyboard: rows };
   }
-  topRow.push({ text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` });
 
-  const rows: InlineKeyboardButton[][] = [topRow];
+  const rows: InlineKeyboardButton[][] = [];
+  if (hasPayerToggle) {
+    rows.push([{ text: `Payer: ${payerLabel} ↻`, callback_data: `${CB.TX_PAYER_CYC}${txId}` }]);
+  }
+  rows.push([{ text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` }]);
+
+  rows.push([
+    { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
+    { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
+  ]);
 
   if (pendingApproval) {
-    rows.push([
-      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
-      { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
-    ]);
-    rows.push([
-      { text: "Confirm & Publish", callback_data: `${CB.TX_APPROVE}${txId}` },
-      { text: "Reject", callback_data: `${CB.TX_REJECT}${txId}` },
-    ]);
+    rows.push([{ text: "Confirm & Publish", callback_data: `${CB.TX_APPROVE}${txId}` }]);
+    rows.push([{ text: "Reject", callback_data: `${CB.TX_REJECT}${txId}` }]);
   } else {
-    rows.push([
-      { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
-      { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
-      { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
-    ]);
+    rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
   }
 
   if (receiptUrl) {
@@ -105,24 +161,26 @@ export function tripSlipOwnerKeyboard(params: {
   return { inline_keyboard: rows };
 }
 
+// 1 button or 2 short buttons side-by-side
 export function tripSlipMirrorKeyboard(params: {
   txId: string;
   hasReceipt: boolean;
   mirrorReceiptUrl?: string | null;
 }): InlineKeyboardMarkup {
-  const row: InlineKeyboardButton[] = [
-    { text: "Split Details", callback_data: `${CB.TX_SPLIT}${params.txId}` },
-  ];
-  if (params.hasReceipt) {
-    if (params.mirrorReceiptUrl) {
-      row.push({ text: "View Receipt ↗", url: params.mirrorReceiptUrl });
-    } else {
-      row.push({ text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` });
-    }
+  const splitBtn: InlineKeyboardButton = {
+    text: "Split Details",
+    callback_data: `${CB.TX_SPLIT}${params.txId}`,
+  };
+  if (!params.hasReceipt) {
+    return { inline_keyboard: [[splitBtn]] };
   }
-  return { inline_keyboard: [row] };
+  const receiptBtn: InlineKeyboardButton = params.mirrorReceiptUrl
+    ? { text: "View Receipt ↗", url: params.mirrorReceiptUrl }
+    : { text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` };
+  return { inline_keyboard: layoutTwoButtons(splitBtn, receiptBtn) };
 }
 
+// 9 short categories (3x3 grid) + full-width Back
 export function categoryPickerKeyboard(txId: string): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [];
   for (let i = 0; i < CATEGORIES.length; i += 3) {
@@ -138,27 +196,25 @@ export function categoryPickerKeyboard(txId: string): InlineKeyboardMarkup {
 }
 
 export function payerPickerKeyboard(txId: string, participants: ParticipantRecord[]): InlineKeyboardMarkup {
-  const rows: InlineKeyboardButton[][] = [];
-  for (let i = 0; i < participants.length; i += 2) {
-    rows.push(
-      participants.slice(i, i + 2).map((p) => ({
-        text: p.display_name,
-        callback_data: `${CB.TX_PAYER_SET}${txId}:${p.id}`,
-      }))
-    );
-  }
-  rows.push([{ text: "← Back", callback_data: `${CB.TX_CAT_BACK}${txId}` }]);
-  return { inline_keyboard: rows };
+  const items: InlineKeyboardButton[] = participants.map((p) => ({
+    text: p.display_name,
+    callback_data: `${CB.TX_PAYER_SET}${txId}:${p.id}`,
+  }));
+  return {
+    inline_keyboard: layoutPickerButtons(items, {
+      text: "← Back",
+      callback_data: `${CB.TX_CAT_BACK}${txId}`,
+    }),
+  };
 }
 
+// 2 short buttons side-by-side
 export function depositOwnerKeyboard(depId: string, method: KittyMethod): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [
-      [
-        { text: `Method: ${method} ↻`, callback_data: `${CB.DEP_METHOD}${depId}` },
-        { text: "Undo", callback_data: `${CB.DEP_UNDO}${depId}` },
-      ],
-    ],
+    inline_keyboard: layoutTwoButtons(
+      { text: `Method: ${method} ↻`, callback_data: `${CB.DEP_METHOD}${depId}` },
+      { text: "Undo", callback_data: `${CB.DEP_UNDO}${depId}` }
+    ),
   };
 }
 
@@ -188,6 +244,7 @@ export function auditRestoreKeyboard(refType: "TX" | "DEP" | "SWP" | "ADJ", refI
   };
 }
 
+// 3 buttons -> strictly vertical
 export function expenseShortfallKeyboard(params: {
   token: string;
   shortfallPaise: number;
@@ -204,12 +261,14 @@ export function expenseShortfallKeyboard(params: {
   };
 }
 
+// 2 long buttons -> strictly vertical
 export function swapShortfallKeyboard(token: string, deficitPaise: number, method: KittyMethod): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [
-      [{ text: `Log ${formatINR(deficitPaise)} ${method} Deposit`, callback_data: `${CB.SF_DEP_PICK}${token}` }],
-      [{ text: "Keep Temporary Deficit", callback_data: `${CB.SF_KEEP}${token}` }],
-    ],
+    inline_keyboard: layoutTwoButtons(
+      { text: `Log ${formatINR(deficitPaise)} ${method} Deposit`, callback_data: `${CB.SF_DEP_PICK}${token}` },
+      { text: "Keep Temporary Deficit", callback_data: `${CB.SF_KEEP}${token}` },
+      true
+    ),
   };
 }
 
@@ -219,19 +278,19 @@ export function shortfallMemberPickerKeyboard(
   forDeposit: boolean
 ): InlineKeyboardMarkup {
   const prefix = forDeposit ? CB.SF_DEP_EXEC : CB.SF_SPLIT;
-  const rows: InlineKeyboardButton[][] = [];
-  for (let i = 0; i < participants.length; i += 2) {
-    rows.push(
-      participants.slice(i, i + 2).map((p) => ({
-        text: p.display_name,
-        callback_data: `${prefix}${token}:${p.id}`,
-      }))
-    );
-  }
-  rows.push([{ text: "Cancel", callback_data: `${CB.SF_KEEP}${token}` }]);
-  return { inline_keyboard: rows };
+  const items: InlineKeyboardButton[] = participants.map((p) => ({
+    text: p.display_name,
+    callback_data: `${prefix}${token}:${p.id}`,
+  }));
+  return {
+    inline_keyboard: layoutPickerButtons(items, {
+      text: "Cancel",
+      callback_data: `${CB.SF_KEEP}${token}`,
+    }),
+  };
 }
 
+// Confirmation / destructive pair -> always vertical
 export function confirmKeyboard(token: string, confirmLabel = "Confirm"): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -243,42 +302,51 @@ export function confirmKeyboard(token: string, confirmLabel = "Confirm"): Inline
 
 export function undoWipeKeyboard(eventId: number): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "Restore Trip", callback_data: `${CB.UNDO_WIPE}${eventId}` }]],
+    inline_keyboard: [[{ text: "Restore Event", callback_data: `${CB.UNDO_WIPE}${eventId}` }]],
   };
 }
 
-// 3-Level Trip Navigation (Pool <-> Settlement <-> Transfer Detail)
+// 3-Level Event Navigation (Pool <-> Settlement <-> Transfer Detail)
+// 3 buttons -> strictly vertical
 export function poolStatusKeyboard(eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [{ text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
-      [
-        { text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` },
-        { text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` },
-      ],
+      [{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
+      [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }],
     ],
   };
 }
 
+// 3-4 buttons total (0 or 1 transfer) -> strictly vertical; 5+ buttons -> short Refresh | Back pair at bottom
 export function settlementOverviewKeyboard(
   eventId: number,
   transfers: SettlementRecord[]
 ): InlineKeyboardMarkup {
-  const rows: InlineKeyboardButton[][] = transfers.slice(0, 12).map((t) => [
+  const visibleTransfers = transfers.slice(0, 12);
+  const rows: InlineKeyboardButton[][] = visibleTransfers.map((t) => [
     {
       text: `${t.from_label} → ${t.to_label} · ${formatINR(t.amount_paise)}`,
       callback_data: `${CB.NAV_SPLIT}${t.id}`,
     },
   ]);
 
+  const totalButtons = visibleTransfers.length + 3;
   rows.push([{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }]);
-  rows.push([
-    { text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` },
-    { text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` },
-  ]);
+
+  if (totalButtons <= 4) {
+    rows.push([{ text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` }]);
+    rows.push([{ text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` }]);
+  } else {
+    rows.push([
+      { text: "Refresh", callback_data: `${CB.REF_SETTLE}${eventId}` },
+      { text: "← Back", callback_data: `${CB.NAV_POOL}${eventId}` },
+    ]);
+  }
   return { inline_keyboard: rows };
 }
 
+// 1 or 3 buttons -> strictly vertical
 export function splitDetailUnpaidKeyboard(params: {
   settlementId: string;
   eventId: number;
@@ -296,30 +364,38 @@ export function splitDetailUnpaidKeyboard(params: {
   return { inline_keyboard: rows };
 }
 
+// 1 button or 2 short buttons ("Undo" + "← Back") side-by-side
 export function splitDetailClearedKeyboard(params: {
   settlementId: string;
   eventId: number;
   includeBack: boolean;
   isOwnerContext: boolean;
 }): InlineKeyboardMarkup {
+  const undoBtn: InlineKeyboardButton = {
+    text: "Undo",
+    callback_data: `${CB.UNDO_SET}${params.settlementId}`,
+  };
+  const backBtn: InlineKeyboardButton = {
+    text: "← Back",
+    callback_data: `${CB.NAV_SETTLE}${params.eventId}`,
+  };
+  if (params.isOwnerContext && params.includeBack) {
+    return { inline_keyboard: layoutTwoButtons(undoBtn, backBtn) };
+  }
   const rows: InlineKeyboardButton[][] = [];
-  if (params.isOwnerContext) {
-    rows.push([{ text: "Undo", callback_data: `${CB.UNDO_SET}${params.settlementId}` }]);
-  }
-  if (params.includeBack) {
-    rows.push([{ text: "← Back", callback_data: `${CB.NAV_SETTLE}${params.eventId}` }]);
-  }
+  if (params.isOwnerContext) rows.push([undoBtn]);
+  if (params.includeBack) rows.push([backBtn]);
   return { inline_keyboard: rows };
 }
 
 export function tripReportKeyboard(eventId: number, includeCsv: boolean): InlineKeyboardMarkup {
   if (!includeCsv) return { inline_keyboard: [] };
   return {
-    inline_keyboard: [[{ text: "Export Trip CSV", callback_data: `${CB.TRIP_CSV}${eventId}` }]],
+    inline_keyboard: [[{ text: "Export Event CSV", callback_data: `${CB.TRIP_CSV}${eventId}` }]],
   };
 }
 
-// Mirror Pairing (M37) & Active Control (M37B)
+// Mirror Pairing (M37) & Active Control (M37B) — 2-3 buttons -> strictly vertical
 export function mirrorPairingKeyboard(params: {
   token: string;
   mode: MirrorMode;
@@ -333,7 +409,7 @@ export function mirrorPairingKeyboard(params: {
   if (params.botUsername) {
     rows.push([
       {
-        text: "Select Group",
+        text: "Select Event Group",
         url: `https://t.me/${params.botUsername}?startgroup=m_${shortCode}`,
       },
     ]);
@@ -353,14 +429,12 @@ export function mirrorActiveKeyboard(eventId: number, mode: MirrorMode): InlineK
   };
 }
 
-// Receipts (M41, M42, M27)
+// Receipts (M41, M42, M27) — 2 buttons with long primary & destructive reject -> vertical
 export function receiptVerifyKeyboard(token: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [
-        { text: "Approve & Archive", callback_data: `${CB.RCPT_APPROVE}${token}` },
-        { text: "Reject", callback_data: `${CB.RCPT_REJECT}${token}` },
-      ],
+      [{ text: "Approve & Archive", callback_data: `${CB.RCPT_APPROVE}${token}` }],
+      [{ text: "Reject", callback_data: `${CB.RCPT_REJECT}${token}` }],
     ],
   };
 }
@@ -377,14 +451,12 @@ export function receiptJumpKeyboard(url: string): InlineKeyboardMarkup {
   };
 }
 
-// Topic Onboarding, Tone, Reminders
+// Topic Onboarding (3 buttons -> vertical), Topic Closed (2 long buttons -> vertical), Tone (3 -> vertical), Reminders (3 -> vertical)
 export function topicOnboardingKeyboard(threadId: number, eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [
-        { text: "Set ₹10k Cap", callback_data: `${CB.EVT_CAP}${threadId}:1000000` },
-        { text: "Trip Status", callback_data: `${CB.NAV_POOL}${eventId}` },
-      ],
+      [{ text: "Set ₹10k Cap", callback_data: `${CB.EVT_CAP}${threadId}:1000000` }],
+      [{ text: "Event Status", callback_data: `${CB.NAV_POOL}${eventId}` }],
       [{ text: "Disconnect Topic", callback_data: `${CB.EVT_UNTRACK}${threadId}` }],
     ],
   };
@@ -411,6 +483,7 @@ export function toneSelectorKeyboard(activeTone: Tone): InlineKeyboardMarkup {
   };
 }
 
+// 3 buttons -> strictly vertical
 export function splitReminderKeyboard(
   settlementId: string,
   eventId: number,
@@ -420,10 +493,8 @@ export function splitReminderKeyboard(
   return {
     inline_keyboard: [
       [{ text: `Mark Paid · ${formatINR(amountPaise)}`, callback_data: `${CB.PAY}${settlementId}` }],
-      [
-        { text: `Mute ${eventTag}`, callback_data: `${CB.OPT_MUTE}${eventId}` },
-        { text: "Mute All", callback_data: CB.OPT_OFF },
-      ],
+      [{ text: `Mute ${eventTag}`, callback_data: `${CB.OPT_MUTE}${eventId}` }],
+      [{ text: "Mute All", callback_data: CB.OPT_OFF }],
     ],
   };
 }

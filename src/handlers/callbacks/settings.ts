@@ -98,8 +98,8 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     const active = await events.listActive();
     const text =
       active.length > 0
-        ? `<b>Active Trips (${active.length})</b>\n<blockquote>${active.map((e) => `• <code>${escapeHTML(e.tag)}</code> — Cap: <code>${escapeHTML(formatINR(e.target_budget_paise))}</code>`).join("\n")}</blockquote>`
-        : `<i>No active trips. Create any #Topic to start one.</i>`;
+        ? `<b>Active Events (${active.length})</b>\n<blockquote>${active.map((e) => `• <code>${escapeHTML(e.tag)}</code> — Cap: <code>${escapeHTML(formatINR(e.target_budget_paise))}</code>`).join("\n")}</blockquote>`
+        : `<i>No active events. Create any #Topic to start one.</i>`;
     await tg.answerCallbackQuery(cq.id);
     await tg.sendMessage({
       chat_id: msg.chat.id,
@@ -167,7 +167,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         text: cardText,
         reply_markup: adjustmentOwnerKeyboard(adj.id),
       });
-      await tg.answerCallbackQuery(cq.id, "Trip cap updated");
+      await tg.answerCallbackQuery(cq.id, "Event cap updated");
       const mirror = await mirrors.getByEventId(payload.eventId);
       ctx.waitUntil(
         (async () => {
@@ -202,7 +202,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         text: renderWipedEventCard(payload.eventTag),
         reply_markup: undoWipeKeyboard(payload.eventId),
       });
-      await tg.answerCallbackQuery(cq.id, "Trip archived");
+      await tg.answerCallbackQuery(cq.id, "Event archived");
       ctx.waitUntil(
         Promise.all([
           unlinked ? tg.leaveChat(unlinked.mirror_chat_id) : Promise.resolve(),
@@ -216,7 +216,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
             actorLabel,
             refType: "EVENT",
             refId: String(payload.eventId),
-            details: `archived trip ${payload.eventTag}`,
+            details: `archived event ${payload.eventTag}`,
           }),
         ])
       );
@@ -259,17 +259,17 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     const eventId = Number.parseInt(data.slice(CB.UNDO_WIPE.length), 10);
     const evt = await events.getById(eventId, true);
     if (!evt) {
-      await tg.answerCallbackQuery(cq.id, "Trip not found.", true);
+      await tg.answerCallbackQuery(cq.id, "Event not found.", true);
       return true;
     }
     await events.setStatus(evt.id, "ACTIVE");
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
-      text: `<b>Trip Restored</b> · <code>${escapeHTML(evt.tag)}</code>\n<i>${voiceLine(ws.tone, "undo_wipe")}</i>`,
+      text: `<b>Event Restored</b> · <code>${escapeHTML(evt.tag)}</code>\n<i>${voiceLine(ws.tone, "undo_wipe")}</i>`,
       reply_markup: { inline_keyboard: [] },
     });
-    await tg.answerCallbackQuery(cq.id, "Trip restored");
+    await tg.answerCallbackQuery(cq.id, "Event restored");
     ctx.waitUntil(
       Promise.all([
         refreshPinnedDashboard(env, tg, ws),
@@ -282,7 +282,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
           actorLabel,
           refType: "EVENT",
           refId: String(evt.id),
-          details: `restored archived trip ${evt.tag}`,
+          details: `restored archived event ${evt.tag}`,
         }),
       ])
     );
@@ -356,7 +356,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
   if (data.startsWith(CB.OPT_MUTE)) {
     const eventId = Number.parseInt(data.slice(CB.OPT_MUTE.length), 10);
     await events.setEventMuteReminders(eventId, actor.id, true);
-    await tg.answerCallbackQuery(cq.id, "Muted split nudges for this trip.", true);
+    await tg.answerCallbackQuery(cq.id, "Muted split nudges for this event.", true);
     return true;
   }
 

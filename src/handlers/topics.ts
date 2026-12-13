@@ -51,7 +51,7 @@ export async function handleForumTopicLifecycle(
           actorLabel: handle,
           refType: "EVENT",
           refId: String(event.id),
-          details: `created trip ${event.tag} (thread ${threadId})`,
+          details: `created event ${event.tag} (thread ${threadId})`,
         }),
         refreshPinnedDashboard(env, tg, ws),
       ])
