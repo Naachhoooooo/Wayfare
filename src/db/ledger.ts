@@ -226,7 +226,11 @@ export class LedgerRepo {
     const row = await this.db
       .prepare(
         `UPDATE transactions
-         SET payment_method = CASE WHEN payment_method = 'UPI' THEN 'CASH' ELSE 'UPI' END
+         SET payment_method = CASE
+           WHEN payment_method = 'UPI' THEN 'CASH'
+           WHEN payment_method = 'CASH' THEN 'CARD'
+           ELSE 'UPI'
+         END
          WHERE id = ? AND is_personal = 1
          RETURNING payment_method`
       )

@@ -1,4 +1,5 @@
 import { ReminderCadenceHours, WorkspaceConfig } from "../types/domain";
+import { ensureColumns } from "./schema";
 
 const ensuredWorkspaceDbs = new WeakSet<D1Database>();
 
@@ -30,37 +31,13 @@ export class WorkspaceRepo {
 
   async ensurePinColumns(): Promise<void> {
     if (ensuredWorkspaceDbs.has(this.db)) return;
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(workspace_config)")
-        .all<{ name: string }>();
-      const cols = new Set(results.map((r) => r.name));
-      if (!cols.has("dm_chat_id")) {
-        await this.db.prepare("ALTER TABLE workspace_config ADD COLUMN dm_chat_id TEXT").run();
-      }
-      if (!cols.has("dm_dashboard_message_id")) {
-        await this.db
-          .prepare("ALTER TABLE workspace_config ADD COLUMN dm_dashboard_message_id INTEGER")
-          .run();
-      }
-      if (!cols.has("reminder_cadence_hours")) {
-        await this.db
-          .prepare("ALTER TABLE workspace_config ADD COLUMN reminder_cadence_hours INTEGER NOT NULL DEFAULT 72")
-          .run();
-      }
-      if (!cols.has("iou_reminders_enabled")) {
-        await this.db
-          .prepare("ALTER TABLE workspace_config ADD COLUMN iou_reminders_enabled INTEGER NOT NULL DEFAULT 1")
-          .run();
-      }
-      if (!cols.has("reminders_settings_message_id")) {
-        await this.db
-          .prepare("ALTER TABLE workspace_config ADD COLUMN reminders_settings_message_id INTEGER")
-          .run();
-      }
-    } catch {
-      // Ignore if column already added concurrently
-    }
+    await ensureColumns(this.db, "workspace_config", [
+      { name: "dm_chat_id", definition: "TEXT" },
+      { name: "dm_dashboard_message_id", definition: "INTEGER" },
+      { name: "reminder_cadence_hours", definition: "INTEGER NOT NULL DEFAULT 72" },
+      { name: "iou_reminders_enabled", definition: "INTEGER NOT NULL DEFAULT 1" },
+      { name: "reminders_settings_message_id", definition: "INTEGER" },
+    ]);
     ensuredWorkspaceDbs.add(this.db);
   }
 

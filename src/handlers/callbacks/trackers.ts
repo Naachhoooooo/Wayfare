@@ -123,6 +123,8 @@ export async function handleTrackerCallbacks(params: {
     const markup = list.length > 0 ? trackersOverviewKeyboard(list) : undefined;
     if (msg) {
       const fromDashboardOrStart =
+        msg.message_id === ws.dashboard_message_id ||
+        msg.message_id === ws.dm_dashboard_message_id ||
         (msg.text || "").includes("Wayfare") ||
         (msg.text || "").includes("Personal Ledger") ||
         (msg.text || "").includes("Monthly Ledger") ||

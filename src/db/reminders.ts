@@ -1,4 +1,5 @@
 import { REMINDER_COOLDOWN_HOURS } from "../config/constants";
+import { ensureColumns } from "./schema";
 
 export interface EligibleSplitReminder {
   settlement_id: string;
@@ -33,23 +34,11 @@ export class RemindersRepo {
 
   async ensureColumns(): Promise<void> {
     if (ensuredReminderDbs.has(this.db)) return;
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(reminders)")
-        .all<{ name: string }>();
-      const cols = new Set(results.map((r) => r.name));
-      if (!cols.has("iou_id")) {
-        await this.db.prepare("ALTER TABLE reminders ADD COLUMN iou_id TEXT").run();
-      }
-      if (!cols.has("snoozed_until")) {
-        await this.db.prepare("ALTER TABLE reminders ADD COLUMN snoozed_until DATETIME").run();
-      }
-      if (!cols.has("last_reminded_at")) {
-        await this.db.prepare("ALTER TABLE reminders ADD COLUMN last_reminded_at DATETIME").run();
-      }
-    } catch {
-      // Ignore concurrent column add
-    }
+    await ensureColumns(this.db, "reminders", [
+      { name: "iou_id", definition: "TEXT" },
+      { name: "snoozed_until", definition: "DATETIME" },
+      { name: "last_reminded_at", definition: "DATETIME" },
+    ]);
     ensuredReminderDbs.add(this.db);
   }
 

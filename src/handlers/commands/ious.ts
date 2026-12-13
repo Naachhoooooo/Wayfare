@@ -232,7 +232,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
 
       ctx.waitUntil(
         Promise.all([
-          ...res.updatedIds.map((id) => reminders.clearByIouId(id)),
+          ...res.settledIds.map((id) => reminders.clearByIouId(id)),
           refreshPinnedDashboard(env, tg, ws),
           logAuditEvent({
             env,

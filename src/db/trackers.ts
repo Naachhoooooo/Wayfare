@@ -7,6 +7,7 @@ import {
   TrackerEntryRecord,
   TrackerSummary,
 } from "../types/domain";
+import { ensureColumns } from "./schema";
 
 const ensuredTrackerDbs = new WeakSet<D1Database>();
 
@@ -48,21 +49,14 @@ export class TrackersRepo {
       ),
     ]);
 
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(transactions)")
-        .all<{ name: string }>();
-      if (!results.some((r) => r.name === "tracker_id")) {
-        await this.db
-          .prepare("ALTER TABLE transactions ADD COLUMN tracker_id INTEGER REFERENCES personal_trackers(id) ON DELETE SET NULL")
-          .run();
-      }
-      await this.db
-        .prepare("CREATE INDEX IF NOT EXISTS idx_tx_tracker ON transactions(tracker_id, is_active, expense_date DESC)")
-        .run();
-    } catch {
-      // Ignore concurrent column creation
-    }
+    await ensureColumns(this.db, "transactions", [
+      { name: "tracker_id", definition: "INTEGER" },
+    ]);
+    await this.db
+      .prepare(
+        "CREATE INDEX IF NOT EXISTS idx_tx_tracker ON transactions(tracker_id, is_active, expense_date DESC)"
+      )
+      .run();
 
     ensuredTrackerDbs.add(this.db);
   }

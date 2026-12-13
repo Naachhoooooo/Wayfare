@@ -515,7 +515,9 @@ export async function handleSettingsAndDashboardCallbacks(params: {
 
   // Dashboard buttons
   if (data === CB.DASH_REF) {
-    await refreshPinnedDashboard(env, tg, ws);
+    await refreshPinnedDashboard(env, tg, ws, {
+      dmChatId: msg.chat.type === "private" ? String(msg.chat.id) : undefined,
+    });
     await tg.answerCallbackQuery(cq.id, "Dashboard refreshed");
     return true;
   }
@@ -546,7 +548,8 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     if (data === CB.DASH_MONTH) {
       await tg.sendMessage({
         chat_id: msg.chat.id,
-        message_thread_id: ws.topic_personal ?? msg.message_thread_id,
+        message_thread_id:
+          msg.chat.type === "private" ? undefined : (ws.topic_personal ?? msg.message_thread_id),
         text,
         reply_markup: periodSummaryKeyboard(),
         silent: true,
@@ -616,7 +619,8 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     const total = rows.reduce((a, r) => a + (r.owner_share_paise ?? r.amount_paise), 0);
     await tg.sendTextFile({
       chat_id: msg.chat.id,
-      message_thread_id: ws.topic_personal ?? msg.message_thread_id,
+      message_thread_id:
+        msg.chat.type === "private" ? undefined : (ws.topic_personal ?? msg.message_thread_id),
       filename: `wayfare-personal-${ym}.csv`,
       content: buildPersonalCsv(rows),
       caption: renderCsvExportCaption({
@@ -803,9 +807,15 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     const [threadStr, budgetStr] = data.slice(CB.EVT_CAP.length).split(":");
     const threadId = Number.parseInt(threadStr, 10);
     const budgetPaise = Number.parseInt(budgetStr, 10);
-    if (!Number.isInteger(threadId) || !Number.isSafeInteger(budgetPaise) || budgetPaise <= 0) return true;
+    if (!Number.isInteger(threadId) || !Number.isSafeInteger(budgetPaise) || budgetPaise <= 0) {
+      await tg.answerCallbackQuery(cq.id, "Invalid budget amount.", true);
+      return true;
+    }
     const evt = await events.getByThreadId(threadId);
-    if (!evt) return true;
+    if (!evt) {
+      await tg.answerCallbackQuery(cq.id, "Event not found.", true);
+      return true;
+    }
 
     const adj = await ledger.applyBudgetAdjustment(evt.id, budgetPaise);
     const members = await events.listActiveParticipants(evt.id);

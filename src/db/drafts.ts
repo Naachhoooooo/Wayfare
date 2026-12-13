@@ -1,10 +1,11 @@
 // Stateless Cloudflare Workers Interactive Transaction Drafts Repository
 // Stores active 3-step recording sessions (Amount -> Purpose -> Payment Method) in D1
-// with a 10-minute TTL and once-per-isolate schema guard for zero-downtime upgrades.
+// with a 30-minute TTL and once-per-isolate schema guard for zero-downtime upgrades.
 
 import { DRAFT_TTL_SECONDS } from "../config/constants";
 import { Category, DraftScope, DraftStep, PaymentMethod, PaymentSource, TxDraftRecord } from "../types/domain";
 import { generateShortId } from "./client";
+import { ensureColumns } from "./schema";
 
 const ensuredDbs = new WeakSet<D1Database>();
 
@@ -21,7 +22,7 @@ export class DraftsRepo {
           thread_id INTEGER NOT NULL DEFAULT 0,
           actor_telegram_id INTEGER NOT NULL,
           scope TEXT NOT NULL CHECK (scope IN ('PERSONAL', 'EVENT')),
-          event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,
+          event_id INTEGER,
           tracker_id INTEGER,
           step TEXT NOT NULL CHECK (step IN ('AMOUNT', 'PURPOSE', 'METHOD')),
           amount_paise INTEGER,
@@ -44,16 +45,9 @@ export class DraftsRepo {
          ON tx_drafts(expires_at)`
       ),
     ]);
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(tx_drafts)")
-        .all<{ name: string }>();
-      if (!results.some((r) => r.name === "tracker_id")) {
-        await this.db.prepare("ALTER TABLE tx_drafts ADD COLUMN tracker_id INTEGER").run();
-      }
-    } catch {
-      // Ignore concurrent add
-    }
+    await ensureColumns(this.db, "tx_drafts", [
+      { name: "tracker_id", definition: "INTEGER" },
+    ]);
     ensuredDbs.add(this.db);
   }
 
@@ -255,6 +249,49 @@ export class DraftsRepo {
       )
       .bind(token, actorTelegramId, nowSec)
       .first<TxDraftRecord>();
+  }
+
+  // Restores a previously consumed draft if final persistence throws a transient error,
+  // so the user can retry tapping UPI / Cash / Card without losing their entry.
+  async restoreDraft(draft: TxDraftRecord): Promise<void> {
+    await this.ensureSchema();
+    const refreshedExpiry = Math.max(
+      draft.expires_at,
+      Math.floor(Date.now() / 1000) + DRAFT_TTL_SECONDS
+    );
+    await this.db.batch([
+      this.db
+        .prepare(
+          `DELETE FROM tx_drafts
+           WHERE chat_id = ? AND thread_id = ? AND actor_telegram_id = ?`
+        )
+        .bind(draft.chat_id, draft.thread_id, draft.actor_telegram_id),
+      this.db
+        .prepare(
+          `INSERT INTO tx_drafts (
+             token, chat_id, thread_id, actor_telegram_id, scope, event_id, tracker_id, step,
+             amount_paise, purpose, category, payment_source, payment_method,
+             draft_message_id, expires_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          draft.token,
+          draft.chat_id,
+          draft.thread_id,
+          draft.actor_telegram_id,
+          draft.scope,
+          draft.event_id ?? null,
+          draft.tracker_id ?? null,
+          draft.step,
+          draft.amount_paise ?? null,
+          draft.purpose ?? null,
+          draft.category ?? null,
+          draft.payment_source,
+          draft.payment_method,
+          draft.draft_message_id ?? null,
+          refreshedExpiry
+        ),
+    ]);
   }
 
   async deleteDraft(token: string, actorTelegramId?: number): Promise<void> {

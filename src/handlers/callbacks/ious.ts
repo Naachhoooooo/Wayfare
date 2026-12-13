@@ -24,6 +24,7 @@ import {
   renderIouRepaymentUndoneCard,
   renderOwedListCard,
 } from "../../ui/cards";
+import { escapeHTML } from "../../ui/html";
 import {
   individualIouKeyboard,
   iouClearedKeyboard,
@@ -393,7 +394,7 @@ export async function handleIouCallbacks(params: {
       return true;
     }
     if (msg) {
-      await tg.deleteMessage(msg.chat.id, msg.message_id);
+      await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Removed · ${escapeHTML(voided.id)}</i>`);
     }
     ctx.waitUntil(
       Promise.all([

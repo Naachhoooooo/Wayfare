@@ -22,6 +22,7 @@ import {
   remindersSettingsKeyboard,
   splitReminderKeyboard,
 } from "../ui/keyboards";
+import { getOwnerId } from "./security";
 import { TelegramClient } from "./telegram";
 
 export interface PeriodicRemindersOutcome {
@@ -54,9 +55,10 @@ export async function runPeriodicRemindersPass(params: {
   const ious = new IousRepo(env.DB);
   const users = new UsersRepo(env.DB);
 
+  const ownerTgId = getOwnerId(env);
   const owner =
     params.ownerActor ??
-    (await users.findByTelegramId(Number(env.OWNER_TELEGRAM_ID)));
+    (ownerTgId ? await users.findByTelegramId(ownerTgId) : null);
 
   const cadenceHours = ws.reminder_cadence_hours;
   const splitNudgesOn = owner ? owner.reminder_opt_in === 1 : true;

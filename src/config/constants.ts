@@ -1,6 +1,6 @@
 export const CONFIRM_TTL_SECONDS = 60;
 export const MIRROR_PAIR_TTL_SECONDS = 120;
-export const DRAFT_TTL_SECONDS = 600;             // 10m
+export const DRAFT_TTL_SECONDS = 1800;            // 30m
 export const RECEIPT_VERIFY_TTL_SECONDS = 86_400; // 24h
 export const UNDO_TTL_SECONDS = 86_400;           // 24h
 export const SHORTFALL_TTL_SECONDS = 3_600;       // 1h

@@ -1,4 +1,4 @@
-// Wayfare v3.12 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v3.12.1 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Personal Trackers + Live Event Groups
 
 import { claimUpdateId } from "./db/client";
@@ -34,7 +34,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.12 Online", { status: 200 });
+      return new Response("Wayfare v3.12.1 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -177,18 +177,18 @@ export default {
           actorId
         );
         if (staleDraft) {
-          ctx.waitUntil(
-            (async () => {
-              await draftsRepo.deleteDraft(staleDraft.token, actorId);
-              if (staleDraft.draft_message_id) {
-                await tg.safeEditReplyMarkup({
+          await draftsRepo.deleteDraft(staleDraft.token, actorId).catch(() => undefined);
+          if (staleDraft.draft_message_id) {
+            ctx.waitUntil(
+              tg
+                .safeEditReplyMarkup({
                   chat_id: chat.id,
                   message_id: staleDraft.draft_message_id,
                   reply_markup: { inline_keyboard: [] },
-                });
-              }
-            })().catch(() => undefined)
-          );
+                })
+                .catch(() => undefined)
+            );
+          }
         }
         return await handleCommand(msg, env, tg, ctx, ws, activeMirror);
       }
@@ -259,6 +259,11 @@ export default {
       return await handleExpenseMessage(msg, env, tg, ctx, ws);
     } catch (err) {
       console.error("Wayfare v3 unhandled error:", err);
+      if (update.callback_query?.id) {
+        await tg
+          .answerCallbackQuery(update.callback_query.id, "Something went wrong — please try again.", true)
+          .catch(() => undefined);
+      }
       return new Response("OK", { status: 200 });
     }
   },

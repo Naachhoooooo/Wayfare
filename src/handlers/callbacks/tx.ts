@@ -5,6 +5,7 @@ import { EventsRepo } from "../../db/events";
 import { IousRepo } from "../../db/ious";
 import { LedgerRepo, TxRecord } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
+import { TrackersRepo } from "../../db/trackers";
 import { formatINR } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
 import {
@@ -554,7 +555,10 @@ export async function handleTxCallbacks(params: {
 
   // Undo Transaction — Owner can undo any entry; Event Members can undo their own entries
   if (data.startsWith(CB.TX_UNDO)) {
-    if (!msg) return true;
+    if (!msg) {
+      await tg.answerCallbackQuery(cq.id);
+      return true;
+    }
     const txId = data.slice(CB.TX_UNDO.length);
     const tx = await ledger.getTransaction(txId);
     if (!tx || tx.is_active === 0) {
@@ -673,19 +677,25 @@ export async function handleTxCallbacks(params: {
     const tx = await ledger.getTransaction(txId);
     if (tx) {
       await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+      const tracker = tx.tracker_id
+        ? await new TrackersRepo(env.DB).getById(tx.tracker_id, true)
+        : null;
+      const shouldCheckMonthlyBudget = !tracker || tracker.include_in_monthly === 1;
       ctx.waitUntil(
         Promise.all([
           refreshPinnedDashboard(env, tg, ws),
           tx.event_id ? refreshEventPinnedDashboards(env, tg, ws, tx.event_id) : Promise.resolve(),
           tx.tracker_id ? refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id) : Promise.resolve(),
-          checkAndAlertCategoryBudget({
-            env,
-            tg,
-            ws,
-            ownerUserId: actor.id,
-            category: cat,
-            expenseDate: tx.expense_date,
-          }),
+          shouldCheckMonthlyBudget
+            ? checkAndAlertCategoryBudget({
+                env,
+                tg,
+                ws,
+                ownerUserId: actor.id,
+                category: cat,
+                expenseDate: tx.expense_date,
+              })
+            : Promise.resolve(),
           logAuditEvent({
             env,
             tg,
@@ -704,7 +714,7 @@ export async function handleTxCallbacks(params: {
     return true;
   }
 
-  // Personal Payment Method Toggle (UPI <-> CASH)
+  // Personal Payment Method Cycle (UPI -> CASH -> CARD -> UPI)
   if (data.startsWith(CB.TX_METHOD)) {
     const txId = data.slice(CB.TX_METHOD.length);
     const nextMethod = await ledger.togglePersonalPaymentMethod(txId);

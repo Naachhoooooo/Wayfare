@@ -4,6 +4,7 @@
 
 import { IouPersonSummary, IouRepaymentSnapshot, PaymentMethod, PersonalIouRecord } from "../types/domain";
 import { generateShortId } from "./client";
+import { ensureColumns } from "./schema";
 
 const ensuredDbs = new WeakSet<D1Database>();
 
@@ -69,20 +70,10 @@ export class IousRepo {
         `CREATE INDEX IF NOT EXISTS idx_ious_status_person ON personal_ious(status, person_key, created_at)`
       ),
     ]);
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(personal_ious)")
-        .all<{ name: string }>();
-      const cols = new Set(results.map((r) => r.name));
-      if (!cols.has("last_reminded_at")) {
-        await this.db.prepare("ALTER TABLE personal_ious ADD COLUMN last_reminded_at DATETIME").run();
-      }
-      if (!cols.has("snoozed_until")) {
-        await this.db.prepare("ALTER TABLE personal_ious ADD COLUMN snoozed_until DATETIME").run();
-      }
-    } catch {
-      // Ignore concurrent column add
-    }
+    await ensureColumns(this.db, "personal_ious", [
+      { name: "last_reminded_at", definition: "DATETIME" },
+      { name: "snoozed_until", definition: "DATETIME" },
+    ]);
     ensuredDbs.add(this.db);
   }
 
@@ -400,6 +391,7 @@ export class IousRepo {
     appliedPaise: number;
     settledCount: number;
     updatedIds: string[];
+    settledIds: string[];
     remainingForPersonPaise: number;
     snapshots: IouRepaymentSnapshot[];
   } | null> {
@@ -423,6 +415,7 @@ export class IousRepo {
     let totalApplied = 0;
     let settledCount = 0;
     const updatedIds: string[] = [];
+    const settledIds: string[] = [];
     const snapshots: IouRepaymentSnapshot[] = [];
     const stmts: D1PreparedStatement[] = [];
 
@@ -456,7 +449,10 @@ export class IousRepo {
 
       leftToApply -= applied;
       totalApplied += applied;
-      if (settled) settledCount += 1;
+      if (settled) {
+        settledCount += 1;
+        settledIds.push(iou.id);
+      }
       updatedIds.push(iou.id);
     }
 
@@ -471,6 +467,7 @@ export class IousRepo {
       appliedPaise: totalApplied,
       settledCount,
       updatedIds,
+      settledIds,
       remainingForPersonPaise,
       snapshots,
     };

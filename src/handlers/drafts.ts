@@ -207,13 +207,14 @@ export async function startTransactionDraft(params: {
 }
 
 async function editDraftCard(params: {
+  drafts: DraftsRepo;
   tg: TelegramClient;
   draft: TxDraftRecord;
   scopeLabel: string;
   isEventGroup: boolean;
   errorHint?: string;
 }): Promise<void> {
-  const { tg, draft, scopeLabel, isEventGroup, errorHint } = params;
+  const { drafts, tg, draft, scopeLabel, isEventGroup, errorHint } = params;
   const text = renderTxDraftCard({
     scopeLabel,
     step: draft.step,
@@ -235,13 +236,17 @@ async function editDraftCard(params: {
     if (edited.ok) return;
   }
 
-  await tg.sendMessage({
+  const sent = await tg.sendMessage({
     chat_id: draft.chat_id,
     message_thread_id: draft.thread_id > 0 ? draft.thread_id : undefined,
     text,
     reply_markup,
     silent: true,
   });
+  if (sent.ok && sent.result?.message_id) {
+    draft.draft_message_id = sent.result.message_id;
+    await drafts.setDraftMessageId(draft.token, sent.result.message_id).catch(() => undefined);
+  }
 }
 
 async function commitConsumedDraft(params: {
@@ -274,6 +279,9 @@ async function commitConsumedDraft(params: {
   } = params;
 
   const amountPaise = draft.amount_paise ?? 0;
+  if (amountPaise <= 0) {
+    return { ok: false, toast: "Please enter a valid amount first." };
+  }
   const description = (draft.purpose || "General Expense").trim();
   const category: Category =
     draft.category && isValidCategory(draft.category) ? draft.category : inferCategory(description);
@@ -744,6 +752,7 @@ export async function handleDraftTextReply(params: {
     const paise = parseRupeesToPaise(cleanedAmt);
     if (paise <= 0 || /^\d{10,}$/.test(cleanedAmt)) {
       await editDraftCard({
+        drafts,
         tg,
         draft,
         scopeLabel,
@@ -758,7 +767,7 @@ export async function handleDraftTextReply(params: {
       amountPaise: paise,
     });
     if (updated) {
-      await editDraftCard({ tg, draft: updated, scopeLabel, isEventGroup });
+      await editDraftCard({ drafts, tg, draft: updated, scopeLabel, isEventGroup });
     }
     return new Response("OK");
   }
@@ -768,6 +777,7 @@ export async function handleDraftTextReply(params: {
     const purpose = text.replace(/\s+/g, " ").slice(0, 120);
     if (!purpose) {
       await editDraftCard({
+        drafts,
         tg,
         draft,
         scopeLabel,
@@ -784,7 +794,7 @@ export async function handleDraftTextReply(params: {
       category,
     });
     if (updated) {
-      await editDraftCard({ tg, draft: updated, scopeLabel, isEventGroup });
+      await editDraftCard({ drafts, tg, draft: updated, scopeLabel, isEventGroup });
     }
     return new Response("OK");
   }
@@ -792,6 +802,21 @@ export async function handleDraftTextReply(params: {
   // Step 3: Payment Method (allow typing "upi", "cash", "card", "pool", "skip" or gently nudge button tap)
   const parsedMethod = parseMethodFromText(text, draft.scope);
   if (parsedMethod) {
+    if (!draft.amount_paise || draft.amount_paise <= 0) {
+      const reset = await drafts.updateDraft(draft.token, msg.from.id, { step: "AMOUNT" });
+      if (reset) {
+        await editDraftCard({
+          drafts,
+          tg,
+          draft: reset,
+          scopeLabel,
+          isEventGroup,
+          errorHint: "Please enter a valid amount first (e.g. 450).",
+        });
+      }
+      return new Response("OK");
+    }
+
     const consumed = await drafts.consumeDraft(draft.token, msg.from.id);
     if (!consumed) return new Response("OK");
 
@@ -800,23 +825,39 @@ export async function handleDraftTextReply(params: {
     const actorLabel = displayHandle(actor.username, actor.first_name);
     const ownerActor = isOwner(env, msg.from.id);
 
-    await commitConsumedDraft({
-      draft: consumed,
-      paymentSource: parsedMethod.paymentSource,
-      paymentMethod: parsedMethod.paymentMethod,
-      env,
-      tg,
-      ctx,
-      ws,
-      actor,
-      actorLabel,
-      ownerActor,
-      activeMirror,
-    });
+    try {
+      await commitConsumedDraft({
+        draft: consumed,
+        paymentSource: parsedMethod.paymentSource,
+        paymentMethod: parsedMethod.paymentMethod,
+        env,
+        tg,
+        ctx,
+        ws,
+        actor,
+        actorLabel,
+        ownerActor,
+        activeMirror,
+      });
+    } catch (err) {
+      console.error("Draft text commit failed, restoring draft:", err);
+      await drafts.restoreDraft(consumed).catch((restoreErr) => {
+        console.error("Failed to restore draft after text commit error:", restoreErr);
+      });
+      await editDraftCard({
+        drafts,
+        tg,
+        draft: consumed,
+        scopeLabel,
+        isEventGroup,
+        errorHint: "Could not save right now — please tap a payment method to try again.",
+      });
+    }
     return new Response("OK");
   }
 
   await editDraftCard({
+    drafts,
     tg,
     draft,
     scopeLabel,
@@ -1017,6 +1058,7 @@ export async function handleDraftCallbacks(params: {
     if (updated) {
       const { scopeLabel } = await resolveScopeLabel(env, updated);
       await editDraftCard({
+        drafts,
         tg,
         draft: updated,
         scopeLabel,
@@ -1053,6 +1095,7 @@ export async function handleDraftCallbacks(params: {
     if (updated) {
       const { scopeLabel } = await resolveScopeLabel(env, updated);
       await editDraftCard({
+        drafts,
         tg,
         draft: updated,
         scopeLabel,
@@ -1105,27 +1148,40 @@ export async function handleDraftCallbacks(params: {
       return true;
     }
 
+    if (!existing.amount_paise || existing.amount_paise <= 0) {
+      await tg.answerCallbackQuery(cq.id, "Please enter a valid amount first.", true);
+      return true;
+    }
+
     const consumed = await drafts.consumeDraft(token, cq.from.id);
     if (!consumed) {
       await tg.answerCallbackQuery(cq.id, "Already saved.", true);
       return true;
     }
 
-    const res = await commitConsumedDraft({
-      draft: consumed,
-      paymentSource: methodSpec.paymentSource,
-      paymentMethod: methodSpec.paymentMethod,
-      env,
-      tg,
-      ctx,
-      ws,
-      actor,
-      actorLabel,
-      ownerActor,
-      activeMirror,
-      fallbackMessageId: msg.message_id,
-    });
-    await tg.answerCallbackQuery(cq.id, res.toast, !res.ok);
+    try {
+      const res = await commitConsumedDraft({
+        draft: consumed,
+        paymentSource: methodSpec.paymentSource,
+        paymentMethod: methodSpec.paymentMethod,
+        env,
+        tg,
+        ctx,
+        ws,
+        actor,
+        actorLabel,
+        ownerActor,
+        activeMirror,
+        fallbackMessageId: msg.message_id,
+      });
+      await tg.answerCallbackQuery(cq.id, res.toast, !res.ok);
+    } catch (err) {
+      console.error("Draft callback commit failed, restoring draft:", err);
+      await drafts.restoreDraft(consumed).catch((restoreErr) => {
+        console.error("Failed to restore draft after callback commit error:", restoreErr);
+      });
+      await tg.answerCallbackQuery(cq.id, "Could not save right now — please tap again.", true);
+    }
     return true;
   }
 

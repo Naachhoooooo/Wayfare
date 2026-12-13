@@ -4,6 +4,26 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.1] - 2026-12-13
+
+### Fixed
+- **Guided Transaction Save (`[ UPI ]` / `[ Cash ]` / `[ Card ]` `"Draft expired"` Fix)**:
+  - Replaced silent `ALTER TABLE` blocks across all 7 runtime schema guards (`src/db/trackers.ts`, `src/db/drafts.ts`, `src/db/workspace.ts`, `src/db/reminders.ts`, `src/db/ious.ts`, `src/db/events.ts`, `src/db/mirrors.ts`) with a shared D1-safe `ensureColumns()` helper (`src/db/schema.ts`) that avoids inline `REFERENCES` in runtime `ALTER TABLE`, ignores only genuine `"duplicate column name"` races, and never poisons per-isolate `WeakSet` caches on GitHub auto-deployments.
+  - Added automatic draft restoration (`DraftsRepo.restoreDraft`) around `commitConsumedDraft()` plus pre-commit `amount_paise > 0` validation so any transient database error preserves the user's draft and prompts cleanly to retry instead of showing `"Draft expired or already saved."`
+  - Extended guided draft TTL from 10 minutes to 30 minutes (`DRAFT_TTL_SECONDS = 1800`), persisted fallback `draft_message_id` when in-place card edits fall back to sending a new message, and awaited stale-draft deletion synchronously before slash commands.
+- **Global Callback Error Boundary & Zero Hanging Spinners**:
+  - Added a top-level `try/catch` error boundary in `handleCallbackQuery()` and a webhook-level callback acknowledgment fallback in `src/index.ts`, plus explicit `answerCallbackQuery()` calls on every early-return guard in `tx.ts`, `settings.ts`, and `event.ts`.
+- **Private DM Dashboard Shortcuts (`This Month Log`, `Export CSV`, `Refresh`)**:
+  - Stripped Supergroup `topic_personal` `message_thread_id` when sending `This Month Log` and `Export CSV` inside Private DM chats, and passed `dmChatId` explicitly when tapping `Refresh` on the DM dashboard.
+- **Ledger, Tracker, IOU & Reminder Consistency**:
+  - Upgraded personal receipt `Method` toggle from 2-way (`UPI ↔ CASH`) to 3-way (`UPI → CASH → CARD → UPI`).
+  - Protected pinned Supergroup and DM dashboard message IDs when opening the `Trackers` overview.
+  - Skipped monthly category budget alerts when editing categories on excluded Personal Tracker entries (`include_in_monthly = 0`).
+  - Restricted partial `/repaid` reminder clearing to settled IOUs (`settledIds`) only, switched `CB.IOU_UNDO` to `tg.deleteOrRedact()` for >48h cards, ensured `event_seen_users` is created automatically at runtime, and switched reminder scheduling to `getOwnerId(env)`.
+
+### Added
+- Automated regression suite (`tests/drafts-and-reliability.test.ts`) verifying live pre-v3.12 D1 schema upgrades, guided `[ UPI ]` saving and automatic draft restoration on transient DB failures, global callback error boundaries, Private DM dashboard delivery, 3-way personal payment cycling, and IOU partial-repayment / >48h undo safety.
+
 ## [3.12.0] - 2026-12-13
 
 ### Added

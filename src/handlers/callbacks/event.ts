@@ -620,7 +620,10 @@ export async function handleEventCallbacks(params: {
 
   // Context-Aware Pool Shortfall Resolution — Owner Only
   if (data.startsWith(CB.SF_KEEP)) {
-    if (!ownerActor) return true;
+    if (!ownerActor) {
+      await tg.answerCallbackQuery(cq.id, "Owner only.", true);
+      return true;
+    }
     const token = data.slice(CB.SF_KEEP.length);
     await actions.deletePendingAction(token);
     await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Keeping temporary bucket deficit until deposit is logged.</i>`);
@@ -629,7 +632,10 @@ export async function handleEventCallbacks(params: {
   }
 
   if (data.startsWith(CB.SF_PICK) || data.startsWith(CB.SF_DEP_PICK)) {
-    if (!ownerActor) return true;
+    if (!ownerActor) {
+      await tg.answerCallbackQuery(cq.id, "Owner only.", true);
+      return true;
+    }
     const forDeposit = data.startsWith(CB.SF_DEP_PICK);
     const token = data.slice(forDeposit ? CB.SF_DEP_PICK.length : CB.SF_PICK.length);
     const pending = await actions.getPendingAction(token);
@@ -649,7 +655,10 @@ export async function handleEventCallbacks(params: {
   }
 
   if (data.startsWith(CB.SF_SPLIT)) {
-    if (!ownerActor) return true;
+    if (!ownerActor) {
+      await tg.answerCallbackQuery(cq.id, "Owner only.", true);
+      return true;
+    }
     const [token, pidStr] = data.slice(CB.SF_SPLIT.length).split(":");
     const pid = Number.parseInt(pidStr, 10);
     const pending = await actions.consumePendingAction(token, cq.from.id);
@@ -787,7 +796,10 @@ export async function handleEventCallbacks(params: {
   }
 
   if (data.startsWith(CB.SF_DEP_EXEC)) {
-    if (!ownerActor) return true;
+    if (!ownerActor) {
+      await tg.answerCallbackQuery(cq.id, "Owner only.", true);
+      return true;
+    }
     const [token, pidStr] = data.slice(CB.SF_DEP_EXEC.length).split(":");
     const pid = Number.parseInt(pidStr, 10);
     const pending = await actions.consumePendingAction(token, cq.from.id);
@@ -802,7 +814,10 @@ export async function handleEventCallbacks(params: {
     };
     const evt = await events.getById(payload.eventId);
     const member = await events.getParticipantById(pid);
-    if (!evt || !member) return true;
+    if (!evt || !member) {
+      await tg.answerCallbackQuery(cq.id, "Event or member unavailable.", true);
+      return true;
+    }
 
     const depId = await ledger.recordDeposit(evt.id, member.id, payload.method, payload.deficitPaise);
     const summary = await ledger.getPoolSummary(evt.id);

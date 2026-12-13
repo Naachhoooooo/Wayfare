@@ -1,4 +1,5 @@
 import { EventMirrorRecord, MirrorMode } from "../types/domain";
+import { ensureColumns } from "./schema";
 
 const ensuredMirrorDbs = new WeakSet<D1Database>();
 
@@ -7,16 +8,9 @@ export class MirrorsRepo {
 
   async ensureDashboardColumn(): Promise<void> {
     if (ensuredMirrorDbs.has(this.db)) return;
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(event_mirrors)")
-        .all<{ name: string }>();
-      if (!results.some((r) => r.name === "dashboard_message_id")) {
-        await this.db.prepare("ALTER TABLE event_mirrors ADD COLUMN dashboard_message_id INTEGER").run();
-      }
-    } catch {
-      // Ignore if column already exists
-    }
+    await ensureColumns(this.db, "event_mirrors", [
+      { name: "dashboard_message_id", definition: "INTEGER" },
+    ]);
     ensuredMirrorDbs.add(this.db);
   }
 

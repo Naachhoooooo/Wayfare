@@ -8,6 +8,7 @@ import {
 } from "../types/domain";
 import { displayHandle } from "../domain/money";
 import { escapeHTML } from "../ui/html";
+import { ensureColumns } from "./schema";
 import { UsersRepo } from "./users";
 
 export function normalizeAlias(raw: string): string {
@@ -33,16 +34,22 @@ export class EventsRepo {
 
   async ensureDashboardColumn(): Promise<void> {
     if (ensuredEventDbs.has(this.db)) return;
-    try {
-      const { results } = await this.db
-        .prepare("PRAGMA table_info(events)")
-        .all<{ name: string }>();
-      if (!results.some((r) => r.name === "dashboard_message_id")) {
-        await this.db.prepare("ALTER TABLE events ADD COLUMN dashboard_message_id INTEGER").run();
-      }
-    } catch {
-      // Ignore if column already exists
-    }
+    await ensureColumns(this.db, "events", [
+      { name: "dashboard_message_id", definition: "INTEGER" },
+    ]);
+    await this.db.batch([
+      this.db.prepare(
+        `CREATE TABLE IF NOT EXISTS event_seen_users (
+          event_id INTEGER NOT NULL,
+          user_id INTEGER NOT NULL,
+          last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (event_id, user_id)
+        )`
+      ),
+      this.db.prepare(
+        `CREATE INDEX IF NOT EXISTS idx_event_seen_users_event ON event_seen_users(event_id, last_seen_at DESC)`
+      ),
+    ]);
     ensuredEventDbs.add(this.db);
   }
 
@@ -504,6 +511,7 @@ export class EventsRepo {
 
   async recordSeenUser(eventId: number, userId: number): Promise<void> {
     try {
+      await this.ensureDashboardColumn();
       await this.db
         .prepare(
           `INSERT INTO event_seen_users (event_id, user_id, last_seen_at)
@@ -514,13 +522,14 @@ export class EventsRepo {
         .bind(eventId, userId)
         .run();
     } catch (err) {
-      // Gracefully tolerate pre-migration DBs until event_seen_users table is created
+      // Gracefully tolerate unexpected DB errors on best-effort activity tracking
       console.warn("recordSeenUser skipped:", err);
     }
   }
 
   async listUnmappedGroupMembers(eventId: number, limit = 20): Promise<UnmappedGroupMember[]> {
     try {
+      await this.ensureDashboardColumn();
       const { results } = await this.db
         .prepare(
           `SELECT
@@ -698,6 +707,7 @@ export class EventsRepo {
   }
 
   async hardWipe(eventId: number): Promise<void> {
+    await this.ensureDashboardColumn();
     await this.db.batch([
       this.db.prepare("DELETE FROM reminders WHERE event_id = ?").bind(eventId),
       this.db.prepare("DELETE FROM settlements WHERE event_id = ?").bind(eventId),
