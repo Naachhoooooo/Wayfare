@@ -20,6 +20,15 @@ if (!isCloudflareCI) {
 let toml = fs.readFileSync(wranglerPath, "utf8");
 let updated = false;
 
+if (!d1Id && toml.includes("REPLACE_WITH_YOUR_D1_DATABASE_ID")) {
+  console.error(
+    "[cf-build] ERROR: D1_DATABASE_ID build variable is missing.\n" +
+      "Go to Cloudflare Dashboard -> Workers & Pages -> wayfare -> Settings -> Build -> Build variables,\n" +
+      "add D1_DATABASE_ID with your wayfare-db Database ID (UUID), then click Retry build."
+  );
+  process.exit(1);
+}
+
 if (workerName) {
   toml = toml.replace(/^name\s*=\s*"[^"]*"/m, `name = "${workerName.replace(/"/g, "")}"`);
   updated = true;
