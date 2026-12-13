@@ -11,7 +11,7 @@ const d1Id = (process.env.D1_DATABASE_ID || "").trim();
 const d1Name = (process.env.D1_DATABASE_NAME || "").trim();
 const workerName = (process.env.CF_WORKER_NAME || "").trim();
 
-// Never mutate tracked wrangler.toml during local builds so personal D1 UUIDs never leak into Git.
+// Never mutate tracked wrangler.toml during local builds so personal IDs never leak into Git.
 if (!isCloudflareCI) {
   console.log("[cf-build] Local build — leaving tracked wrangler.toml unchanged.");
   process.exit(0);
@@ -19,15 +19,6 @@ if (!isCloudflareCI) {
 
 let toml = fs.readFileSync(wranglerPath, "utf8");
 let updated = false;
-
-if (!d1Id && toml.includes("REPLACE_WITH_YOUR_D1_DATABASE_ID")) {
-  console.error(
-    "[cf-build] ERROR: D1_DATABASE_ID build variable is missing.\n" +
-      "Go to Cloudflare Dashboard -> Workers & Pages -> wayfare -> Settings -> Build -> Build variables,\n" +
-      "add D1_DATABASE_ID with your wayfare-db Database ID (UUID), then click Retry build."
-  );
-  process.exit(1);
-}
 
 if (workerName) {
   toml = toml.replace(/^name\s*=\s*"[^"]*"/m, `name = "${workerName.replace(/"/g, "")}"`);
@@ -45,13 +36,20 @@ if (d1Id) {
     console.error("[cf-build] Invalid D1_DATABASE_ID format. Expected a Cloudflare D1 UUID.");
     process.exit(1);
   }
-  toml = toml.replace(/database_id\s*=\s*"[^"]*"/, `database_id = "${d1Id}"`);
+  if (/database_id\s*=\s*"[^"]*"/.test(toml)) {
+    toml = toml.replace(/database_id\s*=\s*"[^"]*"/, `database_id = "${d1Id}"`);
+  } else {
+    toml = toml.replace(
+      /(database_name\s*=\s*"[^"]*")/,
+      `$1\ndatabase_id = "${d1Id}"`
+    );
+  }
   updated = true;
 }
 
 if (updated) {
   fs.writeFileSync(wranglerPath, toml, "utf8");
-  console.log("[cf-build] Updated wrangler.toml for Cloudflare Workers CI.");
+  console.log("[cf-build] Updated wrangler.toml from Cloudflare CI build variables.");
 } else {
-  console.log("[cf-build] Using wrangler.toml as configured.");
+  console.log("[cf-build] Using Wrangler 4 automatic D1 provisioning.");
 }

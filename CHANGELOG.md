@@ -4,6 +4,21 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - 2026-12-13
+
+### Added
+- **Personal Money Lent & Receivables Tracker (`/lent`, `/owed`, `/repaid`)**:
+  - Dedicated `personal_ious` D1 ledger (`migrations/0002_personal_ious.sql` + idempotent once-per-isolate `ensureSchema()` guard in `src/db/ious.ts`) so you can record anyone who owes you money without creating an event or distorting your monthly personal spend.
+  - Natural-order deterministic parser (`src/domain/iou-parser.ts`) supporting `/lent Jo 1500 flight tickets`, `/lent @rahul 800 dinner cash`, `/repaid Jo 500` (FIFO partial repayment across oldest open IOUs), `/repaid Jo all`, and `/repaid IOU-XXXXXXXX 500`.
+  - Swiss 4-zone editorial cards (`src/ui/cards/ious.ts`) with paginated 5-per-page `/owed` picker, per-person summary table, one-tap `Mark Repaid`, `Method: UPI ↻`, `Remind in Reminders`, `Undo`, and `Audit Log` `[ Restore ]` / `/restore IOU-XXXXXXXX`.
+  - Quiet `Owed to You` row on the pinned Monthly Dashboard (shown only when open receivables exist) and native Telegram `/` autocomplete entries for `/lent`, `/owed`, and `/repaid` in `OWNER_BOT_COMMANDS`.
+
+### Fixed
+- **Cloudflare Workers D1 Deploy Error (`code: 10021`)**: Removed the placeholder `database_id` from `wrangler.toml` so Wrangler 4 automatically binds existing `wayfare-db` instances or auto-provisions a fresh D1 database during Git deploys and one-click **Deploy to Cloudflare** launches. Updated `scripts/cf-build.mjs` so local `npm run build` never mutates `wrangler.toml` while still supporting optional `D1_DATABASE_ID` overrides in CI.
+
+### Changed
+- Updated Worker healthcheck response to `Wayfare v3.7 Online`.
+
 ## [3.6.0] - 2026-12-13
 
 ### Added

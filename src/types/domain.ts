@@ -199,3 +199,26 @@ export interface CategoryBudgetRecord {
   warned_80: number;
   warned_100: number;
 }
+
+export type IouStatus = "OPEN" | "SETTLED" | "VOID";
+
+export interface PersonalIouRecord {
+  id: string;
+  person_key: string;
+  person_label: string;
+  amount_paise: number;
+  paid_paise: number;
+  payment_method: PaymentMethod;
+  note: string;
+  lent_date: string;
+  status: IouStatus;
+  settled_at: string | null;
+  created_at: string;
+}
+
+export interface IouPersonSummary {
+  personKey: string;
+  personLabel: string;
+  remainingPaise: number;
+  openCount: number;
+}

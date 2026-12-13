@@ -13,7 +13,7 @@ export async function logAuditEvent(params: {
   actorUserId: number;
   actorLabel: string;
   details: string;
-  refType?: "TX" | "DEP" | "SWP" | "ADJ" | "EVENT" | "SET";
+  refType?: "TX" | "DEP" | "SWP" | "ADJ" | "IOU" | "EVENT" | "SET";
   refId?: string;
   includeRestore?: boolean;
 }): Promise<void> {
@@ -33,7 +33,9 @@ export async function logAuditEvent(params: {
 
   const isSounded = SOUNDED_AUDIT_ACTIONS.has(action);
   const replyMarkup =
-    includeRestore && refId && (refType === "TX" || refType === "DEP" || refType === "SWP" || refType === "ADJ")
+    includeRestore &&
+    refId &&
+    (refType === "TX" || refType === "DEP" || refType === "SWP" || refType === "ADJ" || refType === "IOU")
       ? auditRestoreKeyboard(refType, refId)
       : undefined;
 

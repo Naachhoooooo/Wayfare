@@ -1,6 +1,7 @@
 import { ActionsRepo } from "../../db/actions";
 import { BudgetsRepo } from "../../db/budgets";
 import { EventsRepo } from "../../db/events";
+import { IousRepo } from "../../db/ious";
 import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { RemindersRepo } from "../../db/reminders";
@@ -21,6 +22,7 @@ export interface CommandRepos {
   reminders: RemindersRepo;
   mirrors: MirrorsRepo;
   budgets: BudgetsRepo;
+  ious: IousRepo;
   wsRepo: WorkspaceRepo;
 }
 

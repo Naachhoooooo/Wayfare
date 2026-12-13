@@ -1,0 +1,336 @@
+// Personal Receivables / IOU Ledger Repository (Integer Paise Only)
+// Includes an idempotent once-per-isolate schema guard so Workers deployed with
+// plain `npx wrangler deploy` work immediately without manual migration steps.
+
+import { IouPersonSummary, PaymentMethod, PersonalIouRecord } from "../types/domain";
+import { generateShortId } from "./client";
+
+const ensuredDbs = new WeakSet<D1Database>();
+
+export function normalizePersonKey(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, "");
+}
+
+export function iouRemainingPaise(iou: Pick<PersonalIouRecord, "amount_paise" | "paid_paise">): number {
+  return Math.max(0, iou.amount_paise - iou.paid_paise);
+}
+
+export function groupIousByPerson(ious: PersonalIouRecord[]): IouPersonSummary[] {
+  const map = new Map<string, IouPersonSummary>();
+  for (const iou of ious) {
+    const rem = iouRemainingPaise(iou);
+    if (rem <= 0) continue;
+    const existing = map.get(iou.person_key);
+    if (existing) {
+      existing.remainingPaise += rem;
+      existing.openCount += 1;
+    } else {
+      map.set(iou.person_key, {
+        personKey: iou.person_key,
+        personLabel: iou.person_label,
+        remainingPaise: rem,
+        openCount: 1,
+      });
+    }
+  }
+  return [...map.values()].sort(
+    (a, b) => b.remainingPaise - a.remainingPaise || a.personLabel.localeCompare(b.personLabel)
+  );
+}
+
+export class IousRepo {
+  constructor(private db: D1Database) {}
+
+  async ensureSchema(): Promise<void> {
+    if (ensuredDbs.has(this.db)) return;
+    await this.db.batch([
+      this.db.prepare(
+        `CREATE TABLE IF NOT EXISTS personal_ious (
+          id TEXT PRIMARY KEY,
+          person_key TEXT NOT NULL,
+          person_label TEXT NOT NULL,
+          amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+          paid_paise INTEGER NOT NULL DEFAULT 0 CHECK (paid_paise >= 0),
+          payment_method TEXT NOT NULL DEFAULT 'UPI' CHECK (payment_method IN ('UPI', 'CASH', 'CARD')),
+          note TEXT NOT NULL,
+          lent_date TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'SETTLED', 'VOID')),
+          settled_at DATETIME,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`
+      ),
+      this.db.prepare(
+        `CREATE INDEX IF NOT EXISTS idx_ious_status_person ON personal_ious(status, person_key, created_at)`
+      ),
+    ]);
+    ensuredDbs.add(this.db);
+  }
+
+  async create(params: {
+    personLabel: string;
+    amountPaise: number;
+    paymentMethod: PaymentMethod;
+    note: string;
+    lentDate: string;
+  }): Promise<PersonalIouRecord> {
+    await this.ensureSchema();
+    const id = generateShortId("IOU");
+    const personLabel = params.personLabel.trim();
+    const personKey = normalizePersonKey(personLabel) || "friend";
+    const note = params.note.trim() || "Personal loan";
+
+    await this.db
+      .prepare(
+        `INSERT INTO personal_ious (id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'OPEN')`
+      )
+      .bind(id, personKey, personLabel, params.amountPaise, params.paymentMethod, note, params.lentDate)
+      .run();
+
+    return {
+      id,
+      person_key: personKey,
+      person_label: personLabel,
+      amount_paise: params.amountPaise,
+      paid_paise: 0,
+      payment_method: params.paymentMethod,
+      note,
+      lent_date: params.lentDate,
+      status: "OPEN",
+      settled_at: null,
+      created_at: new Date().toISOString(),
+    };
+  }
+
+  async getById(id: string): Promise<PersonalIouRecord | null> {
+    await this.ensureSchema();
+    return this.db
+      .prepare(
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+         FROM personal_ious WHERE id = ?`
+      )
+      .bind(id.toUpperCase())
+      .first<PersonalIouRecord>();
+  }
+
+  async listOpen(personFilter?: string): Promise<PersonalIouRecord[]> {
+    await this.ensureSchema();
+    const key = personFilter ? normalizePersonKey(personFilter) : "";
+    if (key) {
+      const { results } = await this.db
+        .prepare(
+          `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+           FROM personal_ious
+           WHERE status = 'OPEN' AND (person_key = ? OR person_key LIKE ?)
+           ORDER BY created_at DESC, id ASC`
+        )
+        .bind(key, `${key}%`)
+        .all<PersonalIouRecord>();
+      return results;
+    }
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+         FROM personal_ious
+         WHERE status = 'OPEN'
+         ORDER BY created_at DESC, id ASC`
+      )
+      .all<PersonalIouRecord>();
+    return results;
+  }
+
+  async getTotalOpenSummary(): Promise<{
+    totalRemainingPaise: number;
+    openCount: number;
+    personCount: number;
+  }> {
+    await this.ensureSchema();
+    const row = await this.db
+      .prepare(
+        `SELECT COALESCE(SUM(MAX(0, amount_paise - paid_paise)), 0) as total_rem,
+                COUNT(*) as open_cnt,
+                COUNT(DISTINCT person_key) as person_cnt
+         FROM personal_ious
+         WHERE status = 'OPEN'`
+      )
+      .first<{ total_rem: number; open_cnt: number; person_cnt: number }>();
+
+    return {
+      totalRemainingPaise: Number(row?.total_rem ?? 0),
+      openCount: Number(row?.open_cnt ?? 0),
+      personCount: Number(row?.person_cnt ?? 0),
+    };
+  }
+
+  async cyclePaymentMethod(id: string): Promise<PersonalIouRecord | null> {
+    await this.ensureSchema();
+    const current = await this.getById(id);
+    if (!current || current.status !== "OPEN") return null;
+
+    const next: PaymentMethod =
+      current.payment_method === "UPI" ? "CASH" : current.payment_method === "CASH" ? "CARD" : "UPI";
+
+    await this.db
+      .prepare("UPDATE personal_ious SET payment_method = ? WHERE id = ? AND status = 'OPEN'")
+      .bind(next, current.id)
+      .run();
+
+    return { ...current, payment_method: next };
+  }
+
+  async markSettled(id: string): Promise<PersonalIouRecord | null> {
+    await this.ensureSchema();
+    const res = await this.db
+      .prepare(
+        `UPDATE personal_ious
+         SET paid_paise = amount_paise, status = 'SETTLED', settled_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND status = 'OPEN'`
+      )
+      .bind(id.toUpperCase())
+      .run();
+    if ((res.meta.changes ?? 0) === 0) return null;
+    return this.getById(id);
+  }
+
+  async undoSettled(id: string): Promise<PersonalIouRecord | null> {
+    await this.ensureSchema();
+    const res = await this.db
+      .prepare(
+        `UPDATE personal_ious
+         SET paid_paise = 0, status = 'OPEN', settled_at = NULL
+         WHERE id = ? AND status = 'SETTLED'`
+      )
+      .bind(id.toUpperCase())
+      .run();
+    if ((res.meta.changes ?? 0) === 0) return null;
+    return this.getById(id);
+  }
+
+  async voidIou(id: string): Promise<PersonalIouRecord | null> {
+    await this.ensureSchema();
+    const res = await this.db
+      .prepare("UPDATE personal_ious SET status = 'VOID' WHERE id = ? AND status = 'OPEN'")
+      .bind(id.toUpperCase())
+      .run();
+    if ((res.meta.changes ?? 0) === 0) return null;
+    return this.getById(id);
+  }
+
+  async restoreIou(id: string): Promise<PersonalIouRecord | null> {
+    await this.ensureSchema();
+    const res = await this.db
+      .prepare("UPDATE personal_ious SET status = 'OPEN', settled_at = NULL WHERE id = ? AND status = 'VOID'")
+      .bind(id.toUpperCase())
+      .run();
+    if ((res.meta.changes ?? 0) === 0) return null;
+    return this.getById(id);
+  }
+
+  async applyRepaymentToId(
+    id: string,
+    repaymentPaise: number
+  ): Promise<{ updated: PersonalIouRecord; appliedPaise: number } | null> {
+    await this.ensureSchema();
+    const current = await this.getById(id);
+    if (!current || current.status !== "OPEN" || repaymentPaise <= 0) return null;
+
+    const rem = iouRemainingPaise(current);
+    const applied = Math.min(rem, repaymentPaise);
+    const newPaid = current.paid_paise + applied;
+    const settled = newPaid >= current.amount_paise;
+
+    await this.db
+      .prepare(
+        `UPDATE personal_ious
+         SET paid_paise = ?,
+             status = ?,
+             settled_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE NULL END
+         WHERE id = ? AND status = 'OPEN'`
+      )
+      .bind(newPaid, settled ? "SETTLED" : "OPEN", settled ? 1 : 0, current.id)
+      .run();
+
+    const updated = await this.getById(current.id);
+    return updated ? { updated, appliedPaise: applied } : null;
+  }
+
+  // Applies a partial or full repayment FIFO across a person's oldest open IOUs.
+  async applyRepaymentByPerson(
+    personQuery: string,
+    repaymentPaise: number
+  ): Promise<{
+    personLabel: string;
+    appliedPaise: number;
+    settledCount: number;
+    updatedIds: string[];
+    remainingForPersonPaise: number;
+  } | null> {
+    await this.ensureSchema();
+    const key = normalizePersonKey(personQuery);
+    if (!key || repaymentPaise <= 0) return null;
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+         FROM personal_ious
+         WHERE status = 'OPEN' AND (person_key = ? OR person_key LIKE ?)
+         ORDER BY created_at ASC, id ASC`
+      )
+      .bind(key, `${key}%`)
+      .all<PersonalIouRecord>();
+
+    if (results.length === 0) return null;
+
+    let leftToApply = repaymentPaise;
+    let totalApplied = 0;
+    let settledCount = 0;
+    const updatedIds: string[] = [];
+    const stmts: D1PreparedStatement[] = [];
+
+    for (const iou of results) {
+      if (leftToApply <= 0) break;
+      const rem = iouRemainingPaise(iou);
+      if (rem <= 0) continue;
+
+      const applied = Math.min(rem, leftToApply);
+      const newPaid = iou.paid_paise + applied;
+      const settled = newPaid >= iou.amount_paise;
+
+      stmts.push(
+        this.db
+          .prepare(
+            `UPDATE personal_ious
+             SET paid_paise = ?,
+                 status = ?,
+                 settled_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE NULL END
+             WHERE id = ? AND status = 'OPEN'`
+          )
+          .bind(newPaid, settled ? "SETTLED" : "OPEN", settled ? 1 : 0, iou.id)
+      );
+
+      leftToApply -= applied;
+      totalApplied += applied;
+      if (settled) settledCount += 1;
+      updatedIds.push(iou.id);
+    }
+
+    if (stmts.length === 0) return null;
+    await this.db.batch(stmts);
+
+    const remainingList = await this.listOpen(results[0].person_key);
+    const remainingForPersonPaise = remainingList.reduce((acc, item) => acc + iouRemainingPaise(item), 0);
+
+    return {
+      personLabel: results[0].person_label,
+      appliedPaise: totalApplied,
+      settledCount,
+      updatedIds,
+      remainingForPersonPaise,
+    };
+  }
+}

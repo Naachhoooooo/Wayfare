@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EVENT_GROUP_BOT_COMMANDS, OWNER_BOT_COMMANDS } from "../src/config/commands";
 import { CB } from "../src/config/constants";
 import { buildShareableTripReport } from "../src/domain/report";
-import { EventRecord, ParticipantRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
+import { EventRecord, ParticipantRecord, PersonalIouRecord, SettlementRecord, UnmappedGroupMember } from "../src/types/domain";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
   renderActiveEventsCard,
@@ -51,10 +51,14 @@ import {
   dashboardKeyboard,
   depositOwnerKeyboard,
   expenseShortfallKeyboard,
+  individualIouKeyboard,
   individualSettlementKeyboard,
+  iouClearedKeyboard,
+  iouRecordedKeyboard,
   membersPanelKeyboard,
   mirrorActiveKeyboard,
   mirrorPairingKeyboard,
+  owedPickerKeyboard,
   payerPickerKeyboard,
   periodSummaryKeyboard,
   personalSlipKeyboard,
@@ -156,7 +160,8 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["shortfallMemberPickerKeyboard(3)", shortfallMemberPickerKeyboard(sampleAct, sampleMembers, false)],
       ["depositOwnerKeyboard", depositOwnerKeyboard("DEP-48A2C9K1", "UPI")],
       ["swapOwnerKeyboard", swapOwnerKeyboard("SWP-72K9M4B1")],
-      ["auditRestoreKeyboard", auditRestoreKeyboard("TX", sampleTx)],
+      ["auditRestoreKeyboard(TX)", auditRestoreKeyboard("TX", sampleTx)],
+      ["auditRestoreKeyboard(IOU)", auditRestoreKeyboard("IOU", "IOU-AB12CD34")],
       ["expenseShortfallKeyboard", expenseShortfallKeyboard({ token: sampleAct, shortfallPaise: 50000, custodianId: 999, custodianName: "@nachoo" })],
       ["swapShortfallKeyboard", swapShortfallKeyboard(sampleAct, 50000, "UPI")],
       ["confirmKeyboard", confirmKeyboard(sampleAct, "Confirm Archive")],
@@ -179,6 +184,62 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["toneSelectorKeyboard", toneSelectorKeyboard("MINIMAL")],
       ["splitReminderKeyboard(unmuted)", splitReminderKeyboard(sampleSet, 240000, false)],
       ["splitReminderKeyboard(muted)", splitReminderKeyboard(sampleSet, 240000, true)],
+      [
+        "iouRecordedKeyboard",
+        iouRecordedKeyboard({
+          id: "IOU-AB12CD34",
+          person_key: "jo",
+          person_label: "Jo",
+          amount_paise: 150000,
+          paid_paise: 0,
+          payment_method: "UPI",
+          note: "flight tickets",
+          lent_date: "2026-12-13",
+          status: "OPEN",
+          settled_at: null,
+          created_at: "2026-12-13 10:00:00",
+        } satisfies PersonalIouRecord),
+      ],
+      [
+        "owedPickerKeyboard(7)",
+        owedPickerKeyboard({
+          ious: Array.from({ length: 7 }, (_, i) => ({
+            id: `IOU-0000000${i + 1}`,
+            person_key: `u${i + 1}`,
+            person_label: `User${i + 1}`,
+            amount_paise: (i + 1) * 50000,
+            paid_paise: 0,
+            payment_method: "UPI" as const,
+            note: "Dinner split",
+            lent_date: "2026-12-13",
+            status: "OPEN" as const,
+            settled_at: null,
+            created_at: "2026-12-13 10:00:00",
+          })),
+          page: 1,
+        }).markup,
+      ],
+      [
+        "individualIouKeyboard",
+        individualIouKeyboard(
+          {
+            id: "IOU-AB12CD34",
+            person_key: "jo",
+            person_label: "Jo",
+            amount_paise: 150000,
+            paid_paise: 0,
+            payment_method: "UPI",
+            note: "flight tickets",
+            lent_date: "2026-12-13",
+            status: "OPEN",
+            settled_at: null,
+            created_at: "2026-12-13 10:00:00",
+          },
+          2
+        ),
+      ],
+      ["iouClearedKeyboard(fromList)", iouClearedKeyboard("IOU-AB12CD34", 2)],
+      ["iouClearedKeyboard(direct)", iouClearedKeyboard("IOU-AB12CD34")],
     ];
 
     for (const [name, board] of boards) {
@@ -426,7 +487,24 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(dash).toContain("Food 83% of ₹6,000.00");
     expect(dash).toMatch(/Transport\s+30%\s+₹3,000\.00/);
     expect(dash).toContain("━━━━━─────");
+    expect(dash).not.toContain("Owed to You");
     expect(dash).not.toMatch(/\b(trip|cap|kitty)\b/i);
+
+    const dashWithOwed = renderMonthlyDashboardCard({
+      yearMonth: "2026-11",
+      pocketPaise: 3000000,
+      spendCapPaise: 2000000,
+      personalPaise: 800000,
+      personalCount: 10,
+      tripSharePaise: 200000,
+      activeTripsCount: 2,
+      daysLeft: 10,
+      topCategories: [],
+      owedToYouPaise: 250000,
+      owedOpenCount: 2,
+    });
+    expect(dashWithOwed).toContain("Owed to You (2)");
+    expect(dashWithOwed).toContain("₹2,500.00");
   });
 
   it("renders structured Soft Archive and Permanent Purge confirmation cards", () => {
@@ -666,6 +744,9 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
       "/today",
       "/month",
       "/recent",
+      "/lent",
+      "/owed",
+      "/repaid",
       "/export",
       "/members",
       "/member add",
@@ -808,6 +889,9 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("help");
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("members");
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("pool");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("lent");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("owed");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("repaid");
   });
 
   it("renders /config ready card with Command Menu sync status and zero purple blockquotes", () => {

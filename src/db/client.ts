@@ -3,7 +3,7 @@ import {
   PROCESSED_UPDATE_RETENTION_HOURS,
 } from "../config/constants";
 
-export type IdPrefix = "TX" | "DEP" | "SWP" | "ADJ" | "SET" | "ACT" | "MIR";
+export type IdPrefix = "TX" | "DEP" | "SWP" | "ADJ" | "SET" | "ACT" | "MIR" | "IOU";
 
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // 32 chars -> 32^8 ≈ 1.1 trillion IDs
 

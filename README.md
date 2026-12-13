@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.6.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.7.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -77,13 +77,12 @@ npm test
 npm run dev                      # local Wrangler dev server on http://localhost:3000
 ```
 
-Deploy manually from CLI:
+Deploy manually from CLI (Wrangler 4 binds or auto-provisions `wayfare-db` automatically):
 ```bash
-npx wrangler d1 create wayfare-db
 npx wrangler secret put TELEGRAM_BOT_TOKEN
 npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
 npx wrangler secret put OWNER_TELEGRAM_ID
-D1_DATABASE_ID=<your-d1-uuid> npm run build && npm run deploy
+npm run deploy
 ```
 
 Then visit `https://<your-worker>.workers.dev/setup` to register the webhook in one click.
@@ -206,6 +205,7 @@ Event Manager confirms payment below.
 - **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
 - **Native Telegram `/` autocomplete menu & quick navigation**: `/setup` and `/config` automatically sync separate Telegram command menus for private Event Manager chats and linked Event Groups via `setMyCommands`, while `/start` and `Event Status` provide one-tap navigation between **Active Events**, **This Month Log**, **Event Pool**, **Event Members**, **Settlements**, and **Command Reference**.
 - **Category budgets** with automatic 80% / 100% alerts in `Reminders`.
+- **Personal Money Lent & IOUs (`/lent`, `/owed`, `/repaid`)**: Track anyone who owes you money separately from your monthly personal spend—with FIFO partial repayments, paginated one-tap `Mark Repaid` cards, `Remind in Reminders`, `Audit Log` restore, and a quiet `Owed to You` row on your pinned Monthly Dashboard whenever receivables are open.
 - **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
 - `/today`, `/month`, `/recent`, `/help` (complete private command reference), and RFC-4180 `/export` CSV downloads.
 - **AI monthly digest**: automated monthly summary with **Top Categories percentages** and a concise 2-sentence audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
@@ -318,6 +318,8 @@ yesterday 300 cab               → backdated by 1 day
 | `/pocket 25000` | Owner Vault | Set monthly pocket / income |
 | `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget |
 | `/today` · `/month` · `/recent` · `/export` | Owner Vault | Personal summaries and RFC-4180 CSV export |
+| `/lent Jo 1500 flight tickets [cash\|upi]` | Owner Vault | Record money someone owes you (separate from monthly spend) |
+| `/owed [person]` · `/repaid Jo 500` | Owner Vault | View open receivables, mark repaid in one tap, or log FIFO partial repayments |
 | `/members` | `#Event` Topic | View Active Ledger Members & Unmapped Group Members with `[ Refresh ]` |
 | `/member add Jo, @viz, 123456789` | `#Event` Topic | Add Event Members (prompts to re-split past full-group expenses) |
 | `/member remove <username/virtual alias>` | `#Event` Topic | Soft-deactivate member while keeping past ledger math intact |
@@ -330,7 +332,7 @@ yesterday 300 cab               → backdated by 1 day
 | `/add 1200 dinner` | Collab Event Group | Event Member expense submission (verified by Event Manager) |
 | `/remind 850 dinner` · `/reminders on\|off` | Owner Vault | Manual nudges and global reminder toggle (mute individual transfers on each settlement card) |
 | `/tone` | Owner Vault | Switch conversational voice: `MINIMAL`, `BOLD`, or `GENZ` |
-| `/restore TX-XXXXXXXX` | Owner Vault | Restore undone expense, deposit, swap, or budget adjustment |
+| `/restore TX-XXXXXXXX` | Owner Vault | Restore undone expense, deposit, swap, budget adjustment, or `IOU-` record |
 | `/wipe` · `/hardwipe #Tag` | `#Event` Topic | Archive or permanently purge an event |
 
 ---
@@ -341,8 +343,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.6.0 -m "Wayfare v3.6.0"
-git push origin v3.6.0
+git tag -a v3.7.0 -m "Wayfare v3.7.0"
+git push origin v3.7.0
 ```
 
 ---

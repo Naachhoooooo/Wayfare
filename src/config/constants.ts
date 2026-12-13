@@ -9,6 +9,7 @@ export const PROCESSED_UPDATE_RETENTION_HOURS = 48;
 export const AUDIT_LOG_RETENTION_DAYS = 90;
 export const DEFAULT_ALLOWED_PARITY_PAISE = 100; // ₹1.00 small rounding parity tolerance
 export const SETTLEMENTS_PAGE_SIZE = 5;
+export const IOU_PAGE_SIZE = 5;
 
 // Telegram createForumTopic fixed allowed RGB icon colors
 export const TOPIC_COLORS = {
@@ -53,6 +54,10 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "SHORTFALL_SPLIT",
   "BUDGET_ALERT",
   "LOW_KITTY_ALERT",
+  "IOU_ADD",
+  "IOU_REPAY",
+  "IOU_UNDO",
+  "IOU_RESTORE",
 ]);
 
 // All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
@@ -144,4 +149,15 @@ export const CB = {
   OPT_OFF: "op:off",
   OPT_ON: "op:on",
   REM_CLEAR: "rm:cl:",         // rm:cl:<remId>
+
+  // Personal IOUs ("Owed to You")
+  IOU_LIST: "io:ls:",          // io:ls:<page>
+  IOU_VIEW: "io:vw:",          // io:vw:IOU-XXXXXXXX:<page>
+  IOU_PAID: "io:pd:",          // io:pd:IOU-XXXXXXXX[:<page>]
+  IOU_UNPAID: "io:up:",        // io:up:IOU-XXXXXXXX[:<page>]
+  IOU_METHOD: "io:mt:",        // io:mt:IOU-XXXXXXXX
+  IOU_UNDO: "io:un:",          // io:un:IOU-XXXXXXXX
+  IOU_RESTORE: "io:re:",       // io:re:IOU-XXXXXXXX
+  IOU_REMIND: "io:rm:",        // io:rm:IOU-XXXXXXXX
+  IOU_PAGE_NOOP: "io:pg",      // non-responsive page number indicator
 } as const;

@@ -1,6 +1,7 @@
 import { isValidCategory } from "../../config/categories";
 import { CB } from "../../config/constants";
 import { EventsRepo } from "../../db/events";
+import { IousRepo } from "../../db/ious";
 import { LedgerRepo, TxRecord } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { formatINR } from "../../domain/money";
@@ -20,6 +21,7 @@ import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderCapAppliedCard,
   renderDepositCard,
+  renderIouRecordedCard,
   renderKittySwapCard,
   renderPersonalExpenseSlip,
   renderTripExpenseSlip,
@@ -29,6 +31,7 @@ import {
   adjustmentOwnerKeyboard,
   categoryPickerKeyboard,
   depositOwnerKeyboard,
+  iouRecordedKeyboard,
   payerPickerKeyboard,
   personalSlipKeyboard,
   swapOwnerKeyboard,
@@ -377,6 +380,34 @@ export async function restoreEntityById(params: {
       refType: "ADJ",
       refId: adj.id,
       details: `restored budget adjustment ${adj.id} (${adj.event_tag})`,
+    });
+    return true;
+  }
+
+  if (refId.startsWith("IOU-")) {
+    const ious = new IousRepo(env.DB);
+    const restored = await ious.restoreIou(refId);
+    if (!restored) return false;
+    if (ws.supergroup_id && ws.topic_personal) {
+      await tg.sendMessage({
+        chat_id: ws.supergroup_id,
+        message_thread_id: ws.topic_personal,
+        text: renderIouRecordedCard(restored),
+        reply_markup: iouRecordedKeyboard(restored),
+        silent: true,
+      });
+    }
+    await refreshPinnedDashboard(env, tg, ws);
+    await logAuditEvent({
+      env,
+      tg,
+      ws,
+      action: "IOU_RESTORE",
+      actorUserId: actor.id,
+      actorLabel,
+      refType: "IOU",
+      refId: restored.id,
+      details: `restored ${restored.id} (${formatINR(restored.amount_paise)}, ${restored.person_label})`,
     });
     return true;
   }

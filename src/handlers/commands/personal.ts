@@ -216,7 +216,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Syntax: <code>/restore TX-XXXXXXXX</code> (also supports <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>)`,
+        text: `Syntax: <code>/restore TX-XXXXXXXX</code> (also supports <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>, <code>IOU-</code>)`,
       });
     }
     const ok = await restoreEntityById({ env, tg, ws, actor, actorLabel, refId });

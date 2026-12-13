@@ -1,0 +1,205 @@
+import { iouRemainingPaise } from "../../db/ious";
+import { parseLentCommand, parseRepaidCommand } from "../../domain/iou-parser";
+import { formatINR } from "../../domain/money";
+import { logAuditEvent } from "../../services/audit";
+import { refreshPinnedDashboard } from "../../services/dashboard";
+import { TelegramClient } from "../../services/telegram";
+import {
+  renderIouRecordedCard,
+  renderIouRepaymentAppliedCard,
+  renderOwedListCard,
+} from "../../ui/cards";
+import { escapeHTML, istDateString } from "../../ui/html";
+import { iouRecordedKeyboard, owedPickerKeyboard } from "../../ui/keyboards";
+import { OwnerCommandContext } from "./context";
+
+export async function handleIouCommands(c: OwnerCommandContext): Promise<Response | null> {
+  const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
+  const { ious } = repos;
+
+  if (cmd === "/lent") {
+    const body = (msg.text || "").replace(/^\/lent(?:@\S+)?/i, "").trim();
+    const parsed = parseLentCommand(body);
+    if (!parsed) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: [
+          `<b>Record Money Lent</b>`,
+          `Syntax: <code>/lent &lt;person&gt; &lt;amount&gt; [reason] [cash|upi|card]</code>`,
+          `Examples: <code>/lent Jo 1500 flight tickets</code> · <code>/lent @rahul 800 dinner cash</code>`,
+        ].join("\n"),
+      });
+    }
+
+    const record = await ious.create({
+      personLabel: parsed.personLabel,
+      amountPaise: parsed.amountPaise,
+      paymentMethod: parsed.paymentMethod,
+      note: parsed.note,
+      lentDate: istDateString(0),
+    });
+
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "IOU_ADD",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "IOU",
+          refId: record.id,
+          details: `lent ${formatINR(record.amount_paise)} to ${record.person_label} (${record.note})`,
+        }),
+      ])
+    );
+
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: renderIouRecordedCard(record),
+      reply_markup: iouRecordedKeyboard(record),
+    });
+  }
+
+  if (cmd === "/owed") {
+    const filterPerson = args.join(" ").trim() || undefined;
+    const openIous = await ious.listOpen(filterPerson);
+    const { markup, page, totalPages } = owedPickerKeyboard({ ious: openIous, page: 1 });
+
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: renderOwedListCard({ ious: openIous, filterPerson, page, totalPages }),
+      ...(openIous.length > 0 ? { reply_markup: markup } : {}),
+    });
+  }
+
+  if (cmd === "/repaid") {
+    const body = (msg.text || "").replace(/^\/repaid(?:@\S+)?/i, "").trim();
+    const parsed = parseRepaidCommand(body);
+    if (!parsed) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: [
+          `<b>Record IOU Repayment</b>`,
+          `Syntax: <code>/repaid &lt;person|IOU-ID&gt; &lt;amount|all&gt;</code>`,
+          `Examples: <code>/repaid Jo 500</code> · <code>/repaid Jo all</code> · <code>/repaid IOU-AB12CD 500</code>`,
+        ].join("\n"),
+      });
+    }
+
+    if (parsed.iouId) {
+      const existing = await ious.getById(parsed.iouId);
+      if (!existing || existing.status !== "OPEN") {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `Open IOU <code>${escapeHTML(parsed.iouId)}</code> not found.`,
+        });
+      }
+
+      const rem = iouRemainingPaise(existing);
+      const repayPaise = parsed.fullClear ? rem : (parsed.amountPaise ?? 0);
+      const res = await ious.applyRepaymentToId(existing.id, repayPaise);
+      if (!res) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `Could not apply repayment to <code>${escapeHTML(parsed.iouId)}</code>.`,
+        });
+      }
+
+      const remainingForPerson = (await ious.listOpen(existing.person_key)).reduce(
+        (sum, item) => sum + iouRemainingPaise(item),
+        0
+      );
+
+      ctx.waitUntil(
+        Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "IOU_REPAY",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "IOU",
+            refId: res.updated.id,
+            details: `${res.updated.person_label} repaid ${formatINR(res.appliedPaise)} on ${res.updated.id}`,
+          }),
+        ])
+      );
+
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: renderIouRepaymentAppliedCard({
+          personLabel: res.updated.person_label,
+          appliedPaise: res.appliedPaise,
+          remainingForPersonPaise: remainingForPerson,
+          settledCount: res.updated.status === "SETTLED" ? 1 : 0,
+          iouId: res.updated.id,
+        }),
+      });
+    }
+
+    if (parsed.personQuery) {
+      const openForPerson = await ious.listOpen(parsed.personQuery);
+      if (openForPerson.length === 0) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `No open IOUs found for <code>${escapeHTML(parsed.personQuery)}</code>.`,
+        });
+      }
+
+      const totalOpen = openForPerson.reduce((sum, item) => sum + iouRemainingPaise(item), 0);
+      const repayPaise = parsed.fullClear ? totalOpen : (parsed.amountPaise ?? 0);
+      const res = await ious.applyRepaymentByPerson(parsed.personQuery, repayPaise);
+      if (!res) {
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `No open IOUs found for <code>${escapeHTML(parsed.personQuery)}</code>.`,
+        });
+      }
+
+      ctx.waitUntil(
+        Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "IOU_REPAY",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "IOU",
+            refId: res.updatedIds[0],
+            details: `${res.personLabel} repaid ${formatINR(res.appliedPaise)} (${res.updatedIds.join(", ")})`,
+          }),
+        ])
+      );
+
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: renderIouRepaymentAppliedCard({
+          personLabel: res.personLabel,
+          appliedPaise: res.appliedPaise,
+          remainingForPersonPaise: res.remainingForPersonPaise,
+          settledCount: res.settledCount,
+          iouId: res.updatedIds.length === 1 ? res.updatedIds[0] : undefined,
+        }),
+      });
+    }
+  }
+
+  return null;
+}

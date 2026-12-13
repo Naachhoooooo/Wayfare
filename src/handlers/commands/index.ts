@@ -4,6 +4,7 @@
 import { ActionsRepo } from "../../db/actions";
 import { BudgetsRepo } from "../../db/budgets";
 import { EventsRepo } from "../../db/events";
+import { IousRepo } from "../../db/ious";
 import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
 import { RemindersRepo } from "../../db/reminders";
@@ -19,6 +20,7 @@ import { TelegramMessage } from "../../types/telegram";
 import { CommandRepos, OwnerCommandContext } from "./context";
 import { handleEventGroupCommand } from "./event-group";
 import { handleEventLifecycleCommands } from "./events";
+import { handleIouCommands } from "./ious";
 import { handleMemberCommands } from "./members";
 import { completeMirrorLink } from "./mirror-link";
 import { handlePersonalAndWorkspaceCommands } from "./personal";
@@ -49,6 +51,7 @@ export async function handleCommand(
     reminders: new RemindersRepo(env.DB),
     mirrors: new MirrorsRepo(env.DB),
     budgets: new BudgetsRepo(env.DB),
+    ious: new IousRepo(env.DB),
     wsRepo: new WorkspaceRepo(env.DB),
   };
 
@@ -130,6 +133,7 @@ export async function handleCommand(
 
   return (
     (await handlePersonalAndWorkspaceCommands(c)) ??
+    (await handleIouCommands(c)) ??
     (await handleMemberCommands(c)) ??
     (await handlePoolAndBudgetCommands(c)) ??
     (await handleEventLifecycleCommands(c)) ??

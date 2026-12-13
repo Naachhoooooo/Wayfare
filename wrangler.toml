@@ -5,8 +5,11 @@ workers_dev = true
 keep_vars = true
 
 # Zero hardcoded credentials, Supergroup IDs, or personal D1 UUIDs.
-# One-click "Deploy to Cloudflare" automatically provisions a fresh D1 database,
-# applies SQL migrations via `npm run deploy`, and prompts for your 3 required secrets:
+# `database_id` is intentionally omitted so Wrangler 4 Automatic Resource Provisioning
+# binds your existing `wayfare-db` (or auto-provisions a new one on first deploy)
+# without requiring manual build variables.
+#
+# Required Worker Secrets:
 #   - TELEGRAM_BOT_TOKEN
 #   - TELEGRAM_WEBHOOK_SECRET
 #   - OWNER_TELEGRAM_ID
@@ -16,7 +19,6 @@ keep_vars = true
 [[d1_databases]]
 binding = "DB"
 database_name = "wayfare-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
 [ai]

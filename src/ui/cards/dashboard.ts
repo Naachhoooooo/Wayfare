@@ -22,6 +22,8 @@ export function renderMonthlyDashboardCard(params: {
   activeTripsCount: number;
   daysLeft: number;
   topCategories: { category: string; spent_paise: number; cap_paise: number | null }[];
+  owedToYouPaise?: number;
+  owedOpenCount?: number;
 }): string {
   const {
     yearMonth,
@@ -33,6 +35,8 @@ export function renderMonthlyDashboardCard(params: {
     activeTripsCount,
     daysLeft,
     topCategories,
+    owedToYouPaise = 0,
+    owedOpenCount = 0,
   } = params;
 
   const totalSpent = personalPaise + tripSharePaise;
@@ -90,6 +94,13 @@ export function renderMonthlyDashboardCard(params: {
     );
   } else {
     ledgerRows.push("---", { label: "Monthly Pocket", value: "Not set" });
+  }
+
+  if (owedToYouPaise > 0) {
+    ledgerRows.push({
+      label: owedOpenCount > 0 ? `Owed to You (${owedOpenCount})` : "Owed to You",
+      value: formatINR(owedToYouPaise),
+    });
   }
 
   const lines: string[] = [

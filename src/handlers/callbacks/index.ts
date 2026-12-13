@@ -6,6 +6,7 @@ import { Env } from "../../types/env";
 import { EventMirrorRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import { handleEventCallbacks } from "./event";
+import { handleIouCallbacks } from "./ious";
 import { handleMirrorAndReceiptCallbacks } from "./mirror";
 import { handlePoolCallbacks } from "./pool";
 import { handleSettingsAndDashboardCallbacks } from "./settings";
@@ -35,6 +36,7 @@ export async function handleCallbackQuery(
   const shared = { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor, activeMirror };
 
   if (await handleTxCallbacks(shared)) return new Response("OK");
+  if (await handleIouCallbacks(shared)) return new Response("OK");
   if (await handleEventCallbacks(shared)) return new Response("OK");
   if (await handleMirrorAndReceiptCallbacks(shared)) return new Response("OK");
   if (await handlePoolCallbacks(shared)) return new Response("OK");

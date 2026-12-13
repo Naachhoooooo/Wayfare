@@ -1,4 +1,5 @@
 import { BudgetsRepo } from "../db/budgets";
+import { IousRepo } from "../db/ious";
 import { LedgerRepo } from "../db/ledger";
 import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
@@ -27,11 +28,13 @@ export async function refreshPinnedDashboard(
   const ym = istYearMonth();
   const budgets = new BudgetsRepo(env.DB);
   const ledger = new LedgerRepo(env.DB);
+  const ious = new IousRepo(env.DB);
 
-  const [monthly, catBudgets, overview] = await Promise.all([
+  const [monthly, catBudgets, overview, iouSummary] = await Promise.all([
     budgets.getMonthlyBudget(ym),
     budgets.listCategoryBudgets(ym),
     ledger.getOwnerMonthOverview(owner.id, ym),
+    ious.getTotalOpenSummary().catch(() => ({ totalRemainingPaise: 0, openCount: 0, personCount: 0 })),
   ]);
 
   const capMap = new Map<string, number>();
@@ -53,6 +56,8 @@ export async function refreshPinnedDashboard(
     activeTripsCount: overview.activeTripsCount,
     daysLeft: daysRemainingInMonthIST(),
     topCategories,
+    owedToYouPaise: iouSummary.totalRemainingPaise,
+    owedOpenCount: iouSummary.openCount,
   });
 
   const markup = dashboardKeyboard(overview.activeTripsCount);

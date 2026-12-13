@@ -9,7 +9,8 @@
 // - 5+ buttons: smart grouped rows considering button text length + full-width primary/back rows.
 
 import { CATEGORIES } from "../config/categories";
-import { CB, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
+import { CB, IOU_PAGE_SIZE, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
+import { iouRemainingPaise } from "../db/ious";
 import { formatINR } from "../domain/money";
 import {
   EventRecord,
@@ -18,6 +19,7 @@ import {
   ParticipantRecord,
   PaymentMethod,
   PaymentSource,
+  PersonalIouRecord,
   SettlementRecord,
   Tone,
 } from "../types/domain";
@@ -283,7 +285,10 @@ export function adjustmentOwnerKeyboard(adjId: string): InlineKeyboardMarkup {
   };
 }
 
-export function auditRestoreKeyboard(refType: "TX" | "DEP" | "SWP" | "ADJ", refId: string): InlineKeyboardMarkup {
+export function auditRestoreKeyboard(
+  refType: "TX" | "DEP" | "SWP" | "ADJ" | "IOU",
+  refId: string
+): InlineKeyboardMarkup {
   const prefix =
     refType === "TX"
       ? CB.TX_RESTORE
@@ -291,7 +296,9 @@ export function auditRestoreKeyboard(refType: "TX" | "DEP" | "SWP" | "ADJ", refI
         ? CB.DEP_RESTORE
         : refType === "SWP"
           ? CB.SWP_RESTORE
-          : CB.ADJ_RESTORE;
+          : refType === "IOU"
+            ? CB.IOU_RESTORE
+            : CB.ADJ_RESTORE;
   return {
     inline_keyboard: [[{ text: "Restore", callback_data: `${prefix}${refId}` }]],
   };
@@ -616,4 +623,82 @@ export function optInRestoreKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: "Turn Reminders Back On", callback_data: CB.OPT_ON }]],
   };
+}
+
+// Personal IOU Recorded Card -> 3 buttons -> strictly vertical
+export function iouRecordedKeyboard(iou: PersonalIouRecord): InlineKeyboardMarkup {
+  const rem = iouRemainingPaise(iou);
+  return {
+    inline_keyboard: [
+      [{ text: `Mark Repaid · ${formatINR(rem)}`, callback_data: `${CB.IOU_PAID}${iou.id}` }],
+      [{ text: `Method: ${iou.payment_method} ↻`, callback_data: `${CB.IOU_METHOD}${iou.id}` }],
+      [{ text: "Undo", callback_data: `${CB.IOU_UNDO}${iou.id}` }],
+    ],
+  };
+}
+
+// Paginated /owed picker (5 per page; compact pagination row only when >1 page)
+export function owedPickerKeyboard(params: {
+  ious: PersonalIouRecord[];
+  page: number;
+}): { markup: InlineKeyboardMarkup; page: number; totalPages: number } {
+  const totalPages = Math.max(1, Math.ceil(params.ious.length / IOU_PAGE_SIZE));
+  const safePage = Math.min(Math.max(1, params.page), totalPages);
+  const start = (safePage - 1) * IOU_PAGE_SIZE;
+  const slice = params.ious.slice(start, start + IOU_PAGE_SIZE);
+
+  const rows: InlineKeyboardButton[][] = slice.map((iou) => {
+    const rem = iouRemainingPaise(iou);
+    const shortNote = iou.note.length > 18 ? `${iou.note.slice(0, 17)}…` : iou.note;
+    return [
+      {
+        text: `${iou.person_label} · ${formatINR(rem)} — ${shortNote}`,
+        callback_data: `${CB.IOU_VIEW}${iou.id}:${safePage}`,
+      },
+    ];
+  });
+
+  if (totalPages > 1) {
+    const pager: InlineKeyboardButton[] = [];
+    if (safePage > 1) {
+      pager.push({ text: "← Prev", callback_data: `${CB.IOU_LIST}${safePage - 1}` });
+    }
+    pager.push({ text: `Page ${safePage} / ${totalPages}`, callback_data: CB.IOU_PAGE_NOOP });
+    if (safePage < totalPages) {
+      pager.push({ text: "Next →", callback_data: `${CB.IOU_LIST}${safePage + 1}` });
+    }
+    rows.push(pager);
+  }
+
+  rows.push([{ text: "Refresh", callback_data: `${CB.IOU_LIST}${safePage}` }]);
+  return { markup: { inline_keyboard: rows }, page: safePage, totalPages };
+}
+
+// Individual IOU Card -> 3 buttons -> strictly vertical
+export function individualIouKeyboard(iou: PersonalIouRecord, page = 1): InlineKeyboardMarkup {
+  const rem = iouRemainingPaise(iou);
+  return {
+    inline_keyboard: [
+      [{ text: `Mark Repaid · ${formatINR(rem)}`, callback_data: `${CB.IOU_PAID}${iou.id}:${page}` }],
+      [{ text: "Remind in Reminders", callback_data: `${CB.IOU_REMIND}${iou.id}` }],
+      [{ text: "← Owed to You", callback_data: `${CB.IOU_LIST}${page}` }],
+    ],
+  };
+}
+
+// IOU Repaid Confirmation -> 2 short non-destructive buttons side-by-side when opened from /owed, or single Undo
+export function iouClearedKeyboard(iouId: string, page?: number): InlineKeyboardMarkup {
+  const undoBtn: InlineKeyboardButton = {
+    text: "Undo",
+    callback_data: page ? `${CB.IOU_UNPAID}${iouId}:${page}` : `${CB.IOU_UNPAID}${iouId}`,
+  };
+  if (page !== undefined) {
+    return {
+      inline_keyboard: layoutTwoButtons(undoBtn, {
+        text: "← Owed to You",
+        callback_data: `${CB.IOU_LIST}${page}`,
+      }),
+    };
+  }
+  return { inline_keyboard: [[undoBtn]] };
 }
