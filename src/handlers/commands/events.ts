@@ -48,7 +48,6 @@ export async function handleEventLifecycleCommands(c: OwnerCommandContext): Prom
         transfers: openRows,
         parityDeltaPaise,
         parityAllowed,
-        tone: ws.tone,
       }),
       reply_markup: settlementOverviewKeyboard(evt.id, openRows.length > 0, true),
     });

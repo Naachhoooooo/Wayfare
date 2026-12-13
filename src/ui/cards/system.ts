@@ -1,5 +1,5 @@
 import { formatINR } from "../../domain/money";
-import { EventStats, PoolSummary, Tone } from "../../types/domain";
+import { EventStats, PoolSummary } from "../../types/domain";
 import {
   daysSince,
   escapeHTML,
@@ -10,7 +10,6 @@ import {
   swissTable,
   SwissTableRow,
 } from "../html";
-import { voiceLine } from "../tones";
 import { pluralize, sharePercent } from "./helpers";
 
 export function renderWipeConfirmCard(eventTag: string, stats: EventStats, hard: boolean): string {
@@ -67,16 +66,6 @@ export function renderWipedEventCard(eventTag: string): string {
   ].join("\n");
 }
 
-export function renderToneSettingsCard(activeTone: Tone, notice?: string): string {
-  const lines = [
-    `<b>Voice Settings</b> · <code>${activeTone}</code>`,
-    ``,
-    `<i>Applies only to conversational replies, nudges, and confirmations. Financial slips, dashboards, and reports always stay neutral.</i>`,
-  ];
-  if (notice) lines.push(``, `<i>${notice}</i>`);
-  return lines.join("\n");
-}
-
 export function renderSplitReminderCard(params: {
   settlementId: string;
   eventTag: string;
@@ -84,7 +73,6 @@ export function renderSplitReminderCard(params: {
   creditorLabel: string;
   amountPaise: number;
   createdAt: string;
-  tone: Tone;
   isMuted?: boolean;
 }): string {
   const days = daysSince(params.createdAt);
@@ -92,7 +80,7 @@ export function renderSplitReminderCard(params: {
   const muteSuffix = params.isMuted ? ` · <i>Muted</i>` : "";
   return [
     `<b>Pending Settlement</b> · <code>${escapeHTML(params.eventTag)}</code>${muteSuffix}`,
-    `<i>${voiceLine(params.tone, "nudge_header")}</i>`,
+    `<i>Pending settlement:</i>`,
     ``,
     `<b>${escapeHTML(formatINR(params.amountPaise))}</b>`,
     `<code>${escapeHTML(params.debtorLabel)}</code> → <code>${escapeHTML(params.creditorLabel)}</code>`,

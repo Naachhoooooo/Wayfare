@@ -13,7 +13,7 @@ export async function logAuditEvent(params: {
   actorUserId: number;
   actorLabel: string;
   details: string;
-  refType?: "TX" | "DEP" | "SWP" | "ADJ" | "IOU" | "EVENT" | "SET";
+  refType?: "TX" | "DEP" | "SWP" | "ADJ" | "IOU" | "BAL" | "EVENT" | "SET";
   refId?: string;
   includeRestore?: boolean;
 }): Promise<void> {
@@ -35,7 +35,12 @@ export async function logAuditEvent(params: {
   const replyMarkup =
     includeRestore &&
     refId &&
-    (refType === "TX" || refType === "DEP" || refType === "SWP" || refType === "ADJ" || refType === "IOU")
+    (refType === "TX" ||
+      refType === "DEP" ||
+      refType === "SWP" ||
+      refType === "ADJ" ||
+      refType === "IOU" ||
+      refType === "BAL")
       ? auditRestoreKeyboard(refType, refId)
       : undefined;
 

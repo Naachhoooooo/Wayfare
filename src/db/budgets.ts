@@ -40,6 +40,12 @@ export class BudgetsRepo {
     return { year_month: yearMonth, pocket_paise: pocketPaise, spend_cap_paise: curr.spend_cap_paise };
   }
 
+  async adjustPocket(yearMonth: string, deltaPaise: number): Promise<MonthlyBudgetRecord> {
+    const curr = await this.getMonthlyBudget(yearMonth);
+    const nextPocket = Math.max(0, curr.pocket_paise + deltaPaise);
+    return this.setPocket(yearMonth, nextPocket);
+  }
+
   async setSpendCap(yearMonth: string, spendCapPaise: number): Promise<MonthlyBudgetRecord> {
     const curr = await this.getMonthlyBudget(yearMonth);
     await this.db

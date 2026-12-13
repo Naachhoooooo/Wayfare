@@ -63,7 +63,6 @@ export async function handleEventGroupCommand(params: {
         transfers: openRows,
         parityDeltaPaise,
         parityAllowed,
-        tone: ws.tone,
       }),
       reply_markup: settlementOverviewKeyboard(event.id, openRows.length > 0, false),
     });

@@ -1,3 +1,4 @@
+import { BalanceRepo } from "../db/balance";
 import { BudgetsRepo } from "../db/budgets";
 import { IousRepo } from "../db/ious";
 import { LedgerRepo } from "../db/ledger";
@@ -14,27 +15,30 @@ import { TelegramClient } from "./telegram";
 export async function refreshPinnedDashboard(
   env: Env,
   tg: TelegramClient,
-  ws: WorkspaceConfig
-): Promise<void> {
-  if (!ws.supergroup_id || !ws.topic_dashboard) return;
+  ws: WorkspaceConfig,
+  opts?: { forceRepin?: boolean }
+): Promise<boolean> {
+  if (!ws.supergroup_id || !ws.topic_dashboard) return false;
 
   const ownerTgId = getOwnerId(env);
-  if (!ownerTgId) return;
+  if (!ownerTgId) return false;
 
   const users = new UsersRepo(env.DB);
   const owner = await users.findByTelegramId(ownerTgId);
-  if (!owner) return;
+  if (!owner) return false;
 
   const ym = istYearMonth();
   const budgets = new BudgetsRepo(env.DB);
   const ledger = new LedgerRepo(env.DB);
   const ious = new IousRepo(env.DB);
+  const balance = new BalanceRepo(env.DB);
 
-  const [monthly, catBudgets, overview, iouSummary] = await Promise.all([
+  const [monthly, catBudgets, overview, iouSummary, topupSummary] = await Promise.all([
     budgets.getMonthlyBudget(ym),
     budgets.listCategoryBudgets(ym),
     ledger.getOwnerMonthOverview(owner.id, ym),
     ious.getTotalOpenSummary().catch(() => ({ totalRemainingPaise: 0, openCount: 0, personCount: 0 })),
+    balance.getMonthTopupSummary(ym).catch(() => ({ totalPaise: 0, count: 0 })),
   ]);
 
   const capMap = new Map<string, number>();
@@ -58,6 +62,8 @@ export async function refreshPinnedDashboard(
     topCategories,
     owedToYouPaise: iouSummary.totalRemainingPaise,
     owedOpenCount: iouSummary.openCount,
+    topupsPaise: topupSummary.totalPaise,
+    topupsCount: topupSummary.count,
   });
 
   const markup = dashboardKeyboard(overview.activeTripsCount, iouSummary.openCount);
@@ -69,7 +75,12 @@ export async function refreshPinnedDashboard(
       text,
       reply_markup: markup,
     });
-    if (edited.ok) return;
+    if (edited.ok) {
+      if (opts?.forceRepin) {
+        await tg.pinChatMessage(ws.supergroup_id, ws.dashboard_message_id, true);
+      }
+      return true;
+    }
   }
 
   // Fallback: send & pin fresh dashboard if deleted or never created
@@ -84,7 +95,9 @@ export async function refreshPinnedDashboard(
     const wsRepo = new WorkspaceRepo(env.DB);
     await wsRepo.setDashboardMessageId(sent.result.message_id);
     await tg.pinChatMessage(ws.supergroup_id, sent.result.message_id, true);
+    return true;
   }
+  return false;
 }
 
 export async function checkAndAlertCategoryBudget(params: {

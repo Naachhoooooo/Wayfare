@@ -329,7 +329,7 @@ export async function handleReceiptSubmission(
   await tg.sendMessage({
     chat_id: msg.chat.id,
     message_thread_id: msg.message_thread_id,
-    text: renderReceiptArchivedReply(tx.id, ws.tone),
+    text: renderReceiptArchivedReply(tx.id),
     silent: true,
   });
 }

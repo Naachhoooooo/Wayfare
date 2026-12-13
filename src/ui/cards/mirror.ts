@@ -1,7 +1,6 @@
 import { formatINR } from "../../domain/money";
-import { EventMirrorRecord, MirrorMode, Tone } from "../../types/domain";
+import { EventMirrorRecord, MirrorMode } from "../../types/domain";
 import { escapeHTML, formatISTNow, formatISTTimeOnly, swissTable } from "../html";
-import { voiceLine } from "../tones";
 
 export function renderMirrorPairingCard(params: {
   eventTag: string;
@@ -107,9 +106,9 @@ export function renderReceiptIndexCaption(params: {
   ].join("\n");
 }
 
-export function renderReceiptArchivedReply(txId: string, tone: Tone): string {
+export function renderReceiptArchivedReply(txId: string): string {
   return [
     `<b>Receipt Archived</b> · <code>${escapeHTML(txId)}</code>`,
-    `<i>${voiceLine(tone, "receipt_archived")}</i>`,
+    `<i>Moved to Receipts and cleared from chat.</i>`,
   ].join("\n");
 }

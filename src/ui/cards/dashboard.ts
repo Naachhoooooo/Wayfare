@@ -1,5 +1,5 @@
 import { formatINR } from "../../domain/money";
-import { EventRecord } from "../../types/domain";
+import { BalanceCreditRecord, EventRecord } from "../../types/domain";
 import {
   escapeHTML,
   formatISTTimeOnly,
@@ -24,6 +24,8 @@ export function renderMonthlyDashboardCard(params: {
   topCategories: { category: string; spent_paise: number; cap_paise: number | null }[];
   owedToYouPaise?: number;
   owedOpenCount?: number;
+  topupsPaise?: number;
+  topupsCount?: number;
 }): string {
   const {
     yearMonth,
@@ -37,6 +39,8 @@ export function renderMonthlyDashboardCard(params: {
     topCategories,
     owedToYouPaise = 0,
     owedOpenCount = 0,
+    topupsPaise = 0,
+    topupsCount = 0,
   } = params;
 
   const totalSpent = personalPaise + tripSharePaise;
@@ -71,9 +75,20 @@ export function renderMonthlyDashboardCard(params: {
   if (pocketPaise > 0 && spendCapPaise > 0) {
     ledgerRows.push("---");
     ledgerRows.push({ label: "Monthly Pocket", value: formatINR(pocketPaise) });
+    if (topupsPaise > 0) {
+      ledgerRows.push({
+        label: topupsCount > 0 ? `Top-ups (${topupsCount})` : "Top-ups",
+        value: `+${formatINR(topupsPaise)}`,
+      });
+    }
     if (pocketPaise > spendCapPaise) {
       ledgerRows.push({ label: "Target Save", value: formatINR(pocketPaise - spendCapPaise) });
     }
+  } else if (topupsPaise > 0) {
+    ledgerRows.push("---", {
+      label: topupsCount > 0 ? `Top-ups (${topupsCount})` : "Top-ups",
+      value: `+${formatINR(topupsPaise)}`,
+    });
   }
 
   if (overBudget && pocketPaise > 0) {
@@ -162,11 +177,34 @@ export function renderActiveEventsCard(events: EventRecord[]): string {
   ].join("\n");
 }
 
+export function renderBalanceAddedCard(params: {
+  credit: BalanceCreditRecord;
+  pocketPaise: number;
+  remainingPaise: number;
+}): string {
+  const { credit, pocketPaise, remainingPaise } = params;
+  return [
+    `<b>Balance Added</b> · <code>${escapeHTML(credit.id)}</code>`,
+    ``,
+    `<b>+${escapeHTML(formatINR(credit.amount_paise))}</b>  <i>${escapeHTML(credit.note)}</i>`,
+    ``,
+    swissTable([
+      { label: "Method", value: credit.payment_method },
+      { label: "Date", value: credit.credit_date },
+      "---",
+      { label: "Monthly Pocket", value: formatINR(pocketPaise) },
+      { label: "Remaining", value: formatINR(remainingPaise) },
+    ]),
+    `<i>Pinned dashboard updated.</i>`,
+  ].join("\n");
+}
+
 export function renderBudgetUpdatedCard(params: {
   yearMonth: string;
   pocketPaise: number;
   spendCapPaise: number;
   categoryUpdate?: { category: string; capPaise: number };
+  deltaNote?: string;
 }): string {
   const rows: SwissTableRow[] = [
     { label: "Monthly Pocket", value: formatINR(params.pocketPaise) },
@@ -178,12 +216,14 @@ export function renderBudgetUpdatedCard(params: {
       value: formatINR(params.categoryUpdate.capPaise),
     });
   }
-  return [
+  const lines: string[] = [
     `<b>Budget Updated</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
-    ``,
-    swissTable(rows),
-    `<i>Pinned dashboard updated.</i>`,
-  ].join("\n");
+  ];
+  if (params.deltaNote) {
+    lines.push(`<i>${escapeHTML(params.deltaNote)}</i>`);
+  }
+  lines.push(``, swissTable(rows), `<i>Pinned dashboard updated.</i>`);
+  return lines.join("\n");
 }
 
 export function renderBudgetThresholdAlertCard(params: {

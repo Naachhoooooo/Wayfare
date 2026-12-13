@@ -2,6 +2,7 @@
 // Dispatches Zone 2 Event Group commands and Zone 1 Event Manager domain modules.
 
 import { ActionsRepo } from "../../db/actions";
+import { BalanceRepo } from "../../db/balance";
 import { BudgetsRepo } from "../../db/budgets";
 import { EventsRepo } from "../../db/events";
 import { IousRepo } from "../../db/ious";
@@ -51,6 +52,7 @@ export async function handleCommand(
     reminders: new RemindersRepo(env.DB),
     mirrors: new MirrorsRepo(env.DB),
     budgets: new BudgetsRepo(env.DB),
+    balance: new BalanceRepo(env.DB),
     ious: new IousRepo(env.DB),
     wsRepo: new WorkspaceRepo(env.DB),
   };

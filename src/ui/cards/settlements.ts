@@ -1,7 +1,6 @@
 import { formatINR } from "../../domain/money";
-import { ParticipantNet, SettlementRecord, Tone } from "../../types/domain";
+import { ParticipantNet, SettlementRecord } from "../../types/domain";
 import { escapeHTML, formatISTNow, formatISTTimeOnly, swissTable, SwissTableRow } from "../html";
-import { voiceLine } from "../tones";
 import { pluralize } from "./helpers";
 
 export function renderSettlementOverviewCard(params: {
@@ -11,7 +10,6 @@ export function renderSettlementOverviewCard(params: {
   transfers: SettlementRecord[];
   parityDeltaPaise: number;
   parityAllowed?: boolean;
-  tone: Tone;
 }): string {
   const parityAllowed = params.parityAllowed ?? Math.abs(params.parityDeltaPaise) <= 100;
   const dustText =
@@ -46,7 +44,7 @@ export function renderSettlementOverviewCard(params: {
 
   const footer =
     params.transfers.length === 0
-      ? `<i>${voiceLine(params.tone, "settled_clean")}</i>`
+      ? `<i>All settled.</i>`
       : `<i>Tap Settlements to open and clear each pending transfer.</i>`;
 
   return [

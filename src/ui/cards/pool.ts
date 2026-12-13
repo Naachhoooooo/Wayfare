@@ -1,7 +1,6 @@
 import { formatINR } from "../../domain/money";
-import { KittyMethod, PoolSummary, Tone } from "../../types/domain";
+import { KittyMethod, PoolSummary } from "../../types/domain";
 import { escapeHTML, formatISTTimeOnly, progressBar, swissTable } from "../html";
-import { voiceLine } from "../tones";
 import { pluralize } from "./helpers";
 
 export function renderDepositCard(params: {
@@ -139,12 +138,11 @@ export function renderTopicOnboardingCard(params: {
   custodianName: string;
   memberNames: string[];
   targetBudgetPaise: number;
-  tone: Tone;
 }): string {
   const budgetText = params.targetBudgetPaise > 0 ? formatINR(params.targetBudgetPaise) : "Not set";
   return [
     `<b>${escapeHTML(params.tag)}</b> · Event Active`,
-    `<i>${voiceLine(params.tone, "topic_created")}</i>`,
+    `<i>Event ledger initialized.</i>`,
     ``,
     swissTable([
       { label: "Event Manager", value: params.custodianName },

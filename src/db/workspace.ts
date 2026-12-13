@@ -1,4 +1,4 @@
-import { Tone, WorkspaceConfig } from "../types/domain";
+import { WorkspaceConfig } from "../types/domain";
 
 const DEFAULT_WORKSPACE: WorkspaceConfig = {
   id: 1,
@@ -9,7 +9,6 @@ const DEFAULT_WORKSPACE: WorkspaceConfig = {
   topic_audit_log: null,
   topic_reminders: null,
   dashboard_message_id: null,
-  tone: "MINIMAL",
   bot_username: null,
 };
 
@@ -74,13 +73,6 @@ export class WorkspaceRepo {
     await this.db
       .prepare("UPDATE workspace_config SET bot_username = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1")
       .bind(username)
-      .run();
-  }
-
-  async setTone(tone: Tone): Promise<void> {
-    await this.db
-      .prepare("UPDATE workspace_config SET tone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1")
-      .bind(tone)
       .run();
   }
 }

@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.9.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.10.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -202,9 +202,10 @@ Event Manager confirms payment below.
 ### 💸 Personal Ledger & Dynamic Dashboard
 - **Natural-language logging**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `20 nov 500 cab`, `🍕 650`.
 - **Auto-categorization** across 9 categories tuned for everyday Indian spending (`blinkit`, `kirana`, `rapido`, `jio recharge`, etc.) plus emoji hints.
-- **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
-- **Flat Telegram `/` command menu & tap-to-copy Entry Guides**: Every feature is directly reachable from Telegram's native `/` menu (21 curated daily, IOU, and event commands—zero deep nested menus). Tapping any parameterized command bare (`/lent`, `/repaid`, `/pocket`, `/budget`, `/deposit`, `/member add`, `/remind`, `/restore`, `/hardwipe`) returns a Swiss **Entry Guide** card with exact syntax and tap-to-copy `<code>` examples.
-- **Two-tier `/help` & universal Undo**: `/help` opens a scannable **Quick Start** entry guide with a single 1-step **`Expand Full Command Guide`** ↔ **`← Quick Start`** toggle, while local 1-step Back trails and one-tap **Undo** stay intact across expenses, deposits, swaps, event & personal budgets, `/repaid` repayments, and settlements.
+- **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, incremental balance top-ups (`/addbal`), monthly pocket & deltas (`/pocket 25000`, `/pocket +5000`, `/pocket -2000`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
+- **Linked Chat `/config` Settings Panel**: Once provisioned, running `/config` opens a live control panel for your linked Supergroup with 5 vertical one-tap actions—**Verify & Repair Topics**, **Re-pin Dashboard**, **Split Nudges ON/OFF**, **Sync Telegram `/` Menu**, and **Relink / Change Chat** (with 1-step `← Back to Config`).
+- **Flat Telegram `/` command menu & tap-to-copy Entry Guides**: Every feature is directly reachable from Telegram's native `/` menu (21 curated daily, balance, IOU, and event commands—zero deep nested menus). Tapping any parameterized command bare (`/addbal`, `/lent`, `/repaid`, `/pocket`, `/budget`, `/deposit`, `/member add`, `/remind`, `/restore`, `/hardwipe`) returns a Swiss **Entry Guide** card with exact syntax and tap-to-copy `<code>` examples.
+- **Two-tier `/help` & universal Undo**: `/help` opens a scannable **Quick Start** entry guide with a single 1-step **`Expand Full Command Guide`** ↔ **`← Quick Start`** toggle, while local 1-step Back trails and one-tap **Undo** stay intact across expenses, balance credits, deposits, swaps, event & personal budgets, `/repaid` repayments, and settlements.
 - **Personal Money Lent & IOUs (`/lent`, `/owed`, `/repaid`)**: Track anyone who owes you money separately from your monthly personal spend—with FIFO partial repayments, paginated one-tap `Mark Repaid` cards, `Remind in Reminders`, `Audit Log` restore, and an automatic `Owed to You` row + shortcut button on your pinned Monthly Dashboard whenever receivables are open.
 - **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
 - `/today`, `/month`, `/events`, `/help` (entry quick-start & full command guide), and RFC-4180 `/export` CSV downloads.
@@ -254,8 +255,7 @@ src/
 └── ui/
     ├── cards/                # Domain-split Swiss editorial cards (dashboard, slips, pool, settlements…)
     ├── html.ts               # 30-char mobile tabular grid engine, hairline bars & HTML escaping
-    ├── keyboards.ts          # Mobile-first vertical keyboard builders (<= 64B callback_data enforced)
-    └── tones.ts              # Strictly separated conversational micro-copy (MINIMAL / BOLD / GENZ)
+    └── keyboards.ts          # Mobile-first vertical keyboard builders (<= 64B callback_data enforced)
 ```
 
 ```mermaid
@@ -314,8 +314,9 @@ yesterday 300 cab               → backdated by 1 day
 | Command | Scope | Description |
 |---|---|---|
 | `/start` · `/help [full]` | Owner Vault | Workspace status launchpad and two-tier Quick Start ↔ Full Command Guide |
-| `/config` | Private Supergroup | Provision the 5 workspace topics, pin the live dashboard, and sync Telegram `/` menus |
-| `/pocket 25000` | Owner Vault | Set monthly pocket / income (tap bare for Entry Guide) |
+| `/config [supergroup_id]` | Owner Vault | Linked Chat settings panel (verify topics, re-pin dashboard, nudges, menu, relink) or initial provisioning |
+| `/addbal 5000 salary [upi\|cash\|card]` | Owner Vault | Add money / top-up personal balance with `BAL-` audit ID, `Method ↻`, and `Undo` |
+| `/pocket 25000` · `/pocket +5000` · `/pocket -2000` | Owner Vault | Set or adjust monthly pocket / income (tap bare for Entry Guide) |
 | `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget (tap bare for Entry Guide) |
 | `/today` · `/month` · `/export` | Owner Vault | Personal summaries (`Today` / `This Week` / `This Month`) and RFC-4180 CSV export |
 | `/lent Jo 1500 flight tickets [cash\|upi]` | Owner Vault | Record money someone owes you (separate from monthly spend) |
@@ -332,8 +333,7 @@ yesterday 300 cab               → backdated by 1 day
 | `/mirror [collab]` | `#Event` Topic | Link Event Group, toggle mode, post summary, or run `Test Connection` |
 | `/add 1200 dinner` | Collab Event Group | Event Member expense submission (verified by Event Manager) |
 | `/remind 850 dinner` · `/reminders on\|off` | Owner Vault | Manual nudges and global reminder toggle (mute individual transfers on each settlement card) |
-| `/tone` | Owner Vault | Switch conversational voice: `MINIMAL`, `BOLD`, or `GENZ` |
-| `/restore TX-XXXXXXXX` | Owner Vault | Restore undone expense, deposit, swap, budget adjustment, or `IOU-` record |
+| `/restore TX-XXXXXXXX` | Owner Vault | Restore undone `TX-`, `BAL-`, `DEP-`, `SWP-`, `ADJ-`, or `IOU-` record |
 | `/wipe` · `/hardwipe #Tag` | `#Event` Topic | Archive or permanently purge an event |
 
 <details>
@@ -347,7 +347,8 @@ month - Current month personal log
 lent - Record money someone owes you
 owed - View who owes you money
 repaid - Log partial or full IOU repayment
-pocket - Set monthly pocket / income
+addbal - Add money to your personal balance
+pocket - Set or adjust monthly pocket (+amt/-amt)
 budget - Set monthly, category, or event budget
 events - List active events & open live pools
 pool - Event status, pool & UPI/Cash swaps
@@ -359,10 +360,9 @@ mirror - Link or manage Event Group chat
 export - Download monthly or event CSV
 remind - Post a manual reminder
 reminders - Toggle automated split nudges
-tone - Switch reply voice tone
 restore - Restore an undone record by ID
 help - Entry quick-start & full command guide
-config - Provision workspace topics & sync menu
+config - Linked chat settings & topic setup
 ```
 
 </details>
@@ -375,8 +375,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.9.0 -m "Wayfare v3.9.0"
-git push origin v3.9.0
+git tag -a v3.10.0 -m "Wayfare v3.10.0"
+git push origin v3.10.0
 ```
 
 ---

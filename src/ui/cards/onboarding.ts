@@ -1,5 +1,4 @@
 import { formatINR } from "../../domain/money";
-import { Tone } from "../../types/domain";
 import { escapeHTML, formatYearMonthShort, swissTable, SwissTableRow } from "../html";
 
 export function renderStartCard(configured: boolean): string {
@@ -92,7 +91,7 @@ export function renderConfigFailedCard(
   ].join("\n");
 }
 
-export function renderConfigReadyCard(chatTitle: string, tone: Tone, commandsSynced = true): string {
+export function renderConfigReadyCard(chatTitle: string, commandsSynced = true): string {
   return [
     `<b>Workspace Ready</b> · <code>${escapeHTML(chatTitle)}</code>`,
     ``,
@@ -104,9 +103,49 @@ export function renderConfigReadyCard(chatTitle: string, tone: Tone, commandsSyn
       { label: "Reminders", value: "Active" },
       "---",
       { label: "Command Menu", value: commandsSynced ? "Synced" : "Pending" },
-      { label: "Voice Tone", value: tone },
     ]),
-    `<i>Set your monthly pocket with /pocket 25000 or log in Personal (e.g. 2 shawarma 240).</i>`,
+    `<i>Add balance with /addbal 5000, set pocket with /pocket 25000, or open /config anytime.</i>`,
+  ].join("\n");
+}
+
+export function renderConfigPanelCard(params: {
+  chatTitle: string;
+  chatId: string;
+  topicsReadyCount: number;
+  dashboardPinned: boolean;
+  remindersOn: boolean;
+  notice?: string;
+}): string {
+  const lines: string[] = [
+    `<b>Linked Chat Config</b> · <code>${escapeHTML(params.chatTitle)}</code>`,
+    `<i>Chat ID: ${escapeHTML(params.chatId)}</i>`,
+    ``,
+    swissTable([
+      { label: "Topics", value: `${params.topicsReadyCount} / 5 Ready` },
+      { label: "Dashboard", value: params.dashboardPinned ? "Pinned" : "Not Pinned" },
+      { label: "Split Nudges", value: params.remindersOn ? "ON" : "OFF" },
+    ]),
+  ];
+  if (params.notice) {
+    lines.push(`<i>${escapeHTML(params.notice)}</i>`);
+  }
+  lines.push(`<i>Manage your linked Supergroup settings directly below.</i>`);
+  return lines.join("\n");
+}
+
+export function renderConfigRelinkCard(currentChatTitle: string, currentChatId: string): string {
+  return [
+    `<b>Relink Workspace Chat</b>`,
+    ``,
+    swissTable([
+      { label: "Current Chat", value: currentChatTitle },
+      { label: "Chat ID", value: currentChatId },
+    ]),
+    `1. Create or open a private Supergroup with <b>Topics</b> enabled.`,
+    `2. Add this bot as Admin with <b>Manage Topics</b>, <b>Delete Messages</b>, and <b>Pin Messages</b>.`,
+    `3. Run <code>/config</code> inside that Supergroup, or send <code>/config -100xxxxxxxxxx</code> here.`,
+    ``,
+    `<i>Existing ledger records remain safely stored in your database.</i>`,
   ].join("\n");
 }
 
@@ -120,13 +159,13 @@ export function renderHelpQuickCard(): string {
     `• <code>2 shawarma 240 cash</code>`,
     `• <code>yesterday 300 cab</code>`,
     ``,
-    `<b>2. Money Lent &amp; IOUs</b>`,
+    `<b>2. Balance, Pocket &amp; Budgets</b>`,
+    `• <code>/addbal 5000 salary upi</code> · <code>/pocket +5000</code>`,
+    `• <code>/pocket 25000</code> · <code>/budget 18000</code> · <code>/budget food 6000</code>`,
+    ``,
+    `<b>3. Money Lent &amp; IOUs</b>`,
     `• <code>/lent Jo 1500 flight tickets</code>`,
     `• <code>/owed</code> · <code>/repaid Jo 500</code>`,
-    ``,
-    `<b>3. Pocket &amp; Budgets</b>`,
-    `• <code>/pocket 25000</code>`,
-    `• <code>/budget 18000</code> · <code>/budget food 6000</code>`,
     ``,
     `<b>4. Shared Events</b> <i>(inside any #Event topic)</i>`,
     `• <code>1200 dinner</code> · <code>by:jo 500 fuel</code> · <code>600 snacks pool cash</code>`,
@@ -146,15 +185,16 @@ export function renderHelpCard(): string {
     `• <code>/today</code> · <code>/month</code> · <code>/recent</code> — Daily, monthly &amp; recent personal spend`,
     `• <code>/export [YYYY-MM]</code> — Download monthly CSV (or event CSV in <code>#Event</code>)`,
     ``,
+    `<b>Balance, Pocket &amp; Budgets</b>`,
+    `• <code>/addbal &lt;amt&gt; [note] [upi|cash|card]</code> — Log a balance top-up / credit`,
+    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> — Set or adjust monthly pocket (e.g. <code>/pocket +5000</code>)`,
+    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code> — Monthly or category budget`,
+    `• <code>/budget &lt;amt|+delta|-delta&gt;</code> — Set or adjust event budget (in <code>#Event</code>)`,
+    ``,
     `<b>Money Lent &amp; IOUs</b> <i>(Separate from monthly spend)</i>`,
     `• <code>/lent &lt;person&gt; &lt;amt&gt; [reason] [cash|upi|card]</code> — Record money owed to you`,
     `• <code>/owed [person]</code> — Open receivables summary &amp; one-tap repayment picker`,
     `• <code>/repaid &lt;person|IOU-ID&gt; &lt;amt|all&gt;</code> — Log partial FIFO or full repayment`,
-    ``,
-    `<b>Pocket &amp; Budgets</b>`,
-    `• <code>/pocket &lt;amt&gt;</code> — Set monthly pocket / income (e.g. <code>/pocket 25000</code>)`,
-    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code> — Monthly or category budget`,
-    `• <code>/budget &lt;amt|+delta|-delta&gt;</code> — Set or adjust event budget (in <code>#Event</code>)`,
     ``,
     `<b>Events &amp; Members</b> <i>(inside any #Event topic, e.g. #Goa2026)</i>`,
     `• <code>/events</code> — List active events and open any live pool`,
@@ -176,10 +216,9 @@ export function renderHelpCard(): string {
     `• Event Group commands: <code>/pool</code> · <code>/status</code> · <code>/settle</code> · <code>/report</code>`,
     ``,
     `<b>Workspace, Reminders &amp; Safety</b>`,
-    `• <code>/start</code> · <code>/help</code> · <code>/config [supergroup_id]</code> — Status, guide &amp; topic setup`,
-    `• <code>/tone [minimal|bold|genz]</code> — Switch reply voice tone`,
+    `• <code>/start</code> · <code>/help</code> · <code>/config [supergroup_id]</code> — Status, guide &amp; linked chat settings`,
     `• <code>/remind [amt] &lt;note&gt;</code> · <code>/reminders [on|off]</code> — Manual &amp; split nudges`,
-    `• <code>/restore &lt;ID&gt;</code> — Restore undone <code>TX-</code>, <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>, or <code>IOU-</code>`,
+    `• <code>/restore &lt;ID&gt;</code> — Restore undone <code>TX-</code>, <code>BAL-</code>, <code>DEP-</code>, <code>SWP-</code>, <code>ADJ-</code>, or <code>IOU-</code>`,
     `• <code>/wipe</code> · <code>/hardwipe &lt;#Tag&gt;</code> — Archive or permanently purge an event`,
   ].join("\n");
 }

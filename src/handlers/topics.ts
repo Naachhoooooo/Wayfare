@@ -10,7 +10,6 @@ import { displayHandle } from "../domain/money";
 import { renderTopicOnboardingCard } from "../ui/cards";
 import { escapeHTML } from "../ui/html";
 import { topicClosedKeyboard, topicOnboardingKeyboard } from "../ui/keyboards";
-import { voiceLine } from "../ui/tones";
 
 export async function handleForumTopicLifecycle(
   msg: TelegramMessage,
@@ -65,7 +64,6 @@ export async function handleForumTopicLifecycle(
         custodianName: custodian.display_name,
         memberNames: [custodian.display_name],
         targetBudgetPaise: event.target_budget_paise,
-        tone: ws.tone,
       }),
       reply_markup: topicOnboardingKeyboard(threadId, event.id),
     });
@@ -103,7 +101,7 @@ export async function handleForumTopicLifecycle(
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `<b>${escapeHTML(event.tag)} Closed</b>\n<i>${voiceLine(ws.tone, "topic_closed")}</i>`,
+      text: `<b>${escapeHTML(event.tag)} Closed</b>\n<i>Topic closed. Run final settlement below.</i>`,
       reply_markup: topicClosedKeyboard(event.id),
     });
   }
@@ -118,7 +116,7 @@ export async function handleForumTopicLifecycle(
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `<b>${escapeHTML(event.tag)} Reopened</b>\n<i>${voiceLine(ws.tone, "topic_reopened")}</i>`,
+      text: `<b>${escapeHTML(event.tag)} Reopened</b>\n<i>Event ledger reopened.</i>`,
     });
   }
 

@@ -11,7 +11,9 @@ import {
   renderCapConfirmCard,
   renderCollabPendingAck,
   renderCommandSyntaxCard,
+  renderConfigPanelCard,
   renderConfigReadyCard,
+  renderConfigRelinkCard,
   renderCsvExportCaption,
   renderDepositCard,
   renderHelpCard,
@@ -50,10 +52,13 @@ import {
 import {
   activeEventsKeyboard,
   auditRestoreKeyboard,
+  balanceAddedKeyboard,
   budgetUndoKeyboard,
   categoryPickerKeyboard,
   configFailedKeyboard,
+  configPanelKeyboard,
   configReadyKeyboard,
+  configRelinkKeyboard,
   confirmKeyboard,
   dashboardKeyboard,
   depositOwnerKeyboard,
@@ -83,7 +88,6 @@ import {
   startActiveKeyboard,
   swapOwnerKeyboard,
   swapShortfallKeyboard,
-  toneSelectorKeyboard,
   topicClosedKeyboard,
   topicOnboardingKeyboard,
   tripReportKeyboard,
@@ -172,6 +176,7 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["swapOwnerKeyboard", swapOwnerKeyboard("SWP-72K9M4B1")],
       ["auditRestoreKeyboard(TX)", auditRestoreKeyboard("TX", sampleTx)],
       ["auditRestoreKeyboard(IOU)", auditRestoreKeyboard("IOU", "IOU-AB12CD34")],
+      ["auditRestoreKeyboard(BAL)", auditRestoreKeyboard("BAL", "BAL-AB12CD34")],
       ["expenseShortfallKeyboard", expenseShortfallKeyboard({ token: sampleAct, shortfallPaise: 50000, custodianId: 999, custodianName: "@nachoo" })],
       ["swapShortfallKeyboard", swapShortfallKeyboard(sampleAct, 50000, "UPI")],
       ["confirmKeyboard", confirmKeyboard(sampleAct, "Confirm Archive")],
@@ -191,7 +196,6 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["receiptVerifyKeyboard", receiptVerifyKeyboard(sampleAct)],
       ["topicOnboardingKeyboard", topicOnboardingKeyboard(42, 9999)],
       ["topicClosedKeyboard", topicClosedKeyboard(9999)],
-      ["toneSelectorKeyboard", toneSelectorKeyboard("MINIMAL")],
       ["splitReminderKeyboard(unmuted)", splitReminderKeyboard(sampleSet, 240000, false)],
       ["splitReminderKeyboard(muted)", splitReminderKeyboard(sampleSet, 240000, true)],
       [
@@ -255,7 +259,11 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
       ["helpQuickKeyboard", helpQuickKeyboard()],
       ["helpFullKeyboard", helpFullKeyboard()],
       ["configReadyKeyboard", configReadyKeyboard()],
+      ["configPanelKeyboard(on)", configPanelKeyboard(true)],
+      ["configPanelKeyboard(off)", configPanelKeyboard(false)],
+      ["configRelinkKeyboard", configRelinkKeyboard()],
       ["configFailedKeyboard", configFailedKeyboard("-1001234567890")],
+      ["balanceAddedKeyboard", balanceAddedKeyboard("BAL-7K9M2P4A", "UPI")],
       ["budgetUndoKeyboard", budgetUndoKeyboard(sampleAct)],
     ];
 
@@ -367,7 +375,6 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
       transfers: [sampleTransfer],
       parityDeltaPaise: 1,
       parityAllowed: true,
-      tone: "MINIMAL",
     });
     expect(summary).toContain("Pending Transfers");
     expect(summary).toContain("Viz</code> → <code>@nachoo");
@@ -519,9 +526,13 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
       topCategories: [],
       owedToYouPaise: 250000,
       owedOpenCount: 2,
+      topupsPaise: 500000,
+      topupsCount: 2,
     });
     expect(dashWithOwed).toContain("Owed to You (2)");
     expect(dashWithOwed).toContain("₹2,500.00");
+    expect(dashWithOwed).toContain("Top-ups (2)");
+    expect(dashWithOwed).toContain("+₹5,000.00");
   });
 
   it("renders structured Soft Archive and Permanent Purge confirmation cards", () => {
@@ -581,7 +592,6 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
         custodianName: "@nachoo",
         memberNames: ["@nachoo", "Jo"],
         targetBudgetPaise: 2000000,
-        tone: "MINIMAL",
       }),
       renderDepositCard({
         depId: "DEP-1",
@@ -613,7 +623,6 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
         creditorLabel: "@nachoo",
         amountPaise: 50000,
         createdAt: "2026-11-24 00:00:00",
-        tone: "MINIMAL",
         isMuted: true,
       }),
       renderTripExpenseSlip({
@@ -742,7 +751,6 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
       transfers: manyTransfers,
       parityDeltaPaise: 0,
       parityAllowed: true,
-      tone: "MINIMAL",
     });
     expect(longOverview).toContain("<blockquote expandable>");
   });
@@ -756,6 +764,7 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
       "/start",
       "/help",
       "/config",
+      "/addbal",
       "/pocket",
       "/budget",
       "/today",
@@ -780,7 +789,6 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
       "/report",
       "/mirror",
       "/add",
-      "/tone",
       "/remind",
       "/reminders",
       "/restore",
@@ -790,6 +798,7 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
     for (const cmd of requiredCommands) {
       expect(help, `/help missing ${cmd}`).toContain(cmd);
     }
+    expect(help).not.toContain("/tone");
     expect(help).not.toContain("/menu");
     expect(help).not.toContain("/settings");
     expect(help).not.toMatch(/\/cap|\/inflate|\/kitty|#kitty/i);
@@ -869,7 +878,6 @@ describe("Wayfare v3.4 Swiss Minimalist Primitives, Active Events Drill-Down & C
         transfers: [sampleTransfer],
         parityDeltaPaise: 0,
         parityAllowed: true,
-        tone: "MINIMAL",
       }),
     ];
 
@@ -914,14 +922,35 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("repaid");
   });
 
-  it("renders /config ready card with Command Menu sync status and zero purple blockquotes", () => {
-    const synced = renderConfigReadyCard("Wayfare Vault", "MINIMAL", true);
+  it("renders /config ready, panel, and relink cards with zero purple blockquotes and zero Voice Tone", () => {
+    const synced = renderConfigReadyCard("Wayfare Vault", true);
     expect(synced).toContain("Command Menu");
     expect(synced).toContain("Synced");
+    expect(synced).not.toContain("Voice Tone");
     expect(synced).not.toContain("<blockquote");
 
-    const pending = renderConfigReadyCard("Wayfare Vault", "BOLD", false);
+    const pending = renderConfigReadyCard("Wayfare Vault", false);
     expect(pending).toContain("Pending");
+
+    const panel = renderConfigPanelCard({
+      chatTitle: "Wayfare Vault",
+      chatId: "-1001234567890",
+      topicsReadyCount: 5,
+      dashboardPinned: true,
+      remindersOn: true,
+      notice: "All 5 topics verified and synced.",
+    });
+    expect(panel).toContain("Linked Chat Config");
+    expect(panel).toContain("5 / 5 Ready");
+    expect(panel).toContain("Pinned");
+    expect(panel).toContain("ON");
+    expect(panel).toContain("All 5 topics verified and synced.");
+    expect(panel).not.toContain("<blockquote");
+
+    const relink = renderConfigRelinkCard("Wayfare Vault", "-1001234567890");
+    expect(relink).toContain("Relink Workspace Chat");
+    expect(relink).toContain("-1001234567890");
+    expect(relink).not.toContain("<blockquote");
   });
 
   it("wires quick navigation across Start, Event Status/Pool (owner vs. group), and Members", () => {
@@ -1025,7 +1054,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(fullKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
   });
 
-  it("curates a flat 21-command OWNER_BOT_COMMANDS menu (with /events, zero nested /menu or /settings)", () => {
+  it("curates a flat 21-command OWNER_BOT_COMMANDS menu (with /addbal & /events, zero /tone, /menu, or /settings)", () => {
     const ownerCmds = OWNER_BOT_COMMANDS.map((c) => c.command);
     expect(ownerCmds).toEqual([
       "today",
@@ -1033,6 +1062,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       "lent",
       "owed",
       "repaid",
+      "addbal",
       "pocket",
       "budget",
       "events",
@@ -1045,11 +1075,11 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       "export",
       "remind",
       "reminders",
-      "tone",
       "restore",
       "help",
       "config",
     ]);
+    expect(ownerCmds).not.toContain("tone");
     expect(ownerCmds).not.toContain("menu");
     expect(ownerCmds).not.toContain("settings");
     expect(EVENT_GROUP_BOT_COMMANDS.map((c) => c.command)).toEqual(["add", "pool", "settle", "report"]);
@@ -1064,8 +1094,29 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     ]);
 
     const configKb = configReadyKeyboard();
-    expect(allButtonLabels(configKb)).toEqual(["Help & Entry Guide"]);
-    expect(configKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
+    expect(configKb.inline_keyboard).toHaveLength(1);
+    expect(allButtonLabels(configKb)).toEqual(["Config Menu", "Entry Guide"]);
+    expect(configKb.inline_keyboard[0][0].callback_data).toBe(CB.CFG_VIEW);
+    expect(configKb.inline_keyboard[0][1].callback_data).toBe(CB.OPEN_HELP);
+
+    const panelKb = configPanelKeyboard(true);
+    expect(panelKb.inline_keyboard).toHaveLength(5);
+    expect(allButtonLabels(panelKb)).toEqual([
+      "Verify & Repair Topics",
+      "Re-pin Dashboard",
+      "Split Nudges: ON ↻",
+      "Sync Telegram / Menu",
+      "Relink / Change Chat",
+    ]);
+
+    const relinkKb = configRelinkKeyboard();
+    expect(relinkKb.inline_keyboard).toHaveLength(1);
+    expect(allButtonLabels(relinkKb)).toEqual(["← Back to Config"]);
+    expect(relinkKb.inline_keyboard[0][0].callback_data).toBe(CB.CFG_VIEW);
+
+    const balKb = balanceAddedKeyboard("BAL-7K9M2P4A", "UPI");
+    expect(balKb.inline_keyboard).toHaveLength(1);
+    expect(allButtonLabels(balKb)).toEqual(["Method: UPI ↻", "Undo"]);
 
     const repayUndoKb = iouRepaymentUndoKeyboard("ACT-99Z8Y7X6");
     expect(repayUndoKb.inline_keyboard).toHaveLength(2);

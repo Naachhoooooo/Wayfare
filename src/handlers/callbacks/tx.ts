@@ -1,5 +1,6 @@
 import { isValidCategory } from "../../config/categories";
 import { CB } from "../../config/constants";
+import { BalanceRepo } from "../../db/balance";
 import { EventsRepo } from "../../db/events";
 import { IousRepo } from "../../db/ious";
 import { LedgerRepo, TxRecord } from "../../db/ledger";
@@ -19,6 +20,7 @@ import {
 } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
+  renderBalanceAddedCard,
   renderCapAppliedCard,
   renderDepositCard,
   renderIouRecordedCard,
@@ -29,6 +31,7 @@ import {
 import { buildMessageLink, escapeHTML } from "../../ui/html";
 import {
   adjustmentOwnerKeyboard,
+  balanceAddedKeyboard,
   categoryPickerKeyboard,
   depositOwnerKeyboard,
   iouRecordedKeyboard,
@@ -408,6 +411,52 @@ export async function restoreEntityById(params: {
       refType: "IOU",
       refId: restored.id,
       details: `restored ${restored.id} (${formatINR(restored.amount_paise)}, ${restored.person_label})`,
+    });
+    return true;
+  }
+
+  if (refId.startsWith("BAL-")) {
+    const balance = new BalanceRepo(env.DB);
+    const restored = await balance.restoreCredit(refId);
+    if (!restored) return false;
+    const { credit, monthly } = restored;
+    const overview = await ledger.getOwnerMonthOverview(actor.id, credit.year_month);
+    const remainingPaise = monthly.pocket_paise - (overview.personalPaise + overview.tripSharePaise);
+
+    const targetChatId = credit.source_chat_id ?? ws.supergroup_id;
+    const targetThreadId =
+      targetChatId && ws.supergroup_id && targetChatId === ws.supergroup_id
+        ? (ws.topic_personal ?? undefined)
+        : undefined;
+
+    if (targetChatId) {
+      const sent = await tg.sendMessage({
+        chat_id: targetChatId,
+        message_thread_id: targetThreadId,
+        text: renderBalanceAddedCard({
+          credit,
+          pocketPaise: monthly.pocket_paise,
+          remainingPaise,
+        }),
+        reply_markup: balanceAddedKeyboard(credit.id, credit.payment_method),
+        silent: true,
+      });
+      if (sent.ok && sent.result?.message_id) {
+        await balance.setMessages(credit.id, targetChatId, sent.result.message_id);
+      }
+    }
+
+    await refreshPinnedDashboard(env, tg, ws);
+    await logAuditEvent({
+      env,
+      tg,
+      ws,
+      action: "BAL_RESTORE",
+      actorUserId: actor.id,
+      actorLabel,
+      refType: "BAL",
+      refId: credit.id,
+      details: `restored ${credit.id} (+${formatINR(credit.amount_paise)}, "${credit.note}")`,
     });
     return true;
   }

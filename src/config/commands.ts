@@ -14,7 +14,8 @@ export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
   { command: "lent", description: "Record money someone owes you" },
   { command: "owed", description: "View who owes you money" },
   { command: "repaid", description: "Log partial or full IOU repayment" },
-  { command: "pocket", description: "Set monthly pocket / income" },
+  { command: "addbal", description: "Add money to your personal balance" },
+  { command: "pocket", description: "Set or adjust monthly pocket (+amt/-amt)" },
   { command: "budget", description: "Set monthly, category, or event budget" },
   { command: "events", description: "List active events & open live pools" },
   { command: "pool", description: "Event status, pool & UPI/Cash swaps" },
@@ -26,10 +27,9 @@ export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
   { command: "export", description: "Download monthly or event CSV" },
   { command: "remind", description: "Post a manual reminder" },
   { command: "reminders", description: "Toggle automated split nudges" },
-  { command: "tone", description: "Switch reply voice tone" },
   { command: "restore", description: "Restore an undone record by ID" },
   { command: "help", description: "Entry quick-start & full command guide" },
-  { command: "config", description: "Provision workspace topics & sync menu" },
+  { command: "config", description: "Linked chat settings & topic setup" },
 ];
 
 export const EVENT_GROUP_BOT_COMMANDS: BotCommandSpec[] = [

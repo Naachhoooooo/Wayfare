@@ -1,3 +1,4 @@
+import { syncTelegramCommandMenu } from "../../config/commands";
 import { CB } from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
 import { BudgetsRepo } from "../../db/budgets";
@@ -15,19 +16,19 @@ import { refreshPinnedDashboard } from "../../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
-import { Category, Tone, UserRecord, WorkspaceConfig } from "../../types/domain";
+import { Category, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
   renderActiveEventsCard,
   renderBudgetUndoneCard,
   renderCapAppliedCard,
+  renderConfigRelinkCard,
   renderCsvExportCaption,
   renderHelpCard,
   renderHelpQuickCard,
   renderMembersPanelCard,
   renderOwedListCard,
   renderPeriodSummaryCard,
-  renderToneSettingsCard,
   renderTopicOnboardingCard,
   renderWipedEventCard,
 } from "../../ui/cards";
@@ -41,17 +42,16 @@ import {
 import {
   activeEventsKeyboard,
   adjustmentOwnerKeyboard,
+  configRelinkKeyboard,
   helpFullKeyboard,
   helpQuickKeyboard,
   membersPanelKeyboard,
   owedPickerKeyboard,
   periodSummaryKeyboard,
-  toneSelectorKeyboard,
   topicOnboardingKeyboard,
   undoWipeKeyboard,
 } from "../../ui/keyboards";
-import { voiceLine } from "../../ui/tones";
-import { runWorkspaceProvisioning } from "../config";
+import { buildConfigPanelView, runWorkspaceProvisioning } from "../config";
 
 export async function handleSettingsAndDashboardCallbacks(params: {
   cq: TelegramCallbackQuery;
@@ -113,6 +113,155 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       ...(outcome.replyMarkup ? { reply_markup: outcome.replyMarkup } : {}),
     });
     await tg.answerCallbackQuery(cq.id, outcome.ok ? "Workspace ready!" : "Permissions still missing");
+    return true;
+  }
+
+  // Linked Chat Config Panel — View / Back to Config
+  if (data === CB.CFG_VIEW) {
+    if (!ws.supergroup_id) {
+      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+      return true;
+    }
+    const panel = await buildConfigPanelView({ tg, ws, actor });
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: panel.text,
+      reply_markup: panel.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // Linked Chat Config Panel — Verify & Repair Topics
+  if (data === CB.CFG_VERIFY) {
+    if (!ws.supergroup_id) {
+      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+      return true;
+    }
+    const outcome = await runWorkspaceProvisioning({
+      targetChatId: ws.supergroup_id,
+      actorUser: cq.from,
+      env,
+      tg,
+      ws,
+    });
+    if (!outcome.ok) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: outcome.text,
+        ...(outcome.replyMarkup ? { reply_markup: outcome.replyMarkup } : {}),
+      });
+      await tg.answerCallbackQuery(cq.id, "Permissions missing", true);
+      return true;
+    }
+    const refreshedWs = await wsRepo.get();
+    const panel = await buildConfigPanelView({
+      tg,
+      ws: refreshedWs,
+      actor,
+      notice: "All 5 topics verified and synced.",
+    });
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: panel.text,
+      reply_markup: panel.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id, "Topics verified");
+    return true;
+  }
+
+  // Linked Chat Config Panel — Re-pin Dashboard
+  if (data === CB.CFG_REPIN) {
+    if (!ws.supergroup_id) {
+      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+      return true;
+    }
+    const pinned = await refreshPinnedDashboard(env, tg, ws, { forceRepin: true });
+    const refreshedWs = await wsRepo.get();
+    const panel = await buildConfigPanelView({
+      tg,
+      ws: refreshedWs,
+      actor,
+      notice: pinned
+        ? "Dashboard refreshed and pinned."
+        : "Could not pin Dashboard — verify Pin Messages permission.",
+    });
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: panel.text,
+      reply_markup: panel.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id, pinned ? "Dashboard re-pinned" : "Pin failed");
+    return true;
+  }
+
+  // Linked Chat Config Panel — Toggle Automated Split Nudges
+  if (data === CB.CFG_NUDGE) {
+    if (!ws.supergroup_id) {
+      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+      return true;
+    }
+    const nextOn = actor.reminder_opt_in !== 1;
+    await users.setGlobalReminderOptIn(actor.id, nextOn);
+    const updatedActor: UserRecord = { ...actor, reminder_opt_in: nextOn ? 1 : 0 };
+    const panel = await buildConfigPanelView({
+      tg,
+      ws,
+      actor: updatedActor,
+      notice: nextOn ? "Automated split nudges turned ON." : "Automated split nudges turned OFF.",
+    });
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: panel.text,
+      reply_markup: panel.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id, nextOn ? "Split nudges ON" : "Split nudges OFF");
+    return true;
+  }
+
+  // Linked Chat Config Panel — Sync Telegram / Command Menu
+  if (data === CB.CFG_SYNC_MENU) {
+    if (!ws.supergroup_id) {
+      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+      return true;
+    }
+    const synced = await syncTelegramCommandMenu(tg, ws.supergroup_id).catch(() => false);
+    const panel = await buildConfigPanelView({
+      tg,
+      ws,
+      actor,
+      notice: synced ? "Telegram / command menu synced." : "Could not sync menu — please retry.",
+    });
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: panel.text,
+      reply_markup: panel.replyMarkup,
+    });
+    await tg.answerCallbackQuery(cq.id, synced ? "Command menu synced" : "Sync failed");
+    return true;
+  }
+
+  // Linked Chat Config Panel — Relink / Change Chat (1-step back to Config)
+  if (data === CB.CFG_RELINK) {
+    if (!ws.supergroup_id) {
+      await tg.answerCallbackQuery(cq.id, "No linked workspace chat yet.", true);
+      return true;
+    }
+    const chatRes = await tg.getChat(ws.supergroup_id).catch(() => null);
+    const chatTitle = chatRes?.ok && chatRes.result?.title ? chatRes.result.title : ws.supergroup_id;
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderConfigRelinkCard(chatTitle, ws.supergroup_id),
+      reply_markup: configRelinkKeyboard(),
+    });
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
@@ -438,7 +587,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
-      text: `<b>Event Restored</b> · <code>${escapeHTML(evt.tag)}</code>\n<i>${voiceLine(ws.tone, "undo_wipe")}</i>`,
+      text: `<b>Event Restored</b> · <code>${escapeHTML(evt.tag)}</code>\n<i>Event restored to active ledgers.</i>`,
       reply_markup: { inline_keyboard: [] },
     });
     await tg.answerCallbackQuery(cq.id, "Event restored");
@@ -484,7 +633,6 @@ export async function handleSettingsAndDashboardCallbacks(params: {
         custodianName: custodian?.display_name || actorLabel,
         memberNames: members.map((m) => m.display_name),
         targetBudgetPaise: adj.new_budget_paise,
-        tone: ws.tone,
       }),
       reply_markup: topicOnboardingKeyboard(threadId, evt.id),
     });
@@ -622,22 +770,6 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     });
     await tg.answerCallbackQuery(cq.id, "Disconnected");
     ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
-    return true;
-  }
-
-  // Tone selector
-  if (data.startsWith(CB.TONE)) {
-    const tone = data.slice(CB.TONE.length) as Tone;
-    if (tone === "MINIMAL" || tone === "BOLD" || tone === "GENZ") {
-      await wsRepo.setTone(tone);
-      await tg.safeEditMessageText({
-        chat_id: msg.chat.id,
-        message_id: msg.message_id,
-        text: renderToneSettingsCard(tone, voiceLine(tone, "tone_switched")),
-        reply_markup: toneSelectorKeyboard(tone),
-      });
-      await tg.answerCallbackQuery(cq.id, `Voice: ${tone}`);
-    }
     return true;
   }
 

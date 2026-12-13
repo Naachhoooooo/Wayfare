@@ -1,6 +1,6 @@
-// Wayfare v3.5 — Modular Swiss-Grade Telegram HTML Card Catalog
+// Wayfare v3.10 — Modular Swiss-Grade Telegram HTML Card Catalog
 // 4-Zone Editorial Grammar: Quiet Header · Focal Anchor · 30-char Tabular Grid · Quiet Footer.
-// Data & Ledger Layer stays strictly tone-free; Voice Layer applies only to conversational subtitles.
+// Strictly clean, minimal financial typography across all views and notifications.
 
 export * from "./onboarding";
 export * from "./dashboard";

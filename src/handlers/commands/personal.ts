@@ -1,12 +1,14 @@
 import { normalizeCategory } from "../../config/categories";
 import { UNDO_TTL_SECONDS } from "../../config/constants";
+import { parseAddBalanceCommand, parsePocketArg } from "../../domain/balance-parser";
 import { buildPersonalCsv, buildTripCsv } from "../../domain/csv";
-import { parseRupeesToPaise } from "../../domain/money";
+import { formatINR, parseRupeesToPaise } from "../../domain/money";
+import { logAuditEvent } from "../../services/audit";
 import { refreshPinnedDashboard } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
-import { Tone } from "../../types/domain";
 import {
   renderActiveEventsCard,
+  renderBalanceAddedCard,
   renderBudgetUpdatedCard,
   renderCommandSyntaxCard,
   renderCsvExportCaption,
@@ -15,11 +17,11 @@ import {
   renderManualReminderCard,
   renderPeriodSummaryCard,
   renderStartCard,
-  renderToneSettingsCard,
 } from "../../ui/cards";
 import { escapeHTML, formatDisplayDate, formatYearMonthShort, istDateString, istYearMonth } from "../../ui/html";
 import {
   activeEventsKeyboard,
+  balanceAddedKeyboard,
   budgetUndoKeyboard,
   helpFullKeyboard,
   helpQuickKeyboard,
@@ -27,16 +29,14 @@ import {
   optInRestoreKeyboard,
   periodSummaryKeyboard,
   startActiveKeyboard,
-  toneSelectorKeyboard,
 } from "../../ui/keyboards";
-import { voiceLine } from "../../ui/tones";
 import { restoreEntityById } from "../callbacks/tx";
 import { handleConfigCommand } from "../config";
 import { OwnerCommandContext } from "./context";
 
 export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext): Promise<Response | null> {
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
-  const { actions, budgets, events, ledger, reminders, users, wsRepo } = repos;
+  const { actions, balance, budgets, events, ledger, reminders, users } = repos;
 
   if (cmd === "/start") {
     const configured = Boolean(ws.supergroup_id);
@@ -70,27 +70,109 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
   }
 
   if (cmd === "/config") {
-    return handleConfigCommand(msg, args, env, tg, ws);
+    return handleConfigCommand(msg, args, env, tg, ws, actor);
+  }
+
+  if (cmd === "/addbal") {
+    const body = (msg.text || "").replace(/^\/addbal(?:@\S+)?/i, "").trim();
+    const parsed = parseAddBalanceCommand(body);
+    if (!parsed) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: renderCommandSyntaxCard({
+          command: "/addbal",
+          title: "Add Money to Personal Balance",
+          syntax: "/addbal <amount> [note] [upi|cash|card]",
+          examples: [
+            "/addbal 5000 salary upi",
+            "/addbal 1200 refund",
+            "/addbal 2k freelance cash",
+          ],
+          note: "Logs a balance credit (with Method & Undo) and adds it directly to your Monthly Pocket.",
+        }),
+      });
+    }
+
+    const ym = istYearMonth();
+    const today = istDateString(0);
+    const { credit, monthly } = await balance.create({
+      yearMonth: ym,
+      amountPaise: parsed.amountPaise,
+      paymentMethod: parsed.paymentMethod,
+      note: parsed.note,
+      creditDate: today,
+    });
+
+    const overview = await ledger.getOwnerMonthOverview(actor.id, ym);
+    const totalSpent = overview.personalPaise + overview.tripSharePaise;
+    const remainingPaise = monthly.pocket_paise - totalSpent;
+
+    const sent = await tg.sendMessage({
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: renderBalanceAddedCard({
+        credit,
+        pocketPaise: monthly.pocket_paise,
+        remainingPaise,
+      }),
+      reply_markup: balanceAddedKeyboard(credit.id, credit.payment_method),
+      silent: true,
+    });
+
+    ctx.waitUntil(
+      Promise.all([
+        sent.ok && sent.result?.message_id
+          ? balance.setMessages(credit.id, String(msg.chat.id), sent.result.message_id)
+          : Promise.resolve(),
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "BAL_ADD",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "BAL",
+          refId: credit.id,
+          details: `added ${formatINR(credit.amount_paise)} (${credit.payment_method}) "${credit.note}" -> pocket ${formatINR(monthly.pocket_paise)}`,
+        }),
+      ])
+    );
+
+    return new Response("OK");
   }
 
   if (cmd === "/pocket") {
-    const amt = args[0] ? parseRupeesToPaise(args[0]) : 0;
-    if (amt <= 0) {
+    const parsed = args[0] ? parsePocketArg(args[0]) : null;
+    if (!parsed) {
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: renderCommandSyntaxCard({
           command: "/pocket",
-          title: "Set Monthly Pocket / Income",
-          syntax: "/pocket <amount>",
-          examples: ["/pocket 25000", "/pocket 40k"],
-          note: "Updates your current month's pocket on the pinned Dashboard (with 1-tap Undo).",
+          title: "Set or Adjust Monthly Pocket",
+          syntax: "/pocket <amount|+amount|-amount>",
+          examples: ["/pocket 25000", "/pocket +5000", "/pocket -2000"],
+          note: "Set a monthly total, or use + / - to add or subtract from your current pocket (with 1-tap Undo).",
         }),
       });
     }
     const ym = istYearMonth();
     const prev = await budgets.getMonthlyBudget(ym);
-    const updated = await budgets.setPocket(ym, amt);
+    let updated = prev;
+    let deltaNote: string | undefined;
+
+    if (parsed.mode === "ADD") {
+      updated = await budgets.adjustPocket(ym, parsed.amountPaise);
+      deltaNote = `Added +${formatINR(parsed.amountPaise)} to Monthly Pocket`;
+    } else if (parsed.mode === "SUB") {
+      updated = await budgets.adjustPocket(ym, -parsed.amountPaise);
+      deltaNote = `Subtracted -${formatINR(parsed.amountPaise)} from Monthly Pocket`;
+    } else {
+      updated = await budgets.setPocket(ym, parsed.amountPaise);
+    }
+
     const undoToken = await actions.stagePendingAction({
       actionType: "UNDO_BUDGET",
       actorTelegramId: actor.telegram_id,
@@ -111,6 +193,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         yearMonth: ym,
         pocketPaise: updated.pocket_paise,
         spendCapPaise: updated.spend_cap_paise,
+        deltaNote,
       }),
       reply_markup: budgetUndoKeyboard(undoToken),
     });
@@ -297,8 +380,13 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           command: "/restore",
           title: "Restore an Undone Record",
           syntax: "/restore <Record-ID>",
-          examples: ["/restore TX-AB12CD34", "/restore IOU-AB12CD34", "/restore DEP-AB12CD34"],
-          note: "Supports TX-, DEP-, SWP-, ADJ-, and IOU- IDs from your Audit Log.",
+          examples: [
+            "/restore TX-AB12CD34",
+            "/restore BAL-AB12CD34",
+            "/restore IOU-AB12CD34",
+            "/restore DEP-AB12CD34",
+          ],
+          note: "Supports TX-, BAL-, DEP-, SWP-, ADJ-, and IOU- IDs from your Audit Log.",
         }),
       });
     }
@@ -309,25 +397,6 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       text: ok
         ? `Restored <code>${escapeHTML(refId)}</code> and reposted its card.`
         : `Record <code>${escapeHTML(refId)}</code> not found or already active.`,
-    });
-  }
-
-  if (cmd === "/tone") {
-    const arg = args[0]?.toUpperCase();
-    if (arg === "MINIMAL" || arg === "BOLD" || arg === "GENZ") {
-      await wsRepo.setTone(arg as Tone);
-      return TelegramClient.webhookResponse("sendMessage", {
-        chat_id: msg.chat.id,
-        message_thread_id: threadId,
-        text: renderToneSettingsCard(arg as Tone, voiceLine(arg as Tone, "tone_switched")),
-        reply_markup: toneSelectorKeyboard(arg as Tone),
-      });
-    }
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: threadId,
-      text: renderToneSettingsCard(ws.tone),
-      reply_markup: toneSelectorKeyboard(ws.tone),
     });
   }
 

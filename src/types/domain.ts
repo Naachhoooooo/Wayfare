@@ -1,4 +1,3 @@
-export type Tone = "MINIMAL" | "BOLD" | "GENZ";
 export type PaymentSource = "PERSONAL" | "KITTY";
 export type PaymentMethod = "UPI" | "CASH" | "CARD";
 export type KittyMethod = "UPI" | "CASH";
@@ -40,7 +39,6 @@ export interface WorkspaceConfig {
   topic_audit_log: number | null;
   topic_reminders: number | null;
   dashboard_message_id: number | null;
-  tone: Tone;
   bot_username: string | null;
 }
 
@@ -230,4 +228,17 @@ export interface IouRepaymentSnapshot {
   paid_paise: number;
   status: IouStatus;
   settled_at: string | null;
+}
+
+export interface BalanceCreditRecord {
+  id: string;
+  year_month: string;
+  amount_paise: number;
+  payment_method: PaymentMethod;
+  note: string;
+  credit_date: string;
+  is_active: number;
+  source_chat_id: string | null;
+  source_message_id: number | null;
+  created_at: string;
 }

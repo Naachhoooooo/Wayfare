@@ -4,6 +4,22 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.10.0] - 2026-12-13
+
+### Added
+- **Incremental Balance Credits (`/addbal`) & Pocket Deltas (`/pocket +amt | -amt`)**:
+  - Dedicated `balance_credits` D1 ledger (`migrations/0003_balance_credits.sql` + idempotent once-per-isolate `ensureSchema()` guard in `src/db/balance.ts`) assigning auditable `BAL-XXXXXXXX` IDs that automatically increment `monthly_budgets.pocket_paise` and display a quiet `Top-ups (N)` row on the pinned Monthly Dashboard.
+  - Deterministic parser (`src/domain/balance-parser.ts`) supporting `/addbal 5000 salary upi`, `/addbal 1200 refund`, `/addbal 2k freelance cash`, plus signed `/pocket +5000` / `/pocket -2000` deltas alongside `/pocket 25000` (with 1-tap `Method: UPI ↻`, `Undo`, Audit Log `Restore`, and `/restore BAL-XXXXXXXX`).
+- **Linked Chat `/config` Settings Panel**:
+  - Running bare `/config` when a workspace Supergroup is already linked opens a live **Linked Chat Config** panel displaying chat title, chat ID, topic readiness (`N / 5 Ready`), Dashboard pin status, and Split Nudges state, with 5 vertical one-tap controls: **Verify & Repair Topics**, **Re-pin Dashboard**, **Split Nudges: ON/OFF ↻**, **Sync Telegram `/` Menu**, and **Relink / Change Chat** (with 1-step `← Back to Config`).
+
+### Changed
+- **Flat 21-Command Telegram `/` Menu (`OWNER_BOT_COMMANDS`)**: Replaced `tone` with `addbal`, refreshed `pocket` and `config` descriptions, and updated the BotFather `/setcommands` copy-paste reference in `README.md`.
+- Updated Worker healthcheck response to `Wayfare v3.10 Online`.
+
+### Removed
+- **Deprecated Tone Feature**: Completely removed `/tone`, `CB.TONE`, `toneSelectorKeyboard`, `renderToneSettingsCard`, `WorkspaceRepo.setTone`, and `src/ui/tones.ts`, locking Wayfare to clean minimal Swiss copy across all replies, topics, receipts, and nudges (legacy D1 `workspace_config.tone` column left safely untouched for zero-downtime compatibility).
+
 ## [3.9.0] - 2026-12-13
 
 ### Added

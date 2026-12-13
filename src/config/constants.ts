@@ -60,6 +60,9 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "IOU_REPAY_UNDO",
   "IOU_UNDO",
   "IOU_RESTORE",
+  "BAL_ADD",
+  "BAL_UNDO",
+  "BAL_RESTORE",
 ]);
 
 // All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
@@ -76,6 +79,12 @@ export const CB = {
   OPEN_HELP: "nv:hlp",
   OPEN_HELP_FULL: "nv:hlf",
   CFG_RECHECK: "cfg:ck:",
+  CFG_VIEW: "cfg:vw",
+  CFG_VERIFY: "cfg:vf",
+  CFG_REPIN: "cfg:rp",
+  CFG_NUDGE: "cfg:nd",
+  CFG_SYNC_MENU: "cfg:cm",
+  CFG_RELINK: "cfg:rl",
   BUDGET_UNDO: "bg:un:",
 
   // Transaction inline controls (Owner private vault)
@@ -145,14 +154,13 @@ export const CB = {
   RCPT_APPROVE: "rc:ap:",      // rc:ap:<token>      (M41 Approve)
   RCPT_REJECT: "rc:rj:",       // rc:rj:<token>      (M41 Reject)
 
-  // Confirm / Cancel / Topic / Tone / Reminders
+  // Confirm / Cancel / Topic / Reminders
   CONFIRM: "cf:",              // cf:<token>
   CANCEL: "cn:",               // cn:<token>
   UNDO_WIPE: "wp:re:",         // wp:re:<eventId>
   EVT_JOIN: "ev:jn:",          // ev:jn:<threadId>
   EVT_CAP: "ev:cp:",           // ev:cp:<threadId>:<paise>
   EVT_UNTRACK: "ev:un:",       // ev:un:<threadId>
-  TONE: "tn:",                 // tn:MINIMAL|BOLD|GENZ
   OPT_OFF: "op:off",
   OPT_ON: "op:on",
   REM_CLEAR: "rm:cl:",         // rm:cl:<remId>
@@ -168,4 +176,9 @@ export const CB = {
   IOU_REMIND: "io:rm:",        // io:rm:IOU-XXXXXXXX
   IOU_REPAY_UNDO: "io:ur:",    // io:ur:ACT-XXXXXXXX
   IOU_PAGE_NOOP: "io:pg",      // non-responsive page number indicator
+
+  // Personal Balance Credits (/addbal)
+  BAL_METHOD: "bl:mt:",        // bl:mt:BAL-XXXXXXXX (18B)
+  BAL_UNDO: "bl:un:",          // bl:un:BAL-XXXXXXXX (18B)
+  BAL_RESTORE: "bl:re:",       // bl:re:BAL-XXXXXXXX (18B)
 } as const;

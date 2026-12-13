@@ -1,4 +1,4 @@
-// Wayfare v3.5 Inline Keyboard Builders
+// Wayfare v3.10 Inline Keyboard Builders
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
 //
 // Layout Policy (mobile-first ergonomics):
@@ -21,7 +21,6 @@ import {
   PaymentSource,
   PersonalIouRecord,
   SettlementRecord,
-  Tone,
 } from "../types/domain";
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
 
@@ -124,10 +123,33 @@ export function helpFullKeyboard(): InlineKeyboardMarkup {
   };
 }
 
-// /config Ready card -> direct entry guide shortcut
+// /config Ready card -> 2 short buttons side-by-side
 export function configReadyKeyboard(): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "Help & Entry Guide", callback_data: CB.OPEN_HELP }]],
+    inline_keyboard: layoutTwoButtons(
+      { text: "Config Menu", callback_data: CB.CFG_VIEW },
+      { text: "Entry Guide", callback_data: CB.OPEN_HELP }
+    ),
+  };
+}
+
+// /config Linked Chat Settings Panel -> 5 full-width vertical controls
+export function configPanelKeyboard(remindersOn: boolean): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Verify & Repair Topics", callback_data: CB.CFG_VERIFY }],
+      [{ text: "Re-pin Dashboard", callback_data: CB.CFG_REPIN }],
+      [{ text: `Split Nudges: ${remindersOn ? "ON" : "OFF"} ↻`, callback_data: CB.CFG_NUDGE }],
+      [{ text: "Sync Telegram / Menu", callback_data: CB.CFG_SYNC_MENU }],
+      [{ text: "Relink / Change Chat", callback_data: CB.CFG_RELINK }],
+    ],
+  };
+}
+
+// /config Relink view -> 1-step Back to Linked Chat Config
+export function configRelinkKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "← Back to Config", callback_data: CB.CFG_VIEW }]],
   };
 }
 
@@ -135,6 +157,16 @@ export function configReadyKeyboard(): InlineKeyboardMarkup {
 export function configFailedKeyboard(targetChatId: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: "Re-check Setup", callback_data: `${CB.CFG_RECHECK}${targetChatId}` }]],
+  };
+}
+
+// Personal /addbal Credit Slip -> 2 short buttons side-by-side
+export function balanceAddedKeyboard(creditId: string, method: PaymentMethod): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: layoutTwoButtons(
+      { text: `Method: ${method} ↻`, callback_data: `${CB.BAL_METHOD}${creditId}` },
+      { text: "Undo", callback_data: `${CB.BAL_UNDO}${creditId}` }
+    ),
   };
 }
 
@@ -323,7 +355,7 @@ export function adjustmentOwnerKeyboard(adjId: string): InlineKeyboardMarkup {
 }
 
 export function auditRestoreKeyboard(
-  refType: "TX" | "DEP" | "SWP" | "ADJ" | "IOU",
+  refType: "TX" | "DEP" | "SWP" | "ADJ" | "IOU" | "BAL",
   refId: string
 ): InlineKeyboardMarkup {
   const prefix =
@@ -335,7 +367,9 @@ export function auditRestoreKeyboard(
           ? CB.SWP_RESTORE
           : refType === "IOU"
             ? CB.IOU_RESTORE
-            : CB.ADJ_RESTORE;
+            : refType === "BAL"
+              ? CB.BAL_RESTORE
+              : CB.ADJ_RESTORE;
   return {
     inline_keyboard: [[{ text: "Restore", callback_data: `${prefix}${refId}` }]],
   };
@@ -604,7 +638,7 @@ export function receiptJumpKeyboard(url: string): InlineKeyboardMarkup {
   };
 }
 
-// Topic Onboarding (3 buttons -> vertical), Topic Closed (2 long buttons -> vertical), Tone (3 -> vertical)
+// Topic Onboarding (3 buttons -> vertical), Topic Closed (2 long buttons -> vertical)
 export function topicOnboardingKeyboard(threadId: number, eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -621,18 +655,6 @@ export function topicClosedKeyboard(eventId: number): InlineKeyboardMarkup {
       [{ text: "Calculate Settlement", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
       [{ text: "Shareable Report", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
     ],
-  };
-}
-
-export function toneSelectorKeyboard(activeTone: Tone): InlineKeyboardMarkup {
-  const tones: Tone[] = ["MINIMAL", "BOLD", "GENZ"];
-  return {
-    inline_keyboard: tones.map((t) => [
-      {
-        text: t === activeTone ? `${t} (Active)` : t,
-        callback_data: `${CB.TONE}${t}`,
-      },
-    ]),
   };
 }
 

@@ -4,11 +4,61 @@ import { UsersRepo } from "../db/users";
 import { WorkspaceRepo } from "../db/workspace";
 import { refreshPinnedDashboard } from "../services/dashboard";
 import { TelegramClient } from "../services/telegram";
-import { WorkspaceConfig } from "../types/domain";
+import { UserRecord, WorkspaceConfig } from "../types/domain";
 import { Env } from "../types/env";
 import { InlineKeyboardMarkup, TelegramMessage, TelegramUser } from "../types/telegram";
-import { renderConfigFailedCard, renderConfigReadyCard } from "../ui/cards";
-import { configFailedKeyboard, configReadyKeyboard } from "../ui/keyboards";
+import {
+  renderConfigFailedCard,
+  renderConfigPanelCard,
+  renderConfigReadyCard,
+} from "../ui/cards";
+import {
+  configFailedKeyboard,
+  configPanelKeyboard,
+  configReadyKeyboard,
+} from "../ui/keyboards";
+
+export async function buildConfigPanelView(params: {
+  tg: TelegramClient;
+  ws: WorkspaceConfig;
+  actor: UserRecord;
+  notice?: string;
+}): Promise<{ text: string; replyMarkup: InlineKeyboardMarkup; chatTitle: string; chatId: string }> {
+  const { tg, ws, actor, notice } = params;
+  const chatId = ws.supergroup_id || "Not linked";
+  let chatTitle = chatId;
+
+  if (ws.supergroup_id) {
+    const chatRes = await tg.getChat(ws.supergroup_id).catch(() => null);
+    if (chatRes?.ok && chatRes.result?.title) {
+      chatTitle = chatRes.result.title;
+    }
+  }
+
+  const topicsReadyCount = [
+    ws.topic_dashboard,
+    ws.topic_personal,
+    ws.topic_receipts,
+    ws.topic_audit_log,
+    ws.topic_reminders,
+  ].filter((t) => typeof t === "number" && t > 0).length;
+
+  const remindersOn = actor.reminder_opt_in === 1;
+
+  return {
+    chatTitle,
+    chatId,
+    text: renderConfigPanelCard({
+      chatTitle,
+      chatId,
+      topicsReadyCount,
+      dashboardPinned: Boolean(ws.dashboard_message_id),
+      remindersOn,
+      notice,
+    }),
+    replyMarkup: configPanelKeyboard(remindersOn),
+  };
+}
 
 export async function runWorkspaceProvisioning(params: {
   targetChatId: string;
@@ -16,7 +66,7 @@ export async function runWorkspaceProvisioning(params: {
   env: Env;
   tg: TelegramClient;
   ws: WorkspaceConfig;
-}): Promise<{ ok: boolean; text: string; replyMarkup?: InlineKeyboardMarkup }> {
+}): Promise<{ ok: boolean; text: string; replyMarkup?: InlineKeyboardMarkup; chatTitle?: string }> {
   const { targetChatId, actorUser, env, tg, ws } = params;
 
   const meRes = await tg.getMe();
@@ -45,6 +95,7 @@ export async function runWorkspaceProvisioning(params: {
   if (!isForum || !isAdmin || !canManageTopics || !canDeleteMessages || !canPinMessages) {
     return {
       ok: false,
+      chatTitle,
       text: renderConfigFailedCard(chatTitle, targetChatId, {
         isForum,
         isAdmin,
@@ -97,13 +148,15 @@ export async function runWorkspaceProvisioning(params: {
 
     return {
       ok: true,
-      text: renderConfigReadyCard(chatTitle, refreshedWs.tone, commandsSynced),
+      chatTitle,
+      text: renderConfigReadyCard(chatTitle, commandsSynced),
       replyMarkup: configReadyKeyboard(),
     };
   } catch (err) {
     console.error("/config provisioning failed:", err);
     return {
       ok: false,
+      chatTitle,
       text: `<b>Provisioning Error</b>\nCould not create all 5 topics. Verify bot admin permissions and tap <b>Re-check Setup</b>.`,
       replyMarkup: configFailedKeyboard(targetChatId),
     };
@@ -115,16 +168,30 @@ export async function handleConfigCommand(
   args: string[],
   env: Env,
   tg: TelegramClient,
-  ws: WorkspaceConfig
+  ws: WorkspaceConfig,
+  actor: UserRecord
 ): Promise<Response> {
   if (!msg.from) return new Response("OK");
 
+  const explicitTarget = args[0] && /^-100\d+$/.test(args[0].trim()) ? args[0].trim() : null;
+
+  // Already linked & no explicit relink target -> Open Linked Chat Config panel
+  if (
+    !explicitTarget &&
+    ws.supergroup_id &&
+    (msg.chat.type === "private" || String(msg.chat.id) === ws.supergroup_id)
+  ) {
+    const panel = await buildConfigPanelView({ tg, ws, actor });
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: msg.message_thread_id,
+      text: panel.text,
+      reply_markup: panel.replyMarkup,
+    });
+  }
+
   const targetChatId =
-    args[0] && /^-100\d+$/.test(args[0].trim())
-      ? args[0].trim()
-      : msg.chat.type === "supergroup"
-        ? String(msg.chat.id)
-        : null;
+    explicitTarget ?? (msg.chat.type === "supergroup" ? String(msg.chat.id) : null);
 
   if (!targetChatId) {
     return TelegramClient.webhookResponse("sendMessage", {
