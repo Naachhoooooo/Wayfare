@@ -4,6 +4,16 @@
 
 import { InlineKeyboardMarkup, TelegramChat, TelegramChatMember, TelegramUser } from "../types/telegram";
 
+export interface TelegramWebhookInfo {
+  url: string;
+  has_custom_certificate: boolean;
+  pending_update_count: number;
+  last_error_date?: number;
+  last_error_message?: string;
+  max_connections?: number;
+  allowed_updates?: string[];
+}
+
 export interface TelegramApiResponse<T = any> {
   ok: boolean;
   result?: T;
@@ -72,6 +82,24 @@ export class TelegramClient {
       commands,
       ...(scope ? { scope } : {}),
     });
+  }
+
+  async setWebhook(params: {
+    url: string;
+    secret_token: string;
+    allowed_updates?: string[];
+    drop_pending_updates?: boolean;
+  }) {
+    return this.call<boolean>("setWebhook", {
+      url: params.url,
+      secret_token: params.secret_token,
+      allowed_updates: params.allowed_updates ?? ["message", "callback_query", "my_chat_member"],
+      drop_pending_updates: params.drop_pending_updates ?? false,
+    });
+  }
+
+  async getWebhookInfo() {
+    return this.call<TelegramWebhookInfo>("getWebhookInfo");
   }
 
   async createForumTopic(chat_id: string | number, name: string, icon_color: number) {

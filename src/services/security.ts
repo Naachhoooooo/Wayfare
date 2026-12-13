@@ -2,10 +2,32 @@ import { Env } from "../types/env";
 
 const ENCODER = new TextEncoder();
 
+export async function verifySecretValue(
+  provided: string | null | undefined,
+  env: Env
+): Promise<boolean> {
+  const expected = env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  const candidate = provided?.trim();
+  if (!candidate || !expected) return false;
+  return timingSafeEqualStrings(candidate, expected);
+}
+
 export async function verifyWebhookSecret(request: Request, env: Env): Promise<boolean> {
-  const provided = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-  if (!provided || !env.TELEGRAM_WEBHOOK_SECRET) return false;
-  return timingSafeEqualStrings(provided, env.TELEGRAM_WEBHOOK_SECRET);
+  return verifySecretValue(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), env);
+}
+
+export function isSameOriginRequest(request: Request): boolean {
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return false;
+  }
+  const origin = request.headers.get("Origin");
+  if (!origin) return true;
+  try {
+    return origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
 }
 
 export async function timingSafeEqualStrings(a: string, b: string): Promise<boolean> {

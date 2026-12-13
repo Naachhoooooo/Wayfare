@@ -1,6 +1,6 @@
-# Local development secrets for `npx wrangler dev`
-# Copy this file to `.dev.vars` (which is gitignored) and fill in your values.
-# For production, configure these in Cloudflare Dashboard -> Worker Settings -> Variables and Secrets.
+# Environment variables & secrets template
+# Automatically detected by the "Deploy to Cloudflare" one-click setup wizard.
+# For local dev, copy to `.dev.vars` (gitignored) and fill in your values.
 
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_WEBHOOK_SECRET=

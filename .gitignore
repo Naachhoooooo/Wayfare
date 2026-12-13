@@ -9,3 +9,10 @@ dist/
 *.zip
 .DS_Store
 Thumbs.db
+
+# Local AI agent rules & workspace scratch artifacts (hidden from public repo)
+.agent/
+.agents/
+.aistudio/
+AGENTS.md
+public/assets/aistudio/

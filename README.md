@@ -6,8 +6,10 @@
 
 Log daily spends in plain English. Manage group events, dual-bucket pools, and live Event Groups. Settle up with the fewest possible transfers—entirely inside Telegram with a Swiss minimalist interface.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
+
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.5.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.6.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -26,7 +28,67 @@ Wayfare turns a private Telegram Forum Supergroup into a fast, zero-bloat person
 
 For shared occasions—trips, dinners, concerts, or outings—create any `#Event` forum topic (e.g., `#Goa2026`). Wayfare acts as your integer-paise double-entry accountant with you as the **Event Manager**: tracking a dual-bucket **UPI + Cash Pool**, virtual and Telegram-linked **Event Members**, atomic shortfall splits, minimum-transfer settlements with one-tap clearance cards, and optional live-mirrored **Event Groups** where friends follow along or submit expenses for your approval.
 
-> Built for **$0/month** serverless operation: one Cloudflare Worker, one D1 SQLite database, Workers AI monthly critique, and two cron triggers.
+> Built for **$0/month** serverless operation: one Cloudflare Worker, one D1 SQLite database, Workers AI monthly critique, built-in `/setup` webhook registration, and two cron triggers.
+
+---
+
+## ☁️ One-Click Deploy to Cloudflare Workers (Free Tier)
+
+Deploy your own private Wayfare instance in under 2 minutes—no terminal, no manual SQL, and no `curl` commands required.
+
+### Step 1: Prepare 3 Telegram Values
+1. Message [@BotFather](https://t.me/BotFather) → `/newbot` and copy your **`TELEGRAM_BOT_TOKEN`**.
+   - In BotFather → **Bot Settings**, keep **Group Privacy** = **ENABLED** and **Allow Groups** = **ENABLED**.
+2. Get your numeric Telegram user ID (e.g., via [@userinfobot](https://t.me/userinfobot)) → **`OWNER_TELEGRAM_ID`**.
+3. Pick any strong random string (e.g. `openssl rand -hex 32` or a password generator) → **`TELEGRAM_WEBHOOK_SECRET`**.
+
+### Step 2: Click Deploy to Cloudflare
+<p>
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare">
+    <img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" />
+  </a>
+</p>
+
+Cloudflare's free-tier wizard automatically:
+1. Clones Wayfare into your GitHub account.
+2. Provisions a fresh **Cloudflare D1 SQLite** database (`DB` binding).
+3. Prompts you for **`TELEGRAM_BOT_TOKEN`**, **`TELEGRAM_WEBHOOK_SECRET`**, and **`OWNER_TELEGRAM_ID`** (stored securely as encrypted Worker secrets).
+4. Applies D1 SQL migrations automatically (`npm run deploy`) and publishes your Worker at `https://<your-worker>.workers.dev`.
+
+### Step 3: One-Click Webhook Registration (`/setup`)
+1. Open **`https://<your-worker>.workers.dev/setup`** in your browser.
+2. Confirm all 4 readiness checks show **Configured**.
+3. Enter your **`TELEGRAM_WEBHOOK_SECRET`** and click **Register Webhook & Sync Menu**.
+   - Wayfare automatically registers your HTTPS Telegram webhook (with `secret_token` protection) and syncs Telegram's native `/` autocomplete menus.
+
+### Step 4: Provision Your Private Telegram Workspace
+1. Create a private Supergroup (just you + your bot) and enable **Topics** in Group Settings.
+2. Promote your bot to Admin with **Manage Topics**, **Delete Messages**, and **Pin Messages**.
+3. Send **`/config`** inside the Supergroup. Wayfare creates all 5 topics (**Dashboard**, **Personal**, **Receipts**, **Audit Log**, **Reminders**), pins your live monthly dashboard, and registers your full Event Manager `/` command menu.
+
+<details>
+<summary><strong>Manual CLI / Local Development Setup (Optional)</strong></summary>
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # fill in your local test secrets (gitignored)
+npm run typecheck
+npm test
+npm run dev                      # local Wrangler dev server on http://localhost:3000
+```
+
+Deploy manually from CLI:
+```bash
+npx wrangler d1 create wayfare-db
+npx wrangler secret put TELEGRAM_BOT_TOKEN
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+npx wrangler secret put OWNER_TELEGRAM_ID
+D1_DATABASE_ID=<your-d1-uuid> npm run build && npm run deploy
+```
+
+Then visit `https://<your-worker>.workers.dev/setup` to register the webhook in one click.
+
+</details>
 
 ---
 
@@ -142,7 +204,7 @@ Event Manager confirms payment below.
 - **Natural-language logging**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `20 nov 500 cab`, `🍕 650`.
 - **Auto-categorization** across 9 categories tuned for everyday Indian spending (`blinkit`, `kirana`, `rapido`, `jio recharge`, etc.) plus emoji hints.
 - **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, monthly pocket (`/pocket`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
-- **Native Telegram `/` autocomplete menu & quick navigation**: `/config` automatically syncs separate Telegram command menus for private Event Manager chats and linked Event Groups via `setMyCommands`, while `/start` and `Event Status` provide one-tap navigation between **Active Events**, **This Month Log**, **Event Pool**, **Event Members**, **Settlements**, and **Command Reference**.
+- **Native Telegram `/` autocomplete menu & quick navigation**: `/setup` and `/config` automatically sync separate Telegram command menus for private Event Manager chats and linked Event Groups via `setMyCommands`, while `/start` and `Event Status` provide one-tap navigation between **Active Events**, **This Month Log**, **Event Pool**, **Event Members**, **Settlements**, and **Command Reference**.
 - **Category budgets** with automatic 80% / 100% alerts in `Reminders`.
 - **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
 - `/today`, `/month`, `/recent`, `/help` (complete private command reference), and RFC-4180 `/export` CSV downloads.
@@ -179,12 +241,13 @@ Wayfare has **zero external runtime npm dependencies** and separates pure domain
 
 ```text
 src/
-├── index.ts                  # Worker entrypoint, security gate, zone classifier & crons
+├── index.ts                  # Worker entrypoint, /setup router, security gate & crons
 ├── config/                   # Constants, callback prefixes, categories & Telegram slash menus
 ├── domain/                   # Pure integer-paise math: parser, splitter, min-cash-flow, reports
 ├── db/                       # Parameterized Cloudflare D1 SQLite repositories
 ├── services/                 # Telegram Bot API client, SHA-256 security, Workers AI & audit
 ├── handlers/
+│   ├── setup.ts              # Built-in Swiss /setup webhook registration console
 │   ├── commands/             # Domain-split slash commands (personal, members, pool, events, group)
 │   └── callbacks/            # Inline button routers (event, pool, settlements, mirror, receipts, tx)
 ├── jobs/                     # Idempotent cron jobs (monthly digest & daily reminders)
@@ -197,7 +260,9 @@ src/
 
 ```mermaid
 flowchart TD
-    TG[Telegram] -->|webhook POST| W[Cloudflare Worker<br/>src/index.ts]
+    B[Browser] -->|GET/POST /setup| S[Authenticated Setup Console<br/>src/handlers/setup.ts]
+    S -->|setWebhook + setMyCommands| TG[Telegram]
+    TG -->|webhook POST /| W[Cloudflare Worker<br/>src/index.ts]
     W --> V{Secret token<br/>valid?}
     V -- no --> X[401]
     V -- yes --> Z{Zone classifier}
@@ -222,122 +287,13 @@ flowchart TD
 | Control | Implementation |
 |---|---|
 | Webhook authenticity | `X-Telegram-Bot-Api-Secret-Token` verified via SHA-256 + constant-time comparison (fails closed) |
+| Protected `/setup` console | Same-origin enforced `POST /setup` verified with constant-time SHA-256 `TELEGRAM_WEBHOOK_SECRET`, per-request nonce CSP, `Cache-Control: no-store`, and zero credential exposure |
 | Single Event Manager | Every privileged path validates `OWNER_TELEGRAM_ID` (stored strictly as a Worker secret) |
 | Unauthorized groups | If anyone other than the Event Manager adds the bot to a group, it calls `leaveChat` immediately |
 | Replay / duplicates | Atomic `INSERT OR IGNORE` on `update_id`, pruned after 48 hours |
 | Confirmation tokens | Single-use, actor-bound TTL tokens consumed via atomic `DELETE ... RETURNING` |
 | Injection safety | Parameterized D1 SQL queries only; every dynamic string HTML-escaped before sending |
-| Zero secrets in Git | `keep_vars = true` + CI build-variable `D1_DATABASE_ID` injection keep public repos 100% credential-free |
-
----
-
-## ☁️ Deploy to Cloudflare Workers Free Tier via GitHub
-
-Connect this repository directly to **Cloudflare Workers Builds** so every push to `main` auto-deploys while **all secrets and database IDs live exclusively inside Cloudflare Worker Settings**.
-
-### Step 1: Create Your Telegram Bot & Gather Credentials
-1. Message [@BotFather](https://t.me/BotFather) → `/newbot` and copy your **`TELEGRAM_BOT_TOKEN`**.
-2. In BotFather → **Bot Settings**:
-   - **Group Privacy**: keep **ENABLED** (prevents casual Event Group banter from hitting your Worker).
-   - **Allow Groups**: keep **ENABLED**.
-3. Get your numeric Telegram user ID (e.g., via [@userinfobot](https://t.me/userinfobot)) → **`OWNER_TELEGRAM_ID`**.
-4. Generate a random 32-byte webhook secret (`openssl rand -hex 32`) → **`TELEGRAM_WEBHOOK_SECRET`**.
-
-### Step 2: Create the Cloudflare D1 Database (Free Tier)
-1. Open the [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Storage & Databases → D1 SQL Database**.
-2. Click **Create** → name it **`wayfare-db`** → click **Create**.
-3. Copy the **Database ID** (UUID) from the database **Overview** page.
-4. Initialize the schema:
-   - Run `npm run db:migrate:remote` locally via Wrangler *(recommended)*, **or** run the statements in [`migrations/0001_v3_schema.sql`](migrations/0001_v3_schema.sql) via the D1 Console *(note: strip `--` comment lines if pasting into the single-line D1 Console editor)*.
-
-### Step 3: Connect Your GitHub Repo to Cloudflare Workers
-1. In Cloudflare Dashboard → **Compute (Workers) → Workers & Pages → Create → Import a repository**.
-2. Authorize GitHub and select your **`Wayfare`** repository.
-3. Configure **Settings → Build**:
-   - **Worker name**: `wayfare` *(or set optional `CF_WORKER_NAME` build variable to match any custom Worker name)*
-   - **Production branch**: `main`
-   - **Build command**: `npm run build`
-   - **Deploy command**: `npx wrangler deploy`
-4. Under **Settings → Build → Build variables**, add:
-   - `D1_DATABASE_ID` = `<your wayfare-db Database ID UUID>`
-   - *(Optional)* `D1_DATABASE_NAME` = `wayfare-db`
-   - *(Optional)* `CF_WORKER_NAME` = `<custom worker name>`
-5. Click **Save and Deploy**.
-   > During each GitHub deploy, `npm run build` typechecks the project and injects `D1_DATABASE_ID` into `wrangler.toml` inside the ephemeral build container—so your public GitHub repo never exposes personal IDs.
-
-### Step 4: Configure Runtime Secrets & Enable `workers.dev`
-1. Open your Worker (`wayfare`) → **Settings → Variables and Secrets** and add **Encrypted Secrets**:
-
-| Name | Type | Value |
-|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | **Secret** | Bot token from @BotFather |
-| `TELEGRAM_WEBHOOK_SECRET` | **Secret** | Your random hex secret string |
-| `OWNER_TELEGRAM_ID` | **Secret** | Your numeric Telegram user ID |
-| `AI_MODEL` *(optional)* | Text | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` |
-
-2. Under **Settings → Domains & Routes**, ensure **`workers.dev`** is **Enabled**.
-   > Because `wrangler.toml` sets `keep_vars = true` and `workers_dev = true`, future GitHub pushes preserve your dashboard secrets and keep your URL live.
-
-### Step 5: Verify Health & Register the Telegram Webhook
-1. Open `https://wayfare.<your-subdomain>.workers.dev` — you should see `Wayfare v3.5 Online`.
-2. Register the webhook with Telegram:
-
-```bash
-curl -F "url=https://wayfare.<your-subdomain>.workers.dev" \
-     -F "secret_token=<YOUR_TELEGRAM_WEBHOOK_SECRET>" \
-     -F 'allowed_updates=["message","callback_query","my_chat_member"]' \
-     https://api.telegram.org/bot<YOUR_TELEGRAM_BOT_TOKEN>/setWebhook
-```
-
-### Step 6: Provision Your Private Telegram Workspace
-1. Create a private Supergroup (just you + your bot) and enable **Topics** in Group Settings.
-2. Promote your bot to Admin with **Manage Topics**, **Delete Messages**, and **Pin Messages**.
-3. Send `/config` inside the Supergroup. Wayfare creates all 5 topics (**Dashboard**, **Personal**, **Receipts**, **Audit Log**, **Reminders**), pins your live monthly dashboard, and registers Telegram's native `/` command autocomplete menus automatically.
-
----
-
-## 🤖 Local Development & Continuing in Google Antigravity
-
-Wayfare ships with GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) and native **Google Antigravity** project rules mirrored across both `.agent/rules/` and `.agents/rules/`:
-
-- [`AGENTS.md`](AGENTS.md) — Root quick-start guide, commands, and verification checklist.
-- [`.agent/rules/architecture-and-workers.md`](.agent/rules/architecture-and-workers.md) *(mirrored in `.agents/rules/`)* — Modular Workers/D1 architecture, integer-paise math, Rounding Dust parity, unmapped sightings, and command invariants.
-- [`.agent/rules/telegram-ui-and-terminology.md`](.agent/rules/telegram-ui-and-terminology.md) *(mirrored in `.agents/rules/`)* — Swiss 4-zone cards, mobile-first button policy, native `/` command menu, quick Start/Pool/Members navigation, paginated Settlements picker, and unified terminology.
-- [`.agent/rules/security-and-releases.md`](.agent/rules/security-and-releases.md) *(mirrored in `.agents/rules/`)* — Zero-secret Git rules and SemVer release checklist.
-
-```bash
-npm install
-cp .dev.vars.example .dev.vars   # fill in your local test secrets (gitignored)
-npm run typecheck
-npm test
-npm run dev                      # local Wrangler dev server on http://localhost:3000
-```
-
-Manual CLI deployment (alternative to GitHub Workers Builds):
-```bash
-npm run db:migrate:remote
-npx wrangler secret put TELEGRAM_BOT_TOKEN
-npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
-npx wrangler secret put OWNER_TELEGRAM_ID
-D1_DATABASE_ID=<your-uuid> npm run build && npm run deploy
-```
-
----
-
-## 📦 Versioning & Releases
-
-Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all changes in [`CHANGELOG.md`](CHANGELOG.md).
-
-```bash
-# 1. Verify cleanly before tagging
-npm run typecheck && npm test && npm run build
-
-# 2. Tag and publish a GitHub release after pushing main
-git tag -a v3.5.0 -m "Wayfare v3.5.0"
-git push origin v3.5.0
-```
-
-Every push to `main` runs GitHub Actions CI and deploys automatically to Cloudflare Workers via Workers Builds; tagged releases provide clean version snapshots on GitHub.
+| Zero secrets in Git | Credential-free `wrangler.toml` with `keep_vars = true` + one-click D1 auto-provisioning |
 
 ---
 
@@ -379,23 +335,15 @@ yesterday 300 cab               → backdated by 1 day
 
 ---
 
-## 🛣️ Roadmap
+## 📦 Versioning & Releases
 
-- [x] Parser support for date-first middle amounts (`20 nov 500 cab`)
-- [x] Deferred Collab submitter enrollment until Event Manager approval
-- [x] Zero-secret Cloudflare Workers Builds CI setup (`keep_vars = true` + `D1_DATABASE_ID` build injection)
-- [x] Mobile-first inline keyboard standardization (vertical stacking for 3–4 button menus)
-- [x] Unified **Event / Event Group / Event Member / Event Manager / Budget / Pool** terminology
-- [x] Top Category spend share percentages in Monthly Digest and live Dashboard
-- [x] Structured Soft Archive & Permanent Purge confirmation cards
-- [x] Upgraded `/members` panel with **Unmapped Group Members** discovery (`add`, `remove`, `merge`) & retroactive full-group splitting
-- [x] Equal-floor splitting with **Rounding Dust** & paginated **`Settlements`** picker (`5`/page, in-place settlement cards with `Mark Paid` and per-settlement `Mute`)
-- [x] `/mirror` live **`Test Connection`** diagnostic button
-- [x] Dual-synced Google Antigravity project rules (`AGENTS.md` + `.agent/rules/` + `.agents/rules/`) & open-source release kit
-- [x] Swiss-grade minimalist Telegram UI redesign (4-zone editorial cards, 30-char right-aligned tabular `<pre>` ledgers, hairline meters, interactive Active Events drill-down, live settlement clearance progress)
-- [x] Modularized codebase (`src/ui/cards/`, `src/handlers/commands/`), GitHub Actions CI, native Telegram `/` autocomplete menu (`setMyCommands`), and quick Start / Pool / Members navigation
-- [ ] Custom (unequal) split ratios
-- [ ] Multi-currency events
+Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all changes in [`CHANGELOG.md`](CHANGELOG.md).
+
+```bash
+npm run typecheck && npm test && npm run build
+git tag -a v3.6.0 -m "Wayfare v3.6.0"
+git push origin v3.6.0
+```
 
 ---
 

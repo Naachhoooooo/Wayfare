@@ -4,6 +4,20 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.0] - 2026-12-13
+
+### Added
+- **One-Click "Deploy to Cloudflare" Button (`README.md`, `package.json`, `wrangler.toml`)**: Added the official `deploy.workers.cloudflare.com` button with automatic D1 database provisioning, binding-based remote SQL migrations (`wrangler d1 migrations apply DB --remote && wrangler deploy`), and inline `cloudflare.bindings` secret descriptions in `package.json`.
+- **Built-In Swiss Minimalist `/setup` Webhook Console (`src/handlers/setup.ts`)**: Self-contained, zero-dependency browser console served directly from the Worker. Displays safe boolean environment readiness (`Configured` / `Missing`), authenticates `POST /setup` using constant-time SHA-256 verification of `TELEGRAM_WEBHOOK_SECRET` + same-origin checks + per-request nonce CSP, registers Telegram `setWebhook`, syncs native `/` command menus, and verifies live `getWebhookInfo` status with zero `curl` commands.
+- **Telegram Webhook API Helpers (`src/services/telegram.ts`)**: Added `setWebhook()` and `getWebhookInfo()` methods alongside `verifySecretValue()` and `isSameOriginRequest()` security helpers (`src/services/security.ts`).
+
+### Changed
+- **Clean Open-Source Repository Root**: Hid internal AI agent rules folders (`.agent/`, `.agents/`, `AGENTS.md`) and stray uploaded screenshot assets (`public/assets/aistudio/`) via `.gitignore` and removed them from the tracked repository; removed hardcoded personal D1 UUID from `wrangler.toml`.
+- Updated Worker healthcheck response to `Wayfare v3.6 Online`.
+
+### Fixed
+- **GitHub Actions CI (`.github/workflows/ci.yml`)**: Switched from lockfile-strict `npm ci` + `cache: npm` to `npm install --no-audit --no-fund` so CI passes reliably on repositories without a tracked `package-lock.json`.
+
 ## [3.5.0] - 2026-12-13
 
 ### Added

@@ -22,7 +22,7 @@ Thank you for contributing to **Wayfare**! Follow these guidelines to keep the c
 
 ## Project Rules & Conventions
 
-If you use **Google Antigravity** or another AI coding agent, workspace rules are automatically loaded from `AGENTS.md` and `.agents/rules/`. Human contributors should follow the same standards:
+Please follow these engineering standards across all pull requests:
 
 - **Zero runtime npm dependencies**: Keep `dependencies` empty; use standard Web APIs and TypeScript strict mode.
 - **Integer paise math only**: Never store or aggregate floating-point rupees; keep `₹0.00` settlement parity intact.
