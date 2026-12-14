@@ -66,6 +66,7 @@ export async function syncPersonalTxTopicMirror(params: {
         ? buildMessageLink(ws.supergroup_id, tx.receipt_topic_msg_id)
         : null;
 
+    const alreadyPaid = Number(tx.already_paid ?? 0) === 1;
     const sent = await tg.sendMessage({
       chat_id: ws.supergroup_id,
       message_thread_id: targetTracker.thread_id,
@@ -78,12 +79,14 @@ export async function syncPersonalTxTopicMirror(params: {
         expenseDate: tx.expense_date,
         hasReceipt: Boolean(tx.receipt_file_id),
         trackerTag: targetTracker.tag,
+        alreadyPaid,
       }),
       reply_markup: personalSlipKeyboard(
         tx.id,
         tx.payment_method,
         ownerReceiptUrl,
-        targetTracker.tag
+        targetTracker.tag,
+        alreadyPaid
       ),
       silent: true,
     });

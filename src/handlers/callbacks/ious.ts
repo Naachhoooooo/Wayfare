@@ -84,7 +84,7 @@ export async function handleIouCallbacks(params: {
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         text: renderOwedListCard({ ious: openIous, page, totalPages }),
-        ...(openIous.length > 0 ? { reply_markup: markup } : {}),
+        reply_markup: markup,
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -165,6 +165,7 @@ export async function handleIouCallbacks(params: {
           refType: "IOU",
           refId: res.snapshots[0]?.id,
           details: `settled all ${res.settledCount} IOUs (${formatINR(res.appliedPaise)}) for ${res.personLabel}`,
+          undoAction: { code: "ACT", ref: undoToken },
         }),
       ])
     );
@@ -297,6 +298,7 @@ export async function handleIouCallbacks(params: {
           refType: "IOU",
           refId: settled.id,
           details: `${settled.person_label} repaid ${formatINR(settled.amount_paise)} (${settled.note})`,
+          undoAction: { code: "IR", ref: settled.id },
         }),
       ])
     );
@@ -422,9 +424,10 @@ export async function handleIouCallbacks(params: {
     const iouId = data.slice(CB.IOU_RESTORE.length);
     const ok = await restoreEntityById({ env, tg, ws, actor, actorLabel, refId: iouId });
     if (ok && msg) {
-      await tg.safeEditReplyMarkup({
+      await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
+        text: `${escapeHTML(msg.text || `Restored ${iouId}`)}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
         reply_markup: { inline_keyboard: [] },
       });
     }

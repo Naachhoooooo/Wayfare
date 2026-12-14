@@ -9,16 +9,17 @@ export function renderTxDraftCard(params: {
   purpose?: string | null;
   category?: string | null;
   ledgerTag?: string | null;
+  alreadyPaid?: boolean;
   errorHint?: string;
   isEventGroup?: boolean;
 }): string {
-  const { scopeLabel, step, amountPaise, purpose, category, ledgerTag, errorHint, isEventGroup } = params;
+  const { scopeLabel, step, amountPaise, purpose, category, ledgerTag, alreadyPaid, errorHint, isEventGroup } = params;
   const stepNum = step === "AMOUNT" ? 1 : step === "PURPOSE" ? 2 : 3;
   const stepName = step === "AMOUNT" ? "Amount" : step === "PURPOSE" ? "Purpose" : "Payment Method";
   const bar = progressBar(stepNum / 3, 10);
 
   const lines: string[] = [
-    `<b>➕ Record Expense</b> · <code>${escapeHTML(scopeLabel)}</code>`,
+    `<b>Record Expense</b> · <code>${escapeHTML(scopeLabel)}</code>`,
     `<code>${bar}</code>  Step ${stepNum}/3 · ${stepName}`,
     ``,
   ];
@@ -33,8 +34,11 @@ export function renderTxDraftCard(params: {
   if (ledgerTag) {
     lines.push(`Ledger: <b>${escapeHTML(ledgerTag)}</b>`);
   }
+  if (step === "METHOD" && alreadyPaid) {
+    lines.push(`Balance: <b>Already Paid</b> <i>(counted in spend, skips balance deduction)</i>`);
+  }
 
-  if (amountPaise || purpose || ledgerTag) {
+  if (amountPaise || purpose || ledgerTag || (step === "METHOD" && alreadyPaid)) {
     lines.push(``);
   }
 

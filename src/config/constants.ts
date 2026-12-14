@@ -64,6 +64,12 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "BAL_ADD",
   "BAL_UNDO",
   "BAL_RESTORE",
+  "POCKET_CHANGE",
+  "MIRROR_PAUSE",
+  "TX_EDIT_APPROVE",
+  "TX_EDIT_REJECT",
+  "TRACKER_DETACH",
+  "TRACKER_DELETE",
 ]);
 
 // All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
@@ -79,6 +85,14 @@ export const CB = {
   VIEW_MONTH: "v:mo",
   OPEN_HELP: "nv:hlp",
   OPEN_HELP_FULL: "nv:hlf",
+  NAV_HOME: "nv:hm",
+  BAL_HUB: "bl:hb",
+  BAL_SET_POCKET: "bl:pk",
+  BAL_ADD_CREDIT: "bl:ad",
+  BAL_SET_BUDGET: "bl:bg",
+  BAL_SET_CAT: "bl:ct",
+  PROMPT_CANCEL: "pr:cn:",
+  AUD_UNDO: "au:un:",
   CFG_RECHECK: "cfg:ck:",
   CFG_VIEW: "cfg:vw",
   CFG_VERIFY: "cfg:vf",
@@ -104,6 +118,13 @@ export const CB = {
   TX_TRK_OPEN: "tx:lo:",       // tx:lo:TX-XXXXXXXX (Open Ledger routing picker on personal slip)
   TX_TRK_SET: "tx:ls:",        // tx:ls:TX-XXXXXXXX:<trackerId|0> (Assign or unlink ledger)
   TX_TRK_BACK: "tx:lb:",       // tx:lb:TX-XXXXXXXX (Return from Ledger routing picker)
+  TX_PAID_TOGGLE: "tx:pd:",    // tx:pd:TX-XXXXXXXX (Toggle Already Paid on personal slip)
+  TX_EDIT_OPEN: "tx:eo:",      // tx:eo:TX-XXXXXXXX (Open edit menu on event slip)
+  TX_EDIT_FIELD: "tx:ef:",     // tx:ef:TX-XXXXXXXX:<A|N|C> (Edit Amount/Note/Category)
+  TX_EDIT_CAT: "tx:ec:",       // tx:ec:TX-XXXXXXXX:<Cat> (Apply/request category edit)
+  TX_EDIT_APPROVE: "tx:ea:",   // tx:ea:<token> (Approve member edit request)
+  TX_EDIT_REJECT: "tx:er:",    // tx:er:<token> (Decline member edit request)
+  TX_EDIT_CANCEL: "tx:ex:",    // tx:ex:<token> (Cancel pending member edit request)
 
   // Kitty Deposits & Swaps
   DEP_METHOD: "dp:mt:",        // dp:mt:DEP-XXXXXXXX
@@ -146,6 +167,11 @@ export const CB = {
   MEM_RETRO_NO: "mb:rn:",      // mb:rn:<token>
 
   // Mirror & Event Group
+  MIR_HUB: "mr:hb",            // Mirror Manager hub (all events)
+  MIR_VIEW: "mr:vw:",          // mr:vw:<eventId> (Open event mirror control panel)
+  MIR_LINK_START: "mr:lk:",    // mr:lk:<eventId> (Start link flow for unlinked event)
+  MIR_PAUSE: "mr:pz:",         // mr:pz:<eventId> (Pause / Resume live mirroring)
+  MIR_UNLINK_CONFIRM: "mr:uc:",// mr:uc:<eventId> (Confirm unlink & leave group)
   MIR_PMODE: "mr:pm:",         // mr:pm:MIR-XXXXXXXX (Pre-link mode toggle on M37)
   MIR_MODE: "mr:md:",          // mr:md:<eventId>    (Post-link mode toggle on M37B)
   MIR_POST: "mr:ps:",          // mr:ps:<eventId>    (Post live summary)
@@ -176,8 +202,10 @@ export const CB = {
   REM_TOGGLE_IOU: "rm:ti",     // Toggle periodic IOU reminders in Reminders Settings
   REM_PIN_SETTINGS: "rm:pn",   // Pin Reminders Settings panel inside #Reminders topic
   REM_RUN_NOW: "rm:rn",        // Trigger immediate check of due periodic reminders
+  REM_NEW_MANUAL: "rm:nw",     // Start interactive manual reminder prompt
 
   // Personal IOUs ("Owed to You" — Person-first + Individual detail)
+  IOU_NEW: "io:nw",            // Start interactive Record Lent prompt
   IOU_LIST: "io:ls:",          // io:ls:<page>
   IOU_PERSON: "io:pr:",        // io:pr:<personKey>:<page>
   IOU_PERSON_PAID: "io:pp:",   // io:pp:<personKey>:<page>
@@ -214,12 +242,19 @@ export const CB = {
   TRK_ARCH_LIST: "tk:al",      // Open Archived Ledgers overview
   TRK_ARCH_VIEW: "tk:av:",     // tk:av:<trackerId> (View archived ledger detail)
   TRK_RESTORE: "tk:rs:",       // tk:rs:<trackerId> (Restore archived ledger to ACTIVE)
+  TRK_MANAGE: "tk:mg:",        // tk:mg:<trackerId> (Open Ledger Manage sub-menu)
+  TRK_DETACH_CONFIRM: "tk:dc:",// tk:dc:<trackerId> (Confirm soft detach)
+  TRK_DETACH: "tk:dt:",        // tk:dt:<trackerId> (Execute soft detach -> keep entries as Personal)
+  TRK_DEL_CONFIRM: "tk:xc:",   // tk:xc:<trackerId> (Confirm permanent delete)
+  TRK_DEL_KEEP: "tk:xk:",      // tk:xk:<trackerId> (Delete ledger, keep entries as Personal)
+  TRK_DEL_ALL: "tk:xa:",       // tk:xa:<trackerId> (Delete ledger and archive its entries)
   TRK_PROMPT_CANCEL: "tk:px:", // tk:px:<token> (Cancel active create/budget prompt)
 
   // Interactive 3-Step Transaction Wizard (Amount -> Purpose -> Payment Method)
   REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> | rc:go:T:<trackerId>
   DFT_CAT: "df:ct:",           // df:ct:DFT-XXXXXXXX:<Category> (23-28B)
   DFT_SAVE: "df:sv:",          // df:sv:DFT-XXXXXXXX:<PU|PC|PD|KU|KC> (21B)
+  DFT_PAID_TOGGLE: "df:pd:",   // df:pd:DFT-XXXXXXXX (Toggle Already Paid on Step 3)
   DFT_BACK: "df:bk:",          // df:bk:DFT-XXXXXXXX (18B)
   DFT_CANCEL: "df:cn:",        // df:cn:DFT-XXXXXXXX (18B)
   DFT_TRK_OPEN: "df:lo:",      // df:lo:DFT-XXXXXXXX (Open Ledger picker on Step 3)

@@ -1,6 +1,6 @@
 {
   "name": "wayfare-bot",
-  "version": "3.14.0",
+  "version": "4.0.0",
   "description": "Single-owner personal expense ledger & live-mirrored event accountant for Cloudflare Workers Free Tier",
   "private": true,
   "type": "module",

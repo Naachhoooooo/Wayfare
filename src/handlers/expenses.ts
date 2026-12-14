@@ -223,6 +223,7 @@ export async function handleExpenseMessage(
 
   // Personal (or Personal Tracker) expense path
   if (isPersonal || !targetEvent) {
+    const alreadyPaid = Boolean(parsed.alreadyPaid);
     const { txId } = await ledger.recordExpenseAtomic({
       eventId: null,
       trackerId: targetTracker?.id ?? null,
@@ -234,6 +235,7 @@ export async function handleExpenseMessage(
       category: parsed.category,
       description: parsed.description,
       isPersonal: true,
+      alreadyPaid,
       expenseDate: parsed.expenseDate,
       splitParticipantIds: [],
       sourceChatId: String(msg.chat.id),
@@ -252,8 +254,15 @@ export async function handleExpenseMessage(
         expenseDate: parsed.expenseDate,
         hasReceipt: false,
         trackerTag: targetTracker?.tag ?? null,
+        alreadyPaid,
       }),
-      reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod, null, targetTracker?.tag ?? null),
+      reply_markup: personalSlipKeyboard(
+        txId,
+        parsed.paymentMethod,
+        null,
+        targetTracker?.tag ?? null,
+        alreadyPaid
+      ),
       silent: true,
     });
 
@@ -302,7 +311,7 @@ export async function handleExpenseMessage(
             actorLabel: ownerHandle,
             refType: "TX",
             refId: txId,
-            details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${scopeAuditLabel} · ${parsed.paymentMethod})`,
+            details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${scopeAuditLabel} · ${parsed.paymentMethod}${alreadyPaid ? " · Already Paid" : ""})`,
           }),
         ]);
       })()
@@ -426,6 +435,7 @@ export async function handleExpenseMessage(
             hasReceipt: false,
             paymentSource: parsed.paymentSource,
             paymentMethod: effectiveMethod,
+            canRequestEdit: mirror.mode === "COLLAB" && mirror.is_paused !== 1,
           }),
           silent: true,
         });
@@ -492,10 +502,17 @@ export async function handleEventGroupAddCommand(params: {
   const { msg, body, env, tg, ctx, ws, mirror, isOwnerActor } = params;
   if (!msg.from) return new Response("OK");
 
+  if (!isOwnerActor && mirror.is_paused === 1) {
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      text: `<i>Mirror sync is currently paused by the Event Manager.</i>`,
+    });
+  }
+
   if (!isOwnerActor && mirror.mode !== "COLLAB") {
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
-      text: `<i>Read-Only mode is active. Only the Event Manager can log expenses right now.</i>`,
+      text: `<i>Event Manager Only mode is active. Only the Event Manager can log expenses right now.</i>`,
     });
   }
 
@@ -610,6 +627,7 @@ export async function handleEventGroupAddCommand(params: {
         hasReceipt: false,
         paymentSource: parsed.paymentSource,
         paymentMethod: effectiveMethod,
+        canRequestEdit: mirror.mode === "COLLAB" && mirror.is_paused !== 1,
       }),
       silent: true,
     });

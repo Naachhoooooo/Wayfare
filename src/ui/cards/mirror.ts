@@ -1,69 +1,165 @@
 import { formatINR } from "../../domain/money";
-import { EventMirrorRecord, MirrorMode } from "../../types/domain";
-import { escapeHTML, formatISTNow, formatISTTimeOnly, swissTable } from "../html";
+import { EventMirrorRecord, EventRecord, MirrorMode } from "../../types/domain";
+import { escapeHTML, formatISTNow, formatISTTimeOnly, swissTable, SwissTableRow } from "../html";
+
+export function formatMirrorModeLabel(mode: MirrorMode): string {
+  return mode === "COLLAB" ? "Collaborative" : "Manager Only";
+}
+
+export function renderMirrorHubCard(
+  items: { event: EventRecord; mirror: EventMirrorRecord | null }[]
+): string {
+  if (items.length === 0) {
+    return [
+      `<b>⧉ Mirror Manager</b> · <code>0 events</code>`,
+      ``,
+      `<i>No active events yet. Create a #Topic in your Supergroup to start an event, then link it to an external Event Group here.</i>`,
+    ].join("\n");
+  }
+
+  const linkedCount = items.filter((i) => i.mirror !== null).length;
+  const rows: SwissTableRow[] = items.slice(0, 10).map(({ event, mirror }) => {
+    if (!mirror) {
+      return { label: event.tag, value: "Not Linked" };
+    }
+    const status =
+      mirror.is_paused === 1
+        ? "Paused"
+        : mirror.mode === "COLLAB"
+          ? "Live · Collab"
+          : "Live · Manager";
+    return { label: event.tag, value: status };
+  });
+
+  return [
+    `<b>⧉ Mirror Manager</b> · <code>${linkedCount}/${items.length} linked</code>`,
+    ``,
+    swissTable(rows),
+    ``,
+    `<i>Select an event below to link/unlink its group chat, pause sync, or switch Manager Only / Collaborative mode.</i>`,
+  ].join("\n");
+}
 
 export function renderMirrorPairingCard(params: {
   eventTag: string;
   token: string;
   mode: MirrorMode;
 }): string {
-  const modeLabel = params.mode === "COLLAB" ? "Collab" : "Read-Only";
+  const modeLabel = formatMirrorModeLabel(params.mode);
   const modeNote =
     params.mode === "COLLAB"
-      ? `Event members submit via /add or receipt replies; Event Manager verifies.`
-      : `Event members view live updates; only the Event Manager logs.`;
+      ? `Members can log new expenses and request edits on amount, note, or category — all forwarded to this topic for your approval.`
+      : `Only the Event Manager logs and edits changes; members view live updates in the Event Group.`;
 
   return [
     `<b>⧉ Link Event Group</b> · <code>${escapeHTML(params.eventTag)}</code>`,
     ``,
     swissTable([
-      { label: "Mode", value: modeLabel },
+      { label: "Sync Mode", value: modeLabel },
+      { label: "Member Edits", value: params.mode === "COLLAB" ? "Approval Required" : "Blocked" },
       { label: "Pairing Code", value: params.token },
       { label: "Expires", value: "120 seconds" },
     ]),
+    ``,
     `<i>${modeNote}</i>`,
-    `<i>Tap Select Event Group below, or send /mirror ${escapeHTML(params.token)} inside the Event Group.</i>`,
+    `<i>Tap Link Event Group below, or send /mirror ${escapeHTML(params.token)} inside the Event Group.</i>`,
   ].join("\n");
 }
 
 export function renderMirrorActiveCard(eventTag: string, mirror: EventMirrorRecord): string {
-  const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
-  return [
-    `<b>⧉ Event Group Connected</b> · <code>${escapeHTML(eventTag)}</code>`,
+  const modeLabel = formatMirrorModeLabel(mirror.mode);
+  const isPaused = mirror.is_paused === 1;
+  const statusLabel = isPaused ? "Paused" : "Live";
+  const memberPolicy = isPaused
+    ? "Paused"
+    : mirror.mode === "COLLAB"
+      ? "Log & Edit (Approval)"
+      : "Manager Only";
+
+  const lines = [
+    `<b>⧉ Mirror Control</b> · <code>${escapeHTML(eventTag)}</code>`,
     ``,
     swissTable([
       { label: "Event Group", value: mirror.mirror_title },
       { label: "Chat ID", value: mirror.mirror_chat_id },
-      { label: "Mode", value: modeLabel },
-      { label: "Status", value: "Live" },
+      "---",
+      { label: "Sync Status", value: statusLabel },
+      { label: "Sync Mode", value: modeLabel },
+      { label: "Member Access", value: memberPolicy },
     ]),
+  ];
+
+  if (isPaused) {
+    lines.push(
+      ``,
+      `<i>Mirroring is paused. Outbound updates and member submissions are on hold until you tap Resume Sync.</i>`
+    );
+  } else if (mirror.mode === "COLLAB") {
+    lines.push(
+      ``,
+      `<i>Collaborative mode: group members can log expenses and request edits (amount, note, category) for your approval.</i>`
+    );
+  } else {
+    lines.push(
+      ``,
+      `<i>Manager Only mode: only you control ledger changes; members see live read-only updates.</i>`
+    );
+  }
+  return lines.join("\n");
+}
+
+export function renderMirrorUnlinkConfirmCard(eventTag: string, mirror: EventMirrorRecord): string {
+  return [
+    `<b>⧉ Unlink Event Group?</b> · <code>${escapeHTML(eventTag)}</code>`,
+    ``,
+    swissTable([
+      { label: "Event Group", value: mirror.mirror_title },
+      { label: "Chat ID", value: mirror.mirror_chat_id },
+      { label: "Vault Data", value: "Kept Intact" },
+    ]),
+    ``,
+    `<i>Wayfare will stop mirroring and leave the Event Group. All expenses, pools, and settlements remain safely stored in your private #Event topic.</i>`,
   ].join("\n");
 }
 
 export function renderMirrorTestCard(eventTag: string, mirror: EventMirrorRecord): string {
-  const modeLabel = mirror.mode === "COLLAB" ? "Collab" : "Read-Only";
+  const modeLabel = formatMirrorModeLabel(mirror.mode);
+  const statusLabel = mirror.is_paused === 1 ? "Connected (Sync Paused)" : "Connected & Ready";
   return [
     `<b>Wayfare Connection Test</b> · <code>${escapeHTML(eventTag)}</code>`,
     ``,
     swissTable([
-      { label: "Status", value: "Connected & Ready" },
-      { label: "Mode", value: modeLabel },
+      { label: "Status", value: statusLabel },
+      { label: "Sync Mode", value: modeLabel },
       { label: "Checked At", value: formatISTTimeOnly() },
     ]),
-    `<i>Live updates from ${escapeHTML(eventTag)} are mirroring here normally.</i>`,
+    `<i>Connection between ${escapeHTML(eventTag)} and this Event Group is healthy.</i>`,
   ].join("\n");
 }
 
 export function renderMirrorModeNotice(eventTag: string, mode: MirrorMode): string {
   if (mode === "COLLAB") {
     return [
-      `<b>${escapeHTML(eventTag)}</b> · Collab Mode On`,
-      `Submit expenses with <code>/add 1200 dinner</code> or reply to any slip with a receipt <i>(verified by the Event Manager before posting)</i>.`,
+      `<b>${escapeHTML(eventTag)}</b> · Collaborative Mode On`,
+      `Members can log expenses via <code>/add</code>, attach receipts, or tap <b>Request Edit</b> on any slip <i>(all changes require Event Manager approval)</i>.`,
     ].join("\n");
   }
   return [
-    `<b>${escapeHTML(eventTag)}</b> · Read-Only Mode On`,
-    `Event member submissions paused. Live updates and balances continue mirroring here.`,
+    `<b>${escapeHTML(eventTag)}</b> · Event Manager Only Mode`,
+    `Only the Event Manager can log or edit expenses. Live updates and balances continue mirroring here.`,
+  ].join("\n");
+}
+
+export function renderMirrorPauseNotice(eventTag: string, paused: boolean): string {
+  if (paused) {
+    return [
+      `<b>${escapeHTML(eventTag)}</b> · Live Sync Paused`,
+      `<i>Mirroring and member submissions are temporarily paused by the Event Manager.</i>`,
+    ].join("\n");
+  }
+  return [
+    `<b>${escapeHTML(eventTag)}</b> · Live Sync Resumed`,
+    `<i>Live updates from ${escapeHTML(eventTag)} are active again.</i>`,
   ].join("\n");
 }
 

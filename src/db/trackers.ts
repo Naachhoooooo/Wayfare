@@ -434,4 +434,129 @@ export class TrackersRepo {
       .bind(status, trackerId)
       .run();
   }
+
+  // Soft Detach: converts all active entries back to standard Personal (tracker_id = NULL),
+  // clears solo topic link, and archives the ledger. Returns detached tx IDs for Audit Log Undo.
+  async softDetach(trackerId: number): Promise<{
+    tracker: PersonalTrackerRecord;
+    detachedTxIds: string[];
+    detachedCount: number;
+    detachedTotalPaise: number;
+    previousThreadId: number | null;
+  } | null> {
+    await this.ensureSchema();
+    const tracker = await this.getById(trackerId, true);
+    if (!tracker) return null;
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, amount_paise FROM transactions
+         WHERE tracker_id = ? AND is_active = 1`
+      )
+      .bind(trackerId)
+      .all<{ id: string; amount_paise: number }>();
+
+    const detachedTxIds = results.map((r) => r.id);
+    const detachedTotalPaise = results.reduce((sum, r) => sum + Number(r.amount_paise ?? 0), 0);
+
+    await this.db.batch([
+      this.db
+        .prepare("UPDATE transactions SET tracker_id = NULL WHERE tracker_id = ? AND is_active = 1")
+        .bind(trackerId),
+      this.db
+        .prepare(
+          `UPDATE personal_trackers
+           SET thread_id = NULL, status = 'ARCHIVED', updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`
+        )
+        .bind(trackerId),
+    ]);
+
+    return {
+      tracker,
+      detachedTxIds,
+      detachedCount: detachedTxIds.length,
+      detachedTotalPaise,
+      previousThreadId: tracker.thread_id,
+    };
+  }
+
+  async reattachTransactions(
+    trackerId: number,
+    txIds: string[],
+    previousThreadId?: number | null
+  ): Promise<boolean> {
+    await this.ensureSchema();
+    const tracker = await this.getById(trackerId, true);
+    if (!tracker) return false;
+
+    const stmts: D1PreparedStatement[] = [
+      this.db
+        .prepare(
+          `UPDATE personal_trackers
+           SET status = 'ACTIVE',
+               thread_id = COALESCE(thread_id, ?),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`
+        )
+        .bind(previousThreadId ?? null, trackerId),
+    ];
+
+    for (const txId of txIds) {
+      stmts.push(
+        this.db
+          .prepare("UPDATE transactions SET tracker_id = ? WHERE id = ? AND is_personal = 1")
+          .bind(trackerId, txId)
+      );
+    }
+
+    for (let i = 0; i < stmts.length; i += 80) {
+      await this.db.batch(stmts.slice(i, i + 80));
+    }
+    return true;
+  }
+
+  // Permanent Delete: either keeps entries as standard Personal or soft-archives all entries,
+  // then permanently removes the ledger record from personal_trackers.
+  async deleteLedger(
+    trackerId: number,
+    mode: "KEEP_ENTRIES" | "DELETE_ENTRIES"
+  ): Promise<{
+    tracker: PersonalTrackerRecord;
+    affectedCount: number;
+    affectedTotalPaise: number;
+  } | null> {
+    await this.ensureSchema();
+    const tracker = await this.getById(trackerId, true);
+    if (!tracker) return null;
+
+    const agg = await this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_paise), 0) AS total
+         FROM transactions
+         WHERE tracker_id = ? AND is_active = 1`
+      )
+      .bind(trackerId)
+      .first<{ cnt: number; total: number }>();
+
+    const txStmt =
+      mode === "DELETE_ENTRIES"
+        ? this.db
+            .prepare("UPDATE transactions SET tracker_id = NULL, is_active = 0 WHERE tracker_id = ?")
+            .bind(trackerId)
+        : this.db
+            .prepare("UPDATE transactions SET tracker_id = NULL WHERE tracker_id = ?")
+            .bind(trackerId);
+
+    await this.db.batch([
+      txStmt,
+      this.db.prepare("DELETE FROM personal_trackers WHERE id = ?").bind(trackerId),
+    ]);
+
+    return {
+      tracker,
+      affectedCount: Number(agg?.cnt ?? 0),
+      affectedTotalPaise: Number(agg?.total ?? 0),
+    };
+  }
 }

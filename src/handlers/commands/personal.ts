@@ -7,6 +7,7 @@ import { formatINR, parseRupeesToPaise } from "../../domain/money";
 import { parseBareAmountOnly } from "../../domain/parser";
 import { logAuditEvent } from "../../services/audit";
 import {
+  buildStartHomeSnapshot,
   refreshEventPinnedDashboards,
   refreshPinnedDashboard,
   refreshTrackerPinnedDashboard,
@@ -69,11 +70,24 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         }).catch((e) => console.warn("DM pinned dashboard sync failed:", e))
       );
     }
+    const snapshot = configured
+      ? await buildStartHomeSnapshot(env, actor.id).catch(() => undefined)
+      : undefined;
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: renderStartCard(configured),
-      reply_markup: configured ? startActiveKeyboard() : helpQuickKeyboard(),
+      text: renderStartCard(configured, snapshot),
+      reply_markup: configured
+        ? startActiveKeyboard(
+            snapshot
+              ? {
+                  activeEventsCount: snapshot.activeEventsCount,
+                  ledgersCount: snapshot.activeLedgersCount,
+                  owedOpenCount: snapshot.owedOpenCount,
+                }
+              : undefined
+          )
+        : helpQuickKeyboard(),
     });
   }
 
@@ -158,7 +172,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: renderActiveEventsCard(active),
-      ...(active.length > 0 ? { reply_markup: activeEventsKeyboard(active) } : {}),
+      reply_markup: activeEventsKeyboard(active),
     });
   }
 
@@ -210,7 +224,8 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
 
     const overview = await ledger.getOwnerMonthOverview(actor.id, ym);
     const totalSpent = overview.personalPaise + overview.tripSharePaise;
-    const remainingPaise = monthly.pocket_paise - totalSpent;
+    const deductedSpent = Math.max(0, totalSpent - overview.alreadyPaidPaise);
+    const remainingPaise = monthly.pocket_paise - deductedSpent;
 
     const sent = await tg.sendMessage({
       chat_id: msg.chat.id,
@@ -289,7 +304,21 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
       },
       ttlSeconds: UNDO_TTL_SECONDS,
     });
-    ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "POCKET_CHANGE",
+          actorUserId: actor.id,
+          actorLabel,
+          details: `updated ${ym} monthly pocket (${formatINR(prev.pocket_paise)} -> ${formatINR(updated.pocket_paise)})`,
+          undoAction: { code: "ACT", ref: undoToken },
+        }),
+      ])
+    );
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
@@ -333,9 +362,36 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           text: `Invalid budget amount <code>${escapeHTML(amtRaw)}</code>. Use a number like <code>25000</code> or <code>0</code> to clear.`,
         });
       }
+      const prevBudgetPaise = activeTracker.target_budget_paise;
       await trackers.setBudget(activeTracker.id, budgetPaise);
       const summary = await trackers.getSummary(activeTracker.id, istYearMonth());
-      ctx.waitUntil(refreshTrackerPinnedDashboard(env, tg, ws, activeTracker.id));
+      const undoToken = await actions.stagePendingAction({
+        actionType: "AUDIT_UNDO",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          kind: "TRACKER_BUDGET",
+          trackerId: activeTracker.id,
+          prevBudgetPaise,
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
+      ctx.waitUntil(
+        Promise.all([
+          refreshTrackerPinnedDashboard(env, tg, ws, activeTracker.id),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TRACKER_BUDGET",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TRACKER",
+            refId: String(activeTracker.id),
+            details: `updated ${activeTracker.tag} budget to ${budgetPaise > 0 ? formatINR(budgetPaise) : "uncapped"}`,
+            undoAction: { code: "ACT", ref: undoToken },
+          }),
+        ])
+      );
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
@@ -379,7 +435,21 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         },
         ttlSeconds: UNDO_TTL_SECONDS,
       });
-      ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
+      ctx.waitUntil(
+        Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "BUDGET_CHANGE",
+            actorUserId: actor.id,
+            actorLabel,
+            details: `updated ${ym} spend budget (${formatINR(prev.spend_cap_paise)} -> ${formatINR(updated.spend_cap_paise)})`,
+            undoAction: { code: "ACT", ref: undoToken },
+          }),
+        ])
+      );
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
@@ -416,7 +486,21 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         },
         ttlSeconds: UNDO_TTL_SECONDS,
       });
-      ctx.waitUntil(refreshPinnedDashboard(env, tg, ws));
+      ctx.waitUntil(
+        Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "BUDGET_CHANGE",
+            actorUserId: actor.id,
+            actorLabel,
+            details: `set ${ym} ${cat} category budget to ${formatINR(budgetAmt)}`,
+            undoAction: { code: "ACT", ref: undoToken },
+          }),
+        ])
+      );
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,

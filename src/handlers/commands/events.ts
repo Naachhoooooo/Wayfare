@@ -6,6 +6,7 @@ import { MirrorMode } from "../../types/domain";
 import {
   renderCommandSyntaxCard,
   renderMirrorActiveCard,
+  renderMirrorHubCard,
   renderMirrorPairingCard,
   renderSettlementOverviewCard,
   renderWipeConfirmCard,
@@ -14,6 +15,7 @@ import { escapeHTML } from "../../ui/html";
 import {
   confirmKeyboard,
   mirrorActiveKeyboard,
+  mirrorHubKeyboard,
   mirrorPairingKeyboard,
   settlementOverviewKeyboard,
   tripReportKeyboard,
@@ -89,10 +91,20 @@ export async function handleEventLifecycleCommands(c: OwnerCommandContext): Prom
   if (cmd === "/mirror") {
     const evt = threadId ? await events.getByThreadId(threadId) : null;
     if (!evt) {
+      const [activeEvents, activeMirrors] = await Promise.all([
+        events.listActive(),
+        mirrors.listActive(),
+      ]);
+      const mirrorByEvent = new Map(activeMirrors.map((m) => [m.event_id, m]));
+      const items = activeEvents.map((e) => ({
+        event: e,
+        mirror: mirrorByEvent.get(e.id) ?? null,
+      }));
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
-        text: `Use <code>/mirror</code> inside an active <code>#Event</code> topic.`,
+        text: renderMirrorHubCard(items),
+        reply_markup: mirrorHubKeyboard(items),
       });
     }
 
@@ -102,7 +114,7 @@ export async function handleEventLifecycleCommands(c: OwnerCommandContext): Prom
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: renderMirrorActiveCard(evt.tag, existing),
-        reply_markup: mirrorActiveKeyboard(evt.id, existing.mode),
+        reply_markup: mirrorActiveKeyboard(evt.id, existing.mode, existing.is_paused === 1, true),
       });
     }
 
@@ -180,7 +192,12 @@ export async function handleEventLifecycleCommands(c: OwnerCommandContext): Prom
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: renderMirrorPairingCard({ eventTag: evt.tag, token, mode: initialMode }),
-      reply_markup: mirrorPairingKeyboard({ token, mode: initialMode, botUsername }),
+      reply_markup: mirrorPairingKeyboard({
+        token,
+        mode: initialMode,
+        botUsername,
+        includeBackToHub: true,
+      }),
     });
   }
 

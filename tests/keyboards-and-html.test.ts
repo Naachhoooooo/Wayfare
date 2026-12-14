@@ -611,14 +611,14 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
 
     const overviewKb = settlementOverviewKeyboard(9999, true, true);
     expect(allButtonLabels(overviewKb)).toEqual([
-      "✅ Settlements",
-      "📋 Overview Summary",
+      "Manage Settlements",
+      "Summary",
       "Refresh",
     ]);
 
     const emptyOverviewKb = settlementOverviewKeyboard(9999, false, true);
     expect(allButtonLabels(emptyOverviewKb)).toEqual([
-      "📋 Overview Summary",
+      "Summary",
       "Refresh",
     ]);
 
@@ -678,15 +678,17 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     ]);
   });
 
-  it("includes Test Connection in /mirror active panel and renders diagnostic card", () => {
+  it("includes Test Link, Pause Sync, and Unlink Group in /mirror active panel and renders diagnostic card", () => {
     const kb = mirrorActiveKeyboard(9999, "COLLAB");
-    expect(kb.inline_keyboard).toHaveLength(2);
+    expect(kb.inline_keyboard).toHaveLength(4);
     const labels = allButtonLabels(kb);
     expect(labels).toEqual([
-      "Mode: Collab ↻",
-      "Post Live Summary",
-      "Test Connection",
-      "Unlink & Leave",
+      "Sync Mode: Collaborative ↻",
+      "Pause Sync",
+      "Post Summary",
+      "Test Link",
+      "Unlink Group",
+      "← Mirrors",
     ]);
 
     const testCard = renderMirrorTestCard("#Goa2026", {
@@ -893,10 +895,10 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     expect(cards[14]).toContain("EVENT SUMMARY — #Goa2026");
     expect(cards[14]).toContain("███░░░░░░░");
 
-    expect(allButtonLabels(dashboardKeyboard(2))).toContain("🎉 Events (2)");
+    expect(allButtonLabels(dashboardKeyboard(2))).toContain("Events (2)");
     expect(undoWipeKeyboard(1).inline_keyboard[0][0].text).toBe("Restore Event");
     expect(tripReportKeyboard(1, true).inline_keyboard[0][0].text).toBe("Export Event CSV");
-    expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("💸 Set ₹10k Budget");
+    expect(topicOnboardingKeyboard(1, 1).inline_keyboard[0][0].text).toBe("Set ₹10k Budget");
   });
 });
 
@@ -943,7 +945,7 @@ describe("Wayfare v3.12 Solid-Block Progress Bars, Native Zero-<pre> Mobile Card
     expect(card).toContain("No budget");
 
     const kb = activeEventsKeyboard(active);
-    expect(kb.inline_keyboard).toHaveLength(2);
+    expect(kb.inline_keyboard).toHaveLength(3);
     expect(kb.inline_keyboard[0][0]).toEqual({
       text: "#Goa2026 · ₹50,000.00",
       callback_data: `${CB.NAV_POOL}101`,
@@ -952,6 +954,7 @@ describe("Wayfare v3.12 Solid-Block Progress Bars, Native Zero-<pre> Mobile Card
       text: "#Dinner",
       callback_data: `${CB.NAV_POOL}102`,
     });
+    expect(kb.inline_keyboard[2].map((b) => b.text)).toEqual(["Mirrors", "← Home"]);
   });
 
   it("renders live settlement clearance progress and expandable long transfer lists", () => {
@@ -1142,14 +1145,18 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
       "settle",
       "report",
     ]);
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("add");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("dashboard");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("help");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("members");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("pool");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("lent");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("owed");
-    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toContain("repaid");
+    expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toEqual([
+      "start",
+      "add",
+      "dashboard",
+      "ledger",
+      "owed",
+      "events",
+      "mirror",
+      "reminders",
+      "config",
+      "help",
+    ]);
   });
 
   it("renders /config ready, panel, and relink cards cleanly without Command Menu sync or <pre> boxes", () => {
@@ -1189,25 +1196,30 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
 
   it("wires quick navigation across Start, Event Status/Pool (owner vs. group), and Members", () => {
     const startKb = startActiveKeyboard();
-    expect(startKb.inline_keyboard).toHaveLength(3);
+    expect(startKb.inline_keyboard).toHaveLength(5);
     expect(allButtonLabels(startKb)).toEqual([
-      "➕ Record Expense",
-      "📒 Ledgers",
-      "🎉 Active Events",
-      "📅 Month Overview",
-      "❓ Command Guide",
+      "+ Record Expense",
+      "Balances & Budgets",
+      "Spend Log",
+      "Ledgers",
+      "Events",
+      "Owed",
+      "Mirrors",
+      "Settings",
+      "Help",
     ]);
     expect(startKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}P`);
-    expect(startKb.inline_keyboard[1][0].callback_data).toBe(CB.TRK_LIST);
-    expect(startKb.inline_keyboard[2][1].callback_data).toBe(CB.OPEN_HELP);
+    expect(startKb.inline_keyboard[2][0].callback_data).toBe(CB.TRK_LIST);
+    expect(startKb.inline_keyboard[4][1].callback_data).toBe(CB.OPEN_HELP);
 
     const ownerPoolKb = poolStatusKeyboard(9999, true);
-    expect(ownerPoolKb.inline_keyboard).toHaveLength(3);
+    expect(ownerPoolKb.inline_keyboard).toHaveLength(4);
     expect(allButtonLabels(ownerPoolKb)).toEqual([
-      "➕ Record Expense",
-      "✅ Settlements",
-      "⭐ Event Members",
-      "📋 Overview Summary",
+      "+ Record Expense",
+      "Settlements",
+      "Members",
+      "Mirror",
+      "Summary",
       "Refresh",
     ]);
     expect(ownerPoolKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}E:9999`);
@@ -1216,9 +1228,9 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     const groupPoolKb = poolStatusKeyboard(9999, false);
     expect(groupPoolKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(groupPoolKb)).toEqual([
-      "➕ Record Expense",
-      "✅ Settlements",
-      "📋 Overview Summary",
+      "+ Record Expense",
+      "Settlements",
+      "Summary",
       "Refresh",
     ]);
     expect(groupPoolKb.inline_keyboard[0][0].callback_data).toBe(`${CB.REC_START}E:9999`);
@@ -1231,7 +1243,7 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     const fromPoolMembersKb = membersPanelKeyboard(9999, true);
     expect(fromPoolMembersKb.inline_keyboard).toHaveLength(1);
     expect(fromPoolMembersKb.inline_keyboard[0].map((b) => b.text)).toEqual([
-      "← Event Status",
+      "← Event Pool",
       "Refresh",
     ]);
     expect(fromPoolMembersKb.inline_keyboard[0][0].callback_data).toBe(`${CB.NAV_POOL}9999`);
@@ -1278,50 +1290,36 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     const quick = renderHelpQuickCard();
     expect(quick.length).toBeLessThan(1500);
     expect(quick).toContain("Quick Start");
-    expect(quick).toContain("/lent Jo 1500 tickets");
+    expect(quick).toContain("/start");
+    expect(quick).toContain("/ledger");
     expect(quick).toContain("/owed");
-    expect(quick).toContain("/repaid Jo 500");
-    expect(quick).toContain("/pocket 25000");
-    expect(quick).toContain("/events");
+    expect(quick).toContain("/mirror");
+    expect(quick).toContain("already paid");
     expect(quick).not.toContain("<blockquote");
 
     const quickKb = helpQuickKeyboard();
-    expect(quickKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(quickKb)).toEqual(["❓ Expand Full Command Guide"]);
+    expect(quickKb.inline_keyboard).toHaveLength(2);
+    expect(allButtonLabels(quickKb)).toEqual(["Full Command Guide →", "← Home"]);
     expect(quickKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP_FULL);
 
     const fullKb = helpFullKeyboard();
     expect(fullKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(fullKb)).toEqual(["← Quick Start"]);
+    expect(allButtonLabels(fullKb)).toEqual(["← Quick Start", "← Home"]);
     expect(fullKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
   });
 
-  it("curates a flat 24-command OWNER_BOT_COMMANDS menu (with /ledger) and streamlined v3.13 Settings & Dashboard keyboards", () => {
+  it("curates a clean 10-command OWNER_BOT_COMMANDS menu and streamlined v4.0 emoji-free Settings & Dashboard keyboards", () => {
     const ownerCmds = OWNER_BOT_COMMANDS.map((c) => c.command);
     expect(ownerCmds).toEqual([
       "start",
       "add",
       "dashboard",
       "ledger",
-      "today",
-      "month",
-      "lent",
       "owed",
-      "repaid",
-      "pocket",
-      "budget",
       "events",
-      "pool",
-      "members",
-      "deposit",
-      "settle",
-      "report",
       "mirror",
-      "export",
       "reminders",
-      "restore",
       "config",
-      "remind",
       "help",
     ]);
     expect(ownerCmds).not.toContain("track");
@@ -1338,28 +1336,31 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
 
     const dashWithOwed = dashboardKeyboard(2, 3);
     expect(allButtonLabels(dashWithOwed)).toEqual([
-      "➕ Record Expense",
-      "📅 Month Overview",
-      "🎉 Events (2)",
-      "💵 Owed (3)",
-      "📒 Ledgers",
+      "+ Record Expense",
+      "Balances & Budgets",
+      "Spend Log",
+      "Ledgers",
+      "Events (2)",
+      "Owed (3)",
+      "Mirrors",
+      "Export CSV",
       "Refresh",
-      "📦 Export CSV",
     ]);
 
     const configKb = configReadyKeyboard();
     expect(configKb.inline_keyboard).toHaveLength(1);
-    expect(allButtonLabels(configKb)).toEqual(["⚙️ Settings", "❓ Command Guide"]);
+    expect(allButtonLabels(configKb)).toEqual(["Settings", "Command Guide"]);
     expect(configKb.inline_keyboard[0][0].callback_data).toBe(CB.CFG_VIEW);
     expect(configKb.inline_keyboard[0][1].callback_data).toBe(CB.OPEN_HELP);
 
     const panelKb = configPanelKeyboard();
-    expect(panelKb.inline_keyboard).toHaveLength(2);
+    expect(panelKb.inline_keyboard).toHaveLength(3);
     expect(allButtonLabels(panelKb)).toEqual([
       "Verify Topics",
-      "🖥️ Re-pin Dashboards",
-      "🔔 Reminders",
-      "⚙️ Relink Chat",
+      "Re-pin Dashboards",
+      "Reminders",
+      "Relink Chat",
+      "← Home",
     ]);
     expect(allButtonLabels(panelKb)).not.toContain("Sync / Menu");
 
@@ -1417,6 +1418,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
       "Cash",
       "Card",
       "Skip · Save as UPI",
+      "Balance: Deduct Now ↻",
       "← Back",
       "Cancel",
     ]);
@@ -1548,7 +1550,8 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     expect(allButtonLabels(settingsKb)).toContain("Splits: ON ↻");
     expect(allButtonLabels(settingsKb)).toContain("Pin in #Reminders");
     expect(allButtonLabels(settingsKb)).toContain("Check Due Now");
-    expect(allButtonLabels(settingsKb)).toContain("← Back to Settings");
+    expect(allButtonLabels(settingsKb)).toContain("+ Manual Reminder");
+    expect(allButtonLabels(settingsKb)).toContain("← Settings");
 
     const iouRemCard = renderIouReminderCard({
       iou: {
@@ -1609,7 +1612,7 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     const overview = renderTrackersOverviewCard([
       { ...tracker, total_paise: 1500000, entry_count: 3, last_entry_date: "2026-12-10" },
     ]);
-    expect(overview).toContain("📒 Long-Term Ledgers");
+    expect(overview).toContain("📒 Ledger Management");
     expect(overview).toContain("#Advocate");
     expect(overview).toContain("₹15,000.00");
 
@@ -1634,7 +1637,7 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     expect(csv).toContain("Yes");
 
     const topicKb = topicOnboardingKeyboard(42, 9999);
-    expect(allButtonLabels(topicKb)).toContain("📒 Switch to Long-Term Ledger");
+    expect(allButtonLabels(topicKb)).toContain("Switch to Long-Term Ledger");
   });
 });
 
@@ -1652,12 +1655,14 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
     updated_at: "2026-10-01 09:00:00",
   };
 
-  it("shows Ledger routing button on saved personal slips and Step-3 guided drafts", () => {
+  it("shows Ledger routing & Already Paid buttons on saved personal slips and Step-3 guided drafts", () => {
     const unlinkedSlipKb = personalSlipKeyboard("TX-11111111", "UPI");
-    expect(allButtonLabels(unlinkedSlipKb)).toContain("📒 Ledger");
+    expect(allButtonLabels(unlinkedSlipKb)).toContain("Ledger");
+    expect(allButtonLabels(unlinkedSlipKb)).toContain("Already Paid: OFF ↻");
 
-    const linkedSlipKb = personalSlipKeyboard("TX-11111111", "UPI", null, "#Doctor");
-    expect(allButtonLabels(linkedSlipKb)).toContain("📒 #Doctor");
+    const linkedSlipKb = personalSlipKeyboard("TX-11111111", "UPI", null, "#Doctor", true);
+    expect(allButtonLabels(linkedSlipKb)).toContain("Ledger: #Doctor");
+    expect(allButtonLabels(linkedSlipKb)).toContain("Already Paid: ON ↻");
 
     const slipPicker = txLedgerPickerKeyboard("TX-11111111", [sampleLedger], 7);
     expect(allButtonLabels(slipPicker)).toContain("• #Doctor");
@@ -1667,14 +1672,16 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
     const draftMethodWithLedger = txDraftMethodKeyboard("DFT-12345678", "PERSONAL", {
       showLedgerButton: true,
       currentLedgerTag: "#Doctor",
+      alreadyPaid: true,
     });
-    expect(allButtonLabels(draftMethodWithLedger)).toContain("📒 Ledger: #Doctor ▾");
+    expect(allButtonLabels(draftMethodWithLedger)).toContain("Ledger: #Doctor ▾");
+    expect(allButtonLabels(draftMethodWithLedger)).toContain("Balance: Already Paid (Skip Deduct) ↻");
 
     const draftMethodUnlinked = txDraftMethodKeyboard("DFT-12345678", "PERSONAL", {
       showLedgerButton: true,
       currentLedgerTag: null,
     });
-    expect(allButtonLabels(draftMethodUnlinked)).toContain("📒 Ledger: Personal ▾");
+    expect(allButtonLabels(draftMethodUnlinked)).toContain("Ledger: Personal ▾");
 
     const draftPicker = txDraftLedgerPickerKeyboard("DFT-12345678", [sampleLedger], 7);
     expect(allButtonLabels(draftPicker)).toContain("• #Doctor");
@@ -1752,7 +1759,7 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
     expect(archivedDetail).toContain("Restore to bring #Doctor back");
     expect(archivedDetail).not.toContain("<pre>");
 
-    expect(renderLedgerCreatePromptCard()).toContain("➕ New Long-Term Ledger");
+    expect(renderLedgerCreatePromptCard()).toContain("📒 New Long-Term Ledger");
     expect(renderLedgerBudgetPromptCard(sampleLedger, 3000000)).toContain("💸 Custom Budget");
   });
 });

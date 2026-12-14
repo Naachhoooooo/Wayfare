@@ -1,7 +1,7 @@
 // Long-Term Ledgers Command Handler (/ledger)
 // Supports standalone folders (DM/Personal) AND auto-provisioned solo Supergroup topics.
 
-import { TOPIC_COLORS } from "../../config/constants";
+import { TOPIC_COLORS, UNDO_TTL_SECONDS } from "../../config/constants";
 import { normalizeTrackerTag } from "../../db/trackers";
 import { formatINR, parseRupeesToPaise } from "../../domain/money";
 import { parseBareAmountOnly, parseExpenseString } from "../../domain/parser";
@@ -33,7 +33,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
   const { msg, cmd, args, threadId, env, tg, ctx, ws, actor, actorLabel, repos } = c;
   if (cmd !== "/ledger") return null;
 
-  const { trackers, ledger } = repos;
+  const { actions, trackers, ledger } = repos;
 
   // 1. /ledger (no args) -> Overview of all active Long-Term Ledgers
   if (args.length === 0) {
@@ -169,9 +169,36 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
       });
     }
 
+    const prevBudgetPaise = tracker.target_budget_paise;
     await trackers.setBudget(tracker.id, budgetPaise);
     const summary = await trackers.getSummary(tracker.id, istYearMonth());
-    ctx.waitUntil(refreshTrackerPinnedDashboard(env, tg, ws, tracker.id));
+    const undoToken = await actions.stagePendingAction({
+      actionType: "AUDIT_UNDO",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        kind: "TRACKER_BUDGET",
+        trackerId: tracker.id,
+        prevBudgetPaise,
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
+    ctx.waitUntil(
+      Promise.all([
+        refreshTrackerPinnedDashboard(env, tg, ws, tracker.id),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TRACKER_BUDGET",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TRACKER",
+          refId: String(tracker.id),
+          details: `updated ${tracker.tag} budget to ${budgetPaise > 0 ? formatINR(budgetPaise) : "uncapped"}`,
+          undoAction: { code: "ACT", ref: undoToken },
+        }),
+      ])
+    );
 
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
@@ -239,6 +266,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     });
   }
 
+  const alreadyPaid = Boolean(parsed.alreadyPaid);
   const { txId } = await ledger.recordExpenseAtomic({
     eventId: null,
     trackerId: tracker.id,
@@ -250,6 +278,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     category: parsed.category,
     description: parsed.description,
     isPersonal: true,
+    alreadyPaid,
     expenseDate: parsed.expenseDate,
     splitParticipantIds: [],
     sourceChatId: String(msg.chat.id),
@@ -268,8 +297,9 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
       expenseDate: parsed.expenseDate,
       hasReceipt: false,
       trackerTag: tracker.tag,
+      alreadyPaid,
     }),
-    reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod, null, tracker.tag),
+    reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod, null, tracker.tag, alreadyPaid),
     silent: true,
   });
 
@@ -310,7 +340,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
           actorLabel,
           refType: "TX",
           refId: txId,
-          details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${tracker.tag} · ${parsed.paymentMethod})`,
+          details: `logged ${txId} (${formatINR(parsed.amountPaise)}, ${parsed.description}, ${tracker.tag} · ${parsed.paymentMethod}${alreadyPaid ? " · Already Paid" : ""})`,
         }),
       ]);
     })()

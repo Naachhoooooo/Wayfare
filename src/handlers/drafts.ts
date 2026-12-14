@@ -99,12 +99,14 @@ async function buildDraftPresentation(
     const ledgerTag = selected ? selected.tag : null;
     const scopeLabel = ledgerTag ?? "Personal";
     const showLedgerButton = activeTrackers.length > 0 || Boolean(ledgerTag);
+    const alreadyPaid = Number(draft.already_paid ?? 0) === 1;
     return {
       scopeLabel,
       ledgerTag,
       replyMarkup: txDraftMethodKeyboard(draft.token, draft.scope, {
         currentLedgerTag: ledgerTag,
         showLedgerButton,
+        alreadyPaid,
       }),
     };
   }
@@ -272,6 +274,7 @@ async function editDraftCard(params: {
     purpose: draft.purpose,
     category: draft.category,
     ledgerTag,
+    alreadyPaid: Number(draft.already_paid ?? 0) === 1,
     errorHint,
     isEventGroup,
   });
@@ -350,6 +353,7 @@ async function commitConsumedDraft(params: {
       ? await new TrackersRepo(env.DB).getById(draft.tracker_id, true)
       : null;
 
+    const alreadyPaid = Number(draft.already_paid ?? 0) === 1;
     const { txId } = await ledger.recordExpenseAtomic({
       eventId: null,
       trackerId: tracker?.id ?? null,
@@ -361,6 +365,7 @@ async function commitConsumedDraft(params: {
       category,
       description,
       isPersonal: true,
+      alreadyPaid,
       expenseDate,
       splitParticipantIds: [],
       sourceChatId: draft.chat_id,
@@ -376,8 +381,15 @@ async function commitConsumedDraft(params: {
       expenseDate,
       hasReceipt: false,
       trackerTag: tracker?.tag ?? null,
+      alreadyPaid,
     });
-    const slipMarkup = personalSlipKeyboard(txId, effectiveMethod, null, tracker?.tag ?? null);
+    const slipMarkup = personalSlipKeyboard(
+      txId,
+      effectiveMethod,
+      null,
+      tracker?.tag ?? null,
+      alreadyPaid
+    );
 
     let finalMsgId: number | null = cardMessageId;
     if (cardMessageId) {
@@ -453,7 +465,7 @@ async function commitConsumedDraft(params: {
             actorLabel,
             refType: "TX",
             refId: txId,
-            details: `logged ${txId} (${formatINR(amountPaise)}, ${description}, ${scopeAuditLabel} · ${effectiveMethod})`,
+            details: `logged ${txId} (${formatINR(amountPaise)}, ${description}, ${scopeAuditLabel} · ${effectiveMethod}${alreadyPaid ? " · Already Paid" : ""})`,
           }),
         ]);
       })()
@@ -469,8 +481,11 @@ async function commitConsumedDraft(params: {
   }
 
   const inEventGroup = Boolean(activeMirror && activeMirror.event_id === event.id);
+  if (inEventGroup && !ownerActor && activeMirror!.is_paused === 1) {
+    return { ok: false, toast: "Mirror sync is currently paused by the Event Manager." };
+  }
   if (inEventGroup && !ownerActor && activeMirror!.mode !== "COLLAB") {
-    return { ok: false, toast: "Read-Only mode is active." };
+    return { ok: false, toast: "Event Manager Only mode is active." };
   }
 
   const actorParticipant = ownerActor
@@ -614,11 +629,14 @@ async function commitConsumedDraft(params: {
     hasReceipt: false,
     forEventGroup: true,
   });
+  const mirror = inEventGroup ? activeMirror : await mirrors.getByEventId(event.id);
+  const canRequestEdit = Boolean(mirror && mirror.mode === "COLLAB" && mirror.is_paused !== 1);
   const mirrorSlipMarkup = tripSlipMirrorKeyboard({
     txId,
     hasReceipt: false,
     paymentSource: effectiveSource,
     paymentMethod: effectiveMethod,
+    canRequestEdit,
   });
 
   if (inEventGroup) {
@@ -729,7 +747,6 @@ async function commitConsumedDraft(params: {
     sourceMsgId = sent.result?.message_id ?? null;
   }
 
-  const mirror = await mirrors.getByEventId(event.id);
   ctx.waitUntil(
     (async () => {
       let mirrorMsgId: number | null = null;
@@ -969,6 +986,7 @@ export async function handleDraftCallbacks(params: {
     data.startsWith(CB.DFT_TRK_OPEN) ||
     data.startsWith(CB.DFT_TRK_SET) ||
     data.startsWith(CB.DFT_TRK_BACK) ||
+    data.startsWith(CB.DFT_PAID_TOGGLE) ||
     data.startsWith(CB.DFT_SAVE) ||
     data.startsWith(CB.DFT_BACK) ||
     data.startsWith(CB.DFT_CANCEL);
@@ -1032,10 +1050,18 @@ export async function handleDraftCallbacks(params: {
           await tg.answerCallbackQuery(cq.id, "Unavailable in this group.", true);
           return true;
         }
+        if (!ownerActor && activeMirror.is_paused === 1) {
+          await tg.answerCallbackQuery(
+            cq.id,
+            "Mirror sync is currently paused by the Event Manager.",
+            true
+          );
+          return true;
+        }
         if (!ownerActor && activeMirror.mode !== "COLLAB") {
           await tg.answerCallbackQuery(
             cq.id,
-            "Read-Only mode is active. Only the Event Manager can record expenses.",
+            "Event Manager Only mode is active. Only the Event Manager can record expenses.",
             true
           );
           return true;
@@ -1260,6 +1286,43 @@ export async function handleDraftCallbacks(params: {
       cq.id,
       targetTracker ? `Ledger: ${targetTracker.tag}` : "Ledger: Personal"
     );
+    return true;
+  }
+
+  // 2E. Step 3 Toggle Already Paid (Balance: Deduct Now <-> Already Paid)
+  if (data.startsWith(CB.DFT_PAID_TOGGLE)) {
+    const token = data.slice(CB.DFT_PAID_TOGGLE.length);
+    const existing = await drafts.getByToken(token);
+    if (!existing) {
+      await tg.safeEditReplyMarkup({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Draft expired.", true);
+      return true;
+    }
+    if (existing.actor_telegram_id !== cq.from.id || !ownerActor || existing.scope !== "PERSONAL") {
+      await tg.answerCallbackQuery(cq.id, "Unavailable on this draft.", true);
+      return true;
+    }
+    const updated = await drafts.toggleAlreadyPaid(token, cq.from.id);
+    if (updated) {
+      await editDraftCard({
+        env,
+        drafts,
+        tg,
+        draft: updated,
+        isEventGroup: Boolean(activeMirror),
+      });
+      const isPaid = Number(updated.already_paid ?? 0) === 1;
+      await tg.answerCallbackQuery(
+        cq.id,
+        isPaid ? "Already Paid: ON (skips balance)" : "Already Paid: OFF (deducts balance)"
+      );
+      return true;
+    }
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 

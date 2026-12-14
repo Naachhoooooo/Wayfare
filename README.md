@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.14.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.0.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -199,40 +199,31 @@ Event Manager confirms payment below.
 
 ## 🚀 Features
 
-### 💸 Personal Ledger & Dynamic Dashboard
-- **Natural-language logging**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `20 nov 500 cab`, `🍕 650`.
-- **Auto-categorization** across 9 categories tuned for everyday Indian spending (`blinkit`, `kirana`, `rapido`, `jio recharge`, etc.) plus emoji hints.
-- **Swiss-grade live pinned monthly dashboard**: editorial 4-zone Telegram cards with hairline meters (`━━━━━━━───`), mobile-safe 30-char right-aligned `<pre>` tabular ledgers, incremental balance top-ups (`/addbal`), monthly pocket & deltas (`/pocket 25000`, `/pocket +5000`, `/pocket -2000`), spend budget (`/budget`), **Top Categories with spend share percentages**, interactive **`Active Events`** drill-down, days left, and safe daily spend.
-- **Linked Chat `/config` Settings Panel**: Once provisioned, running `/config` opens a live control panel for your linked Supergroup with 5 vertical one-tap actions—**Verify & Repair Topics**, **Re-pin Dashboard**, **Split Nudges ON/OFF**, **Sync Telegram `/` Menu**, and **Relink / Change Chat** (with 1-step `← Back to Config`).
-- **Flat Telegram `/` command menu & tap-to-copy Entry Guides**: Every feature is directly reachable from Telegram's native `/` menu (21 curated daily, balance, IOU, and event commands—zero deep nested menus). Tapping any parameterized command bare (`/addbal`, `/lent`, `/repaid`, `/pocket`, `/budget`, `/deposit`, `/member add`, `/remind`, `/restore`, `/hardwipe`) returns a Swiss **Entry Guide** card with exact syntax and tap-to-copy `<code>` examples.
-- **Two-tier `/help` & universal Undo**: `/help` opens a scannable **Quick Start** entry guide with a single 1-step **`Expand Full Command Guide`** ↔ **`← Quick Start`** toggle, while local 1-step Back trails and one-tap **Undo** stay intact across expenses, balance credits, deposits, swaps, event & personal budgets, `/repaid` repayments, and settlements.
-- **Personal Money Lent & IOUs (`/lent`, `/owed`, `/repaid`)**: Track anyone who owes you money separately from your monthly personal spend—with FIFO partial repayments, paginated one-tap `Mark Repaid` cards, `Remind in Reminders`, `Audit Log` restore, and an automatic `Owed to You` row + shortcut button on your pinned Monthly Dashboard whenever receivables are open.
-- **Mobile-first inline controls**: ergonomic vertical button stacks for 3–4 button menus, one-tap `UPI ↻ Cash` method toggles, 3×3 category picker, undo, and 1-tap restore from `Audit Log`.
-- `/today`, `/month`, `/events`, `/help` (entry quick-start & full command guide), and RFC-4180 `/export` CSV downloads.
-- **AI monthly digest**: automated monthly summary with **Top Categories percentages** and a concise 2-sentence audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
+### 💸 Personal Ledger, Home Hub & Already-Paid Support
+- **Enriched `/start` Home Hub**: Live monthly snapshot with solid-block progress bar, Budget/Pocket Left, Safe Daily, Owed to You, and one-tap navigation to **+ Record Expense**, **Balances & Budgets**, **Spend Log**, **Ledgers**, **Events**, **Owed**, **Mirrors**, **Settings**, and **Help**—with strictly emoji-free buttons and seamless in-place navigation.
+- **Natural-language logging & Already Paid**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `300 cab already paid`, `20 nov 500 cab`. Marking an expense **Already Paid** (via text, guided wizard Step 3, or saved slip toggle) counts it in spend stats and ledgers while skipping pocket/budget balance deduction.
+- **Interactive Balances & Budgets Hub**: Update Monthly Pocket, Add Balance top-ups, set Monthly Budget, or configure Category Budgets directly via guided button prompts without memorizing commands.
+- **Ledger Management (`/ledger`)**: Create ongoing personal ledgers (`#Doctor`, `#Home`, `#Car`), route transactions to ledgers during guided entry or on saved slips, track lifetime & monthly totals, paginate History, set Budgets, toggle Monthly inclusion, export CSV, **Archive**, **Soft Detach (Keep Personal)**, or **Delete** (with Keep Entries vs Delete Entries confirmation).
+- **Personal Money Lent & IOUs (`/owed`, `/lent`, `/repaid`)**: Track money owed separately from monthly spend with **`+ Record Lent`** prompts, FIFO partial repayments, paginated `Mark Repaid` cards, and configurable periodic reminders.
+- **AI monthly digest**: Automated monthly summary with Top Categories percentages and a concise audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
 
 ### 🗓️ Events, Event Members & Dual-Bucket Pool
-- Create any `#Event` forum topic (e.g., `#Goa2026`, `#FridayDinner`) to spin up an isolated event ledger automatically.
-- **Event Manager, Active Ledger Members & Unmapped Group Members (`/members`)**: Live member roster (also reachable directly from `Event Status` via `[ Event Members ]`) that surfaces unmapped Telegram users seen in the linked Event Group or past events (`@user - telegram_id - seen in #Event`) for fast manual linking via `/member add`, `/member remove` (soft-deactivates while preserving past ledger math), and `/member merge`.
-- **Retroactive full-group splitting**: When adding a new member to an event with existing expenses, Wayfare asks whether they should bear previous **full-group** expenses while keeping custom partial splits (`@mentions` / `only:`) untouched.
-- **Flexible splits**: `by:jo` or `@jo paid` (who paid), `@jo @viz` (partial split), `only:@jo @viz` (exclude payer).
-- **Dual-bucket Event Pool**: separate **UPI Pool** and **Cash in Hand** tracking with `/deposit`, `/pool`, `/pool swap`, `/pool atm`, and `/pool bank`, plus `/budget <amount>` / `/budget +<delta>` / `/budget -<delta>` for the event budget.
-- **Context-aware shortfall resolution**: if a pool spend overdraws a bucket, Wayfare splits it atomically into the remaining pool balance plus an out-of-pocket shortfall slip.
-- **Equal-floor splitting, Rounding Dust & One-Tap Paginated Settlements**: Equal floor shares (`₹1,000 / 3 → ₹333.33` each) with explicit **Rounding Dust** (`<= ₹1.00` allowed parity). Tap **`[ Settlements ]`** on the Settlement Summary to browse pending transfers (`5` per page with `← Prev`, `Page X / Y`, and `Next →`), tap any transfer to open its tabular card in place, and clear it with **`[ Mark Paid ]`** (showing live remaining transfer count or `"All settled"`) or per-settlement **`[ Mute ]`** / **`[ Unmute ]`**.
-- `/report` outputs a WhatsApp-ready tap-to-copy `<pre>` Event Summary; `/export` inside an event exports event CSV.
+- Create any `#Event` forum topic (e.g., `#Goa2026`, `#FridayDinner`) to spin up an isolated event ledger automatically (or convert to a Long-Term Ledger in 1 tap).
+- **Event Manager, Active Ledger Members & Unmapped Group Members (`/members`)**: Live member roster that surfaces unmapped Telegram users seen in the linked Event Group for fast linking via `/member add`, `/member remove`, and `/member merge`, plus retroactive full-group splitting prompts.
+- **Dual-bucket Event Pool**: Separate **UPI Pool** and **Cash in Hand** tracking with `/deposit`, `/pool`, `/pool swap`, `/pool atm`, and `/pool bank`, plus atomic shortfall resolution and equal-floor minimum-transfer **Settlements** (`<= ₹1.00` Rounding Dust parity).
 
-### 👥 Live-Mirrored Event Groups (`/mirror`)
-- Link any regular group or supergroup to an event via Telegram's native `[ Select Event Group ]` picker.
-- **Read-Only mode**: Event Members view live mirrored slips, `/pool`, `/settle`, and `/report` while only the **Event Manager** logs.
-- **Collab mode**: Event Members submit `/add 1200 dinner` or reply with receipts—held in **Pending Verification** until the **Event Manager** taps **Confirm & Publish** (unapproved submitters are never enrolled as active event members).
-- **Built-in `[ Test Connection ]` button** in `/mirror` to send a live diagnostic card to the connected Event Group and verify bot delivery permissions.
-- Handles Telegram regular-group → supergroup `migrate_to_chat_id` upgrades automatically and unlinks cleanly if removed.
-- Plain group banter is ignored with zero D1 writes (keep **Group Privacy Mode ON** in BotFather).
+### 👥 Mirror Manager & Collaborative Approval (`/mirror`)
+- **Works everywhere**: Run `/mirror` from DM or any chat to open the **Mirror Manager Hub** across all active events, or inside an `#Event` topic for direct link controls.
+- **Full link lifecycle**: Native **`Link Event Group →`** picker, confirmed **`Unlink Group`**, live **`Pause Sync` / `Resume Sync`**, **`Post Summary`**, and **`Test Link`** diagnostics.
+- **Manager Only vs Collaborative sync modes**:
+  - **Manager Only**: Event Group members follow live mirrored slips, `/pool`, `/settle`, and `/report` while only the Event Manager records or edits expenses.
+  - **Collaborative**: Event Group members can submit new expenses **and request edits on Amount, Note, or Category** on mirrored slips; every submission and edit request routes to the private `#Event` topic for Event Manager approval (**`Approve Edit`** / **`Decline`**).
+- Handles Telegram regular-group → supergroup `migrate_to_chat_id` upgrades automatically and ignores group banter with zero D1 writes (keep **Group Privacy Mode ON** in BotFather).
 
-### 🧾 Smart Receipts, Audit Trail & Clear Wipe Confirmations
+### 🧾 Smart Receipts, Universal `#Audit Log` Undo & Clear Confirmations
 - Photo and PDF receipts are **archived to `Receipts` before** deleting the original file from chat.
-- Every mutation is logged to `Audit Log`, with 1-tap `[ Restore ]` buttons for undone expenses, deposits, swaps, and budget changes.
-- **High-clarity Archive & Purge confirmations**: `/wipe` (reversible archive) and `/hardwipe #Tag` (permanent purge) display exact affected counts (`Expense Records`, `Deposits`, `Swaps`, `Settlements`), total volume, recovery status, and a 60-second single-use confirmation gate.
+- Every undoable mutation in **`#Audit Log`** includes a one-tap **`Undo`** button (expenses, balance top-ups, IOUs, repayments, pool deposits, swaps, budget edits, settlements, ledger creation/archive). Undoing edits the audit log entry in place and offers **`Restore`** where applicable, preserving an immutable audit trail.
+- **High-clarity Archive & Purge confirmations**: `/wipe` (reversible archive) and `/hardwipe #Tag` (permanent purge) display exact affected counts, total volume, and a 60-second single-use confirmation gate.
 
 ---
 
@@ -339,35 +330,21 @@ yesterday 300 cab               → backdated by 1 day
 | `/wipe` · `/hardwipe #Tag` | `#Event` Topic | Archive or permanently purge an event |
 
 <details>
-<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Manual Menu Setup)</strong></summary>
+<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Clean 10-Command Menu)</strong></summary>
 
-Wayfare never overwrites your Telegram menu automatically (all `setMyCommands` API sync code is removed). Paste the list below into `@BotFather` → `/setcommands` to configure or customize your `/` menu at any time:
+Wayfare never overwrites your Telegram menu automatically (all `setMyCommands` API sync code is removed). Paste this curated 10-command list into `@BotFather` → `/setcommands` for a clean, scannable `/` menu—every other slash command remains 100% functional if typed and reachable in 1–2 taps via buttons:
 
 ```text
-start - 🍀 Check if Alive
-add - ➕ Record New Expense
-dashboard - 🖥️ Live Dashboard
-ledger - 📒 Long Term Ledgers
-today - 🌞 Today's Expense
-month - 📅 Month Overview
-lent - 🫴 Record Money Owed To Me
-owed - 💵 View Money Owed To Me
-repaid - 📝 Log Settlement
-pocket - 💰 Set Balances
-budget - 💸 Set Monthly Income
-events - 🎉 Event Dashboard
-pool - 🌡️ Pool Info
-members - ⭐ Manage Event Members
-deposit - 💳 Record an Event Pool Deposit
-settle - ✅ Settlement Summary
-report - 📋 Overview Summary
-mirror - ⧉ Link Event Groups
-export - 📦 Download CSV Report
-reminders - 🔔 Reminder Management
-restore - ♻️ Restore Transaction Record
-config - ⚙️ Settings
-remind - ⏰ Post a Manual Reminder
-help - ❓ Command Guide
+start - Home & Live Snapshot
+add - Record New Expense
+dashboard - Live Dashboard
+ledger - Ledger Management
+owed - Money Owed to Me
+events - Events & Splits
+mirror - Mirror Manager
+reminders - Reminders
+config - Settings
+help - Command Guide
 ```
 
 </details>
@@ -380,8 +357,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.14.0 -m "Wayfare v3.14.0"
-git push origin v3.14.0
+git tag -a v4.0.0 -m "Wayfare v4.0.0"
+git push origin v4.0.0
 ```
 
 ---

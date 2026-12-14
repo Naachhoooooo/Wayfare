@@ -11,6 +11,7 @@ export function renderPersonalExpenseSlip(params: {
   expenseDate: string;
   hasReceipt: boolean;
   trackerTag?: string | null;
+  alreadyPaid?: boolean;
 }): string {
   const rows: SwissTableRow[] = [
     { label: "Category", value: params.category },
@@ -19,6 +20,9 @@ export function renderPersonalExpenseSlip(params: {
   ];
   if (params.trackerTag) {
     rows.unshift({ label: "Ledger", value: params.trackerTag });
+  }
+  if (params.alreadyPaid) {
+    rows.push({ label: "Balance", value: "Already Paid (No Deduct)" });
   }
   if (params.hasReceipt) {
     rows.push({ label: "Receipt", value: "Attached" });
@@ -141,5 +145,110 @@ export function renderPeriodSummaryCard(params: {
     `<b>${escapeHTML(formatINR(params.totalPaise))}</b>  <i>${countLabel}</i>`,
     ``,
     body,
+  ].join("\n");
+}
+
+export function renderTxEditMenuCard(params: {
+  txId: string;
+  amountPaise: number;
+  description: string;
+  category: string;
+  eventTag?: string | null;
+  isMemberRequest: boolean;
+}): string {
+  const title = params.isMemberRequest ? "Request Expense Edit" : "Edit Expense";
+  const rows: SwissTableRow[] = [
+    { label: "Amount", value: formatINR(params.amountPaise) },
+    { label: "Note", value: truncateLabel(params.description, 22) },
+    { label: "Category", value: params.category },
+  ];
+  if (params.eventTag) {
+    rows.push({ label: "Event", value: params.eventTag });
+  }
+  const footer = params.isMemberRequest
+    ? `Choose what to change. Your edit request will be sent to the Event Manager for approval.`
+    : `Choose which field to update below.`;
+
+  return [
+    `<b>${title}</b> · <code>${escapeHTML(params.txId)}</code>`,
+    ``,
+    swissTable(rows),
+    ``,
+    `<i>${footer}</i>`,
+  ].join("\n");
+}
+
+export function renderTxEditPromptCard(params: {
+  txId: string;
+  field: "AMOUNT" | "NOTE";
+  currentValue: string;
+  isMemberRequest: boolean;
+  errorHint?: string;
+}): string {
+  const title = params.isMemberRequest ? "Request Expense Edit" : "Edit Expense";
+  const fieldLabel = params.field === "AMOUNT" ? "Amount" : "Note";
+  const hint =
+    params.field === "AMOUNT"
+      ? `Reply to this message with the new amount (e.g. <code>650</code> or <code>1.2k</code>).`
+      : `Reply to this message with the updated note (e.g. <code>Cab to airport</code>).`;
+
+  const lines = [
+    `<b>${title}</b> · <code>${escapeHTML(params.txId)}</code>`,
+    ``,
+    swissTable([
+      { label: "Field", value: fieldLabel },
+      { label: "Current", value: truncateLabel(params.currentValue, 22) },
+    ]),
+    ``,
+    hint,
+  ];
+  if (params.errorHint) {
+    lines.push(``, `<i>${escapeHTML(params.errorHint)}</i>`);
+  }
+  return lines.join("\n");
+}
+
+export function renderPendingEditApprovalCard(params: {
+  txId: string;
+  eventTag: string;
+  submitterLabel: string;
+  fieldLabel: string;
+  oldValue: string;
+  newValue: string;
+  currentSummary: string;
+}): string {
+  return [
+    `<b>Pending Edit Request</b> · <code>${escapeHTML(params.txId)}</code>`,
+    `<i>Requested in Event Group by ${escapeHTML(params.submitterLabel)}</i>`,
+    ``,
+    swissTable([
+      { label: "Event", value: params.eventTag },
+      { label: "Entry", value: truncateLabel(params.currentSummary, 22) },
+      "---",
+      { label: "Field", value: params.fieldLabel },
+      { label: "Current", value: truncateLabel(params.oldValue, 22) },
+      { label: "Proposed", value: truncateLabel(params.newValue, 22) },
+    ]),
+    ``,
+    `<i>Approve to update both Vault and Event Group ledgers automatically.</i>`,
+  ].join("\n");
+}
+
+export function renderPendingEditAckCard(params: {
+  txId: string;
+  submitterLabel: string;
+  fieldLabel: string;
+  newValue: string;
+}): string {
+  return [
+    `<b>Edit Request Sent</b> · <code>${escapeHTML(params.txId)}</code>`,
+    ``,
+    swissTable([
+      { label: "Requested By", value: params.submitterLabel },
+      { label: "Field", value: params.fieldLabel },
+      { label: "Proposed", value: truncateLabel(params.newValue, 22) },
+    ]),
+    ``,
+    `<i>Waiting for Event Manager approval.</i>`,
   ].join("\n");
 }

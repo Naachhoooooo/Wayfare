@@ -19,6 +19,8 @@ export function renderMonthlyDashboardCard(params: {
   spendCapPaise: number;
   personalPaise: number;
   personalCount: number;
+  alreadyPaidPaise?: number;
+  alreadyPaidCount?: number;
   tripSharePaise: number;
   activeTripsCount: number;
   daysLeft: number;
@@ -34,6 +36,8 @@ export function renderMonthlyDashboardCard(params: {
     spendCapPaise,
     personalPaise,
     personalCount,
+    alreadyPaidPaise = 0,
+    alreadyPaidCount = 0,
     tripSharePaise,
     activeTripsCount,
     daysLeft,
@@ -45,8 +49,9 @@ export function renderMonthlyDashboardCard(params: {
   } = params;
 
   const totalSpent = personalPaise + tripSharePaise;
+  const balanceDeductedSpent = Math.max(0, totalSpent - alreadyPaidPaise);
   const effectiveBudget = spendCapPaise > 0 ? spendCapPaise : pocketPaise;
-  const overBudget = effectiveBudget > 0 && totalSpent > effectiveBudget;
+  const overBudget = effectiveBudget > 0 && balanceDeductedSpent > effectiveBudget;
   const headerSuffix = overBudget ? ` · <b>Over Budget</b>` : ``;
   const ratio = effectiveBudget > 0 ? totalSpent / effectiveBudget : 0;
   const pctInt = effectiveBudget > 0 ? Math.round(ratio * 100) : 0;
@@ -68,7 +73,7 @@ export function renderMonthlyDashboardCard(params: {
   }
 
   const heroLine = overBudget
-    ? `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>+${escapeHTML(formatINR(totalSpent - effectiveBudget))} over budget</i>`
+    ? `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>+${escapeHTML(formatINR(balanceDeductedSpent - effectiveBudget))} over budget</i>`
     : effectiveBudget > 0
       ? `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>of ${escapeHTML(formatINR(effectiveBudget))}</i>`
       : `<b>${escapeHTML(formatINR(totalSpent))}</b>  <i>total spent</i>`;
@@ -77,6 +82,13 @@ export function renderMonthlyDashboardCard(params: {
     { label: `Personal (${personalCount} tx)`, value: formatINR(personalPaise) },
     { label: `Event Shares (${activeTripsCount})`, value: formatINR(tripSharePaise) },
   ];
+
+  if (alreadyPaidPaise > 0) {
+    ledgerRows.push({
+      label: alreadyPaidCount > 0 ? `Already Paid (${alreadyPaidCount})` : "Already Paid",
+      value: `${formatINR(alreadyPaidPaise)} (skip)`,
+    });
+  }
 
   if (pocketPaise > 0 && spendCapPaise > 0) {
     ledgerRows.push("---");
@@ -98,7 +110,7 @@ export function renderMonthlyDashboardCard(params: {
   }
 
   if (overBudget && pocketPaise > 0) {
-    const pocketRem = pocketPaise - totalSpent;
+    const pocketRem = pocketPaise - balanceDeductedSpent;
     const safeDaily = Math.max(0, Math.floor(pocketRem / Math.max(1, daysLeft)));
     ledgerRows.push(
       "---",
@@ -106,11 +118,14 @@ export function renderMonthlyDashboardCard(params: {
       { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
     );
   } else if (effectiveBudget > 0) {
-    const rem = Math.max(0, effectiveBudget - totalSpent);
+    const rem = Math.max(0, effectiveBudget - balanceDeductedSpent);
     const safeDaily = Math.floor(rem / Math.max(1, daysLeft));
     ledgerRows.push(
       "---",
-      { label: "Budget Left", value: formatINR(rem) },
+      {
+        label: spendCapPaise > 0 ? "Budget Left" : "Pocket Left",
+        value: formatINR(rem),
+      },
       { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
     );
   } else {

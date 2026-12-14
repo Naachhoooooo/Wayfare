@@ -55,7 +55,7 @@ export async function completeMirrorLink(params: {
           chat_id: ws.supergroup_id,
           message_thread_id: event.thread_id,
           text: renderMirrorActiveCard(eventTag, linked),
-          reply_markup: mirrorActiveKeyboard(eventId, linked.mode),
+          reply_markup: mirrorActiveKeyboard(eventId, linked.mode, linked.is_paused === 1, true),
           silent: true,
         });
       }
@@ -81,8 +81,8 @@ export async function completeMirrorLink(params: {
 
   const modeNote =
     mode === "COLLAB"
-      ? `Collab mode active — event members can submit expenses via <code>/add 1200 dinner</code> or reply to slips with receipts (verified by the Event Manager).`
-      : `Read-Only mode active — live event expenses and balances will mirror here automatically.`;
+      ? `Collaborative mode active — event members can submit expenses via <code>/add</code>, attach receipts, or request edits on slips (all verified by the Event Manager).`
+      : `Event Manager Only mode active — live event expenses and balances will mirror here automatically.`;
 
   return TelegramClient.webhookResponse("sendMessage", {
     chat_id: mirrorChatId,

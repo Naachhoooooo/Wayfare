@@ -1,5 +1,6 @@
 import { isValidCategory } from "../../config/categories";
-import { CB } from "../../config/constants";
+import { CB, UNDO_TTL_SECONDS } from "../../config/constants";
+import { ActionsRepo } from "../../db/actions";
 import { BalanceRepo } from "../../db/balance";
 import { EventsRepo } from "../../db/events";
 import { IousRepo } from "../../db/ious";
@@ -67,6 +68,7 @@ export async function renderAndSyncTxCard(params: {
       : null;
 
   if (tx.is_personal === 1) {
+    const alreadyPaid = Number(tx.already_paid ?? 0) === 1;
     const personalText = renderPersonalExpenseSlip({
       txId: tx.id,
       amountPaise: tx.amount_paise,
@@ -76,12 +78,14 @@ export async function renderAndSyncTxCard(params: {
       expenseDate: tx.expense_date,
       hasReceipt: Boolean(tx.receipt_file_id),
       trackerTag: tx.tracker_tag ?? null,
+      alreadyPaid,
     });
     const personalMarkup = personalSlipKeyboard(
       tx.id,
       tx.payment_method,
       ownerReceiptUrl,
-      tx.tracker_tag ?? null
+      tx.tracker_tag ?? null,
+      alreadyPaid
     );
 
     await tg.safeEditMessageText({
@@ -173,6 +177,7 @@ export async function renderAndSyncTxCard(params: {
     mirrorReceiptUrl,
     paymentSource: tx.payment_source,
     paymentMethod: tx.payment_method,
+    canRequestEdit: Boolean(mirror && mirror.mode === "COLLAB" && mirror.is_paused !== 1),
   });
 
   const editedInEventGroup = Boolean(mirror && String(chatId) === mirror.mirror_chat_id);
@@ -239,6 +244,7 @@ export async function restoreEntityById(params: {
         : null;
 
     if (tx.is_personal === 1 && tx.source_chat_id) {
+      const alreadyPaid = Number(tx.already_paid ?? 0) === 1;
       const sent = await tg.sendMessage({
         chat_id: tx.source_chat_id,
         message_thread_id: tx.source_thread_id ?? undefined,
@@ -251,12 +257,14 @@ export async function restoreEntityById(params: {
           expenseDate: tx.expense_date,
           hasReceipt: Boolean(tx.receipt_file_id),
           trackerTag: tx.tracker_tag ?? null,
+          alreadyPaid,
         }),
         reply_markup: personalSlipKeyboard(
           tx.id,
           tx.payment_method,
           ownerReceiptUrl,
-          tx.tracker_tag ?? null
+          tx.tracker_tag ?? null,
+          alreadyPaid
         ),
         silent: true,
       });
@@ -333,6 +341,7 @@ export async function restoreEntityById(params: {
               hasReceipt: Boolean(tx.receipt_file_id),
               paymentSource: tx.payment_source,
               paymentMethod: tx.payment_method,
+              canRequestEdit: mirror.mode === "COLLAB" && mirror.is_paused !== 1,
             }),
             silent: true,
           });
@@ -525,7 +534,9 @@ export async function restoreEntityById(params: {
     if (!restored) return false;
     const { credit, monthly } = restored;
     const overview = await ledger.getOwnerMonthOverview(actor.id, credit.year_month);
-    const remainingPaise = monthly.pocket_paise - (overview.personalPaise + overview.tripSharePaise);
+    const totalSpent = overview.personalPaise + overview.tripSharePaise;
+    const deductedSpent = Math.max(0, totalSpent - overview.alreadyPaidPaise);
+    const remainingPaise = monthly.pocket_paise - deductedSpent;
 
     const targetChatId = credit.source_chat_id ?? ws.supergroup_id;
     const targetThreadId =
@@ -585,6 +596,7 @@ export async function handleTxCallbacks(params: {
   const ledger = new LedgerRepo(env.DB);
   const events = new EventsRepo(env.DB);
   const mirrors = new MirrorsRepo(env.DB);
+  const actions = new ActionsRepo(env.DB);
 
   // Split breakdown popup (Allowed in both Owner Vault & Event Group)
   if (data.startsWith(CB.TX_SPLIT)) {
@@ -622,6 +634,14 @@ export async function handleTxCallbacks(params: {
       return true;
     }
 
+    if (!ownerActor && activeMirror?.is_paused === 1) {
+      await tg.answerCallbackQuery(
+        cq.id,
+        "Mirror sync is currently paused by the Event Manager.",
+        true
+      );
+      return true;
+    }
     const canMemberUndoOwn =
       Boolean(activeMirror && tx.event_id === activeMirror.event_id && tx.created_by_user_id === actor.id);
     if (!ownerActor && !canMemberUndoOwn) {
@@ -713,6 +733,7 @@ export async function handleTxCallbacks(params: {
     data.startsWith(CB.TX_CAT_SET) ||
     data.startsWith(CB.TX_CAT_BACK) ||
     data.startsWith(CB.TX_METHOD) ||
+    data.startsWith(CB.TX_PAID_TOGGLE) ||
     data.startsWith(CB.TX_TRK_OPEN) ||
     data.startsWith(CB.TX_TRK_SET) ||
     data.startsWith(CB.TX_TRK_BACK) ||
@@ -759,10 +780,20 @@ export async function handleTxCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Invalid category.", true);
       return true;
     }
+    const before = await ledger.getTransaction(txId);
     await ledger.updateTransactionCategory(txId, cat);
     const tx = await ledger.getTransaction(txId);
     if (tx) {
       await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+      const undoToken =
+        before && before.category !== cat
+          ? await actions.stagePendingAction({
+              actionType: "AUDIT_UNDO",
+              actorTelegramId: actor.telegram_id,
+              payload: { kind: "TX_EDIT", txId: tx.id, prevCategory: before.category },
+              ttlSeconds: UNDO_TTL_SECONDS,
+            })
+          : null;
       const tracker = tx.tracker_id
         ? await new TrackersRepo(env.DB).getById(tx.tracker_id, true)
         : null;
@@ -792,6 +823,7 @@ export async function handleTxCallbacks(params: {
             refType: "TX",
             refId: tx.id,
             details: `changed ${tx.id} category to ${cat}`,
+            undoAction: undoToken ? { code: "ACT", ref: undoToken } : undefined,
           }),
         ])
       );
@@ -803,6 +835,7 @@ export async function handleTxCallbacks(params: {
   // Personal Payment Method Cycle (UPI -> CASH -> CARD -> UPI)
   if (data.startsWith(CB.TX_METHOD)) {
     const txId = data.slice(CB.TX_METHOD.length);
+    const before = await ledger.getTransaction(txId);
     const nextMethod = await ledger.togglePersonalPaymentMethod(txId);
     const tx = await ledger.getTransaction(txId);
     if (!nextMethod || !tx) {
@@ -810,6 +843,14 @@ export async function handleTxCallbacks(params: {
       return true;
     }
     await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+    const undoToken = before
+      ? await actions.stagePendingAction({
+          actionType: "AUDIT_UNDO",
+          actorTelegramId: actor.telegram_id,
+          payload: { kind: "TX_EDIT", txId: tx.id, prevMethod: before.payment_method },
+          ttlSeconds: UNDO_TTL_SECONDS,
+        })
+      : null;
     await tg.answerCallbackQuery(cq.id, `Method: ${nextMethod}`);
     ctx.waitUntil(
       Promise.all([
@@ -824,6 +865,55 @@ export async function handleTxCallbacks(params: {
           refType: "TX",
           refId: tx.id,
           details: `switched ${tx.id} method to ${nextMethod}`,
+          undoAction: undoToken ? { code: "ACT", ref: undoToken } : undefined,
+        }),
+      ])
+    );
+    return true;
+  }
+
+  // Personal Already-Paid Toggle (Skip balance deduction <-> Deduct balance)
+  if (data.startsWith(CB.TX_PAID_TOGGLE)) {
+    const txId = data.slice(CB.TX_PAID_TOGGLE.length);
+    const before = await ledger.getTransaction(txId);
+    const nextPaid = await ledger.togglePersonalAlreadyPaid(txId);
+    const tx = await ledger.getTransaction(txId);
+    if (nextPaid === null || !tx) {
+      await tg.answerCallbackQuery(cq.id, "Personal expense not found.", true);
+      return true;
+    }
+    await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+    const undoToken = before
+      ? await actions.stagePendingAction({
+          actionType: "AUDIT_UNDO",
+          actorTelegramId: actor.telegram_id,
+          payload: {
+            kind: "TX_EDIT",
+            txId: tx.id,
+            prevAlreadyPaid: Number(before.already_paid ?? 0) === 1,
+          },
+          ttlSeconds: UNDO_TTL_SECONDS,
+        })
+      : null;
+    await tg.answerCallbackQuery(
+      cq.id,
+      nextPaid ? "Already Paid: ON (skips balance)" : "Already Paid: OFF (deducts balance)"
+    );
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        tx.tracker_id ? refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id) : Promise.resolve(),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TX_EDIT",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TX",
+          refId: tx.id,
+          details: `marked ${tx.id} as ${nextPaid ? "Already Paid (skip balance)" : "Deduct from balance"}`,
+          undoAction: undoToken ? { code: "ACT", ref: undoToken } : undefined,
         }),
       ])
     );
@@ -917,6 +1007,7 @@ export async function handleTxCallbacks(params: {
         updated.receipt_topic_msg_id && ws.supergroup_id
           ? buildMessageLink(ws.supergroup_id, updated.receipt_topic_msg_id)
           : null;
+      const alreadyPaid = Number(updated.already_paid ?? 0) === 1;
       const updatedText = renderPersonalExpenseSlip({
         txId: updated.id,
         amountPaise: updated.amount_paise,
@@ -926,12 +1017,14 @@ export async function handleTxCallbacks(params: {
         expenseDate: updated.expense_date,
         hasReceipt: Boolean(updated.receipt_file_id),
         trackerTag: updated.tracker_tag ?? null,
+        alreadyPaid,
       });
       const updatedMarkup = personalSlipKeyboard(
         updated.id,
         updated.payment_method,
         ownerReceiptUrl,
-        updated.tracker_tag ?? null
+        updated.tracker_tag ?? null,
+        alreadyPaid
       );
 
       if (triggeredFromMirror) {
@@ -952,6 +1045,17 @@ export async function handleTxCallbacks(params: {
         });
       }
 
+      const undoToken = await actions.stagePendingAction({
+        actionType: "AUDIT_UNDO",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          kind: "TX_ROUTE",
+          txId: updated.id,
+          prevTrackerId,
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
+
       ctx.waitUntil(
         Promise.all([
           refreshPinnedDashboard(env, tg, ws),
@@ -967,6 +1071,7 @@ export async function handleTxCallbacks(params: {
             refType: "TX",
             refId: updated.id,
             details: `routed ${updated.id} (${formatINR(updated.amount_paise)}, ${updated.description}) to ${targetTracker ? targetTracker.tag : "Personal Only"}`,
+            undoAction: { code: "ACT", ref: undoToken },
           }),
         ])
       );
@@ -1002,6 +1107,7 @@ export async function handleTxCallbacks(params: {
       return true;
     }
 
+    const prevPayerId = tx.paid_by_participant_id;
     const idx = members.findIndex((m) => m.id === tx.paid_by_participant_id);
     const nextMember = members[(idx + 1) % members.length];
     await ledger.updateTripPayer(tx.id, tx.event_id, nextMember.id, tx.approval_status === "APPROVED");
@@ -1009,6 +1115,15 @@ export async function handleTxCallbacks(params: {
     if (updated) {
       await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
     }
+    const undoToken =
+      prevPayerId && prevPayerId !== nextMember.id
+        ? await actions.stagePendingAction({
+            actionType: "AUDIT_UNDO",
+            actorTelegramId: actor.telegram_id,
+            payload: { kind: "TX_EDIT", txId: tx.id, prevPayerParticipantId: prevPayerId },
+            ttlSeconds: UNDO_TTL_SECONDS,
+          })
+        : null;
     await tg.answerCallbackQuery(cq.id, `Paid by: ${nextMember.display_name}`);
     ctx.waitUntil(
       Promise.all([
@@ -1023,6 +1138,7 @@ export async function handleTxCallbacks(params: {
           refType: "TX",
           refId: tx.id,
           details: `switched ${tx.id} payer to ${nextMember.display_name}`,
+          undoAction: undoToken ? { code: "ACT", ref: undoToken } : undefined,
         }),
       ])
     );
@@ -1038,11 +1154,37 @@ export async function handleTxCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Invalid payer.", true);
       return true;
     }
+    const prevPayerId = tx.paid_by_participant_id;
     await ledger.updateTripPayer(tx.id, tx.event_id, pid, tx.approval_status === "APPROVED");
     const updated = await ledger.getTransaction(tx.id);
     if (updated) {
       await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
-      ctx.waitUntil(refreshEventPinnedDashboards(env, tg, ws, tx.event_id));
+      const undoToken =
+        prevPayerId && prevPayerId !== pid
+          ? await actions.stagePendingAction({
+              actionType: "AUDIT_UNDO",
+              actorTelegramId: actor.telegram_id,
+              payload: { kind: "TX_EDIT", txId: tx.id, prevPayerParticipantId: prevPayerId },
+              ttlSeconds: UNDO_TTL_SECONDS,
+            })
+          : null;
+      ctx.waitUntil(
+        Promise.all([
+          refreshEventPinnedDashboards(env, tg, ws, tx.event_id),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_EDIT",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: tx.id,
+            details: `switched ${tx.id} payer to ${updated.payer_label || "Updated"}`,
+            undoAction: undoToken ? { code: "ACT", ref: undoToken } : undefined,
+          }),
+        ])
+      );
     }
     await tg.answerCallbackQuery(cq.id, `Paid by: ${updated?.payer_label || "Updated"}`);
     return true;
@@ -1057,6 +1199,8 @@ export async function handleTxCallbacks(params: {
       return true;
     }
 
+    const prevSource = tx.payment_source;
+    const prevMethod = tx.payment_method;
     let nextSource: PaymentSource;
     let nextMethod: PaymentMethod;
     if (tx.payment_source === "PERSONAL") {
@@ -1075,13 +1219,33 @@ export async function handleTxCallbacks(params: {
     if (updated) {
       await renderAndSyncTxCard({ env, tg, ws, tx: updated, chatId: msg.chat.id, messageId: msg.message_id });
     }
+    const undoToken = await actions.stagePendingAction({
+      actionType: "AUDIT_UNDO",
+      actorTelegramId: actor.telegram_id,
+      payload: { kind: "TX_EDIT", txId: tx.id, prevSource, prevMethod },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
     const label = nextSource === "KITTY" ? `Pool (${nextMethod})` : "Out of Pocket";
     await tg.answerCallbackQuery(cq.id, `Source: ${label}`);
 
     const eventId = tx.event_id;
     ctx.waitUntil(
       (async () => {
-        await refreshEventPinnedDashboards(env, tg, ws, eventId);
+        await Promise.all([
+          refreshEventPinnedDashboards(env, tg, ws, eventId),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_EDIT",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: tx.id,
+            details: `switched ${tx.id} source to ${label}`,
+            undoAction: { code: "ACT", ref: undoToken },
+          }),
+        ]);
         if (nextSource === "KITTY" && tx.approval_status === "APPROVED") {
           const evt = await events.getById(eventId);
           if (evt) {

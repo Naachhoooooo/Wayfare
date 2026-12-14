@@ -19,7 +19,13 @@ export type PendingActionType =
   | "UNDO_IOU_REPAY"
   | "UNDO_BUDGET"
   | "LEDGER_CREATE_PROMPT"
-  | "LEDGER_BUDGET_PROMPT";
+  | "LEDGER_BUDGET_PROMPT"
+  | "BAL_PROMPT"
+  | "IOU_LENT_PROMPT"
+  | "REM_MANUAL_PROMPT"
+  | "TX_EDIT_PROMPT"
+  | "TX_EDIT_APPROVE"
+  | "AUDIT_UNDO";
 
 export type Category =
   | "Food"
@@ -50,6 +56,7 @@ export interface TxDraftRecord {
   category: Category | null;
   payment_source: PaymentSource;
   payment_method: PaymentMethod;
+  already_paid?: number;
   draft_message_id: number | null;
   expires_at: number;
 }
@@ -170,6 +177,7 @@ export interface EventMirrorRecord {
   mirror_title: string;
   mode: MirrorMode;
   is_active: number;
+  is_paused?: number;
   last_notice_msg_id: number | null;
   last_notice_at: string | null;
   dashboard_message_id?: number | null;
@@ -185,6 +193,7 @@ export interface ParsedExpense {
   excludePayer: boolean;
   paymentSource: PaymentSource;
   paymentMethod: PaymentMethod;
+  alreadyPaid?: boolean;
   expenseDate: string;
   isExpenseCandidate: boolean;
   isAmbiguous: boolean;
@@ -294,6 +303,8 @@ export interface PersonalIouRecord {
   lent_date: string;
   status: IouStatus;
   settled_at: string | null;
+  source_chat_id?: string | null;
+  source_message_id?: number | null;
   created_at: string;
 }
 

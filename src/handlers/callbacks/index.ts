@@ -6,14 +6,17 @@ import { Env } from "../../types/env";
 import { EventMirrorRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import { handleDraftCallbacks } from "../drafts";
+import { handleAuditCallbacks } from "./audit";
 import { handleBalanceCallbacks } from "./balance";
 import { handleEventCallbacks } from "./event";
+import { handleHubCallbacks } from "./hub";
 import { handleIouCallbacks } from "./ious";
 import { handleMirrorAndReceiptCallbacks } from "./mirror";
 import { handlePoolCallbacks } from "./pool";
 import { handleSettingsAndDashboardCallbacks } from "./settings";
 import { handleTrackerCallbacks } from "./trackers";
 import { handleTxCallbacks } from "./tx";
+import { handleTxEditCallbacks } from "./tx-edit";
 
 export async function handleCallbackQuery(
   cq: TelegramCallbackQuery,
@@ -39,7 +42,10 @@ export async function handleCallbackQuery(
 
     const shared = { cq, data, env, tg, ctx, ws, actor, actorLabel, ownerActor, activeMirror };
 
+    if (await handleAuditCallbacks(shared)) return new Response("OK");
+    if (await handleHubCallbacks(shared)) return new Response("OK");
     if (await handleDraftCallbacks(shared)) return new Response("OK");
+    if (await handleTxEditCallbacks(shared)) return new Response("OK");
     if (await handleTxCallbacks(shared)) return new Response("OK");
     if (await handleBalanceCallbacks(shared)) return new Response("OK");
     if (await handleIouCallbacks(shared)) return new Response("OK");

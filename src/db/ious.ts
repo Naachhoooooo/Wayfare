@@ -73,6 +73,8 @@ export class IousRepo {
     await ensureColumns(this.db, "personal_ious", [
       { name: "last_reminded_at", definition: "DATETIME" },
       { name: "snoozed_until", definition: "DATETIME" },
+      { name: "source_chat_id", definition: "TEXT" },
+      { name: "source_message_id", definition: "INTEGER" },
     ]);
     ensuredDbs.add(this.db);
   }
@@ -113,11 +115,19 @@ export class IousRepo {
     };
   }
 
+  async setMessages(id: string, chatId: string, messageId: number): Promise<void> {
+    await this.ensureSchema();
+    await this.db
+      .prepare("UPDATE personal_ious SET source_chat_id = ?, source_message_id = ? WHERE id = ?")
+      .bind(chatId, messageId, id.toUpperCase())
+      .run();
+  }
+
   async getById(id: string): Promise<PersonalIouRecord | null> {
     await this.ensureSchema();
     return this.db
       .prepare(
-        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, source_chat_id, source_message_id, created_at
          FROM personal_ious WHERE id = ?`
       )
       .bind(id.toUpperCase())

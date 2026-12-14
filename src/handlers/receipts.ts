@@ -108,6 +108,7 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
   // 2. Refresh owner's private slip to show [ View Receipt ↗ ]
   if (tx.source_chat_id && tx.source_message_id) {
     if (tx.is_personal === 1) {
+      const alreadyPaid = Number(tx.already_paid ?? 0) === 1;
       const personalText = renderPersonalExpenseSlip({
         txId: tx.id,
         amountPaise: tx.amount_paise,
@@ -117,12 +118,14 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
         expenseDate: tx.expense_date,
         hasReceipt: true,
         trackerTag: tx.tracker_tag ?? null,
+        alreadyPaid,
       });
       const personalMarkup = personalSlipKeyboard(
         tx.id,
         tx.payment_method,
         ownerReceiptUrl,
-        tx.tracker_tag ?? null
+        tx.tracker_tag ?? null,
+        alreadyPaid
       );
       await tg.safeEditMessageText({
         chat_id: tx.source_chat_id,
@@ -202,6 +205,7 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
             mirrorReceiptUrl,
             paymentSource: tx.payment_source,
             paymentMethod: tx.payment_method,
+            canRequestEdit: mirror.mode === "COLLAB" && mirror.is_paused !== 1,
           }),
         });
       }
@@ -249,9 +253,15 @@ export async function handleReceiptSubmission(
   const actorLabel = displayHandle(actor.username, actor.first_name);
   const owner = isOwner(env, msg.from.id);
 
-  // Case A: Event Group Chat reply from a collaborator (requires Collab mode + Owner Verification M41)
+  // Case A: Event Group Chat reply from a collaborator (requires Collab mode + not paused + Owner Verification M41)
   if (activeMirror && !owner) {
-    if (activeMirror.mode !== "COLLAB" || tx.event_id !== activeMirror.event_id) return;
+    if (
+      activeMirror.is_paused === 1 ||
+      activeMirror.mode !== "COLLAB" ||
+      tx.event_id !== activeMirror.event_id
+    ) {
+      return;
+    }
     if (!ws.supergroup_id) return;
 
     const ownerTgId = getOwnerId(env);

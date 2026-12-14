@@ -33,6 +33,7 @@ export interface TxRecord {
   category: Category;
   description: string;
   is_personal: number;
+  already_paid?: number;
   split_mode: SplitMode;
   expense_date: string;
   approval_status: ApprovalStatus;
@@ -92,6 +93,7 @@ const ensuredLedgerDbs = new WeakSet<D1Database>();
 
 const TRANSACTION_EVOLUTION_COLUMNS: readonly ColumnSpec[] = [
   { name: "tracker_id", definition: "INTEGER" },
+  { name: "already_paid", definition: "INTEGER NOT NULL DEFAULT 0" },
   { name: "split_mode", definition: "TEXT NOT NULL DEFAULT 'ALL'" },
   { name: "approval_status", definition: "TEXT NOT NULL DEFAULT 'APPROVED'" },
   { name: "parent_tx_id", definition: "TEXT" },
@@ -127,6 +129,7 @@ export class LedgerRepo {
     category: Category;
     description: string;
     isPersonal: boolean;
+    alreadyPaid?: boolean;
     splitMode?: SplitMode;
     expenseDate: string;
     approvalStatus?: ApprovalStatus;
@@ -139,15 +142,16 @@ export class LedgerRepo {
     const txId = generateShortId("TX");
     const status = params.approvalStatus ?? "APPROVED";
     const splitMode: SplitMode = params.splitMode ?? "ALL";
+    const alreadyPaidInt = params.isPersonal && params.alreadyPaid ? 1 : 0;
     const stmts: D1PreparedStatement[] = [
       this.db
         .prepare(
           `INSERT INTO transactions (
              id, event_id, tracker_id, paid_by_participant_id, created_by_user_id,
              payment_source, payment_method, amount_paise, category, description,
-             is_personal, split_mode, expense_date, approval_status, parent_tx_id,
+             is_personal, already_paid, split_mode, expense_date, approval_status, parent_tx_id,
              source_chat_id, source_thread_id, is_active
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
         )
         .bind(
           txId,
@@ -161,6 +165,7 @@ export class LedgerRepo {
           params.category,
           params.description,
           params.isPersonal ? 1 : 0,
+          alreadyPaidInt,
           splitMode,
           params.expenseDate,
           status,
@@ -275,6 +280,7 @@ export class LedgerRepo {
   }
 
   async togglePersonalPaymentMethod(txId: string): Promise<PaymentMethod | null> {
+    await this.ensureSchema();
     const row = await this.db
       .prepare(
         `UPDATE transactions
@@ -289,6 +295,111 @@ export class LedgerRepo {
       .bind(txId)
       .first<{ payment_method: PaymentMethod }>();
     return row?.payment_method ?? null;
+  }
+
+  async togglePersonalAlreadyPaid(txId: string): Promise<boolean | null> {
+    await this.ensureSchema();
+    const row = await this.db
+      .prepare(
+        `UPDATE transactions
+         SET already_paid = CASE WHEN COALESCE(already_paid, 0) = 1 THEN 0 ELSE 1 END
+         WHERE id = ? AND is_personal = 1 AND is_active = 1
+         RETURNING already_paid`
+      )
+      .bind(txId)
+      .first<{ already_paid: number }>();
+    return row ? row.already_paid === 1 : null;
+  }
+
+  async updateTransactionFields(
+    txId: string,
+    patch: {
+      amountPaise?: number;
+      description?: string;
+      category?: Category;
+      paymentMethod?: PaymentMethod;
+      paymentSource?: PaymentSource;
+      paidByParticipantId?: number | null;
+      trackerId?: number | null;
+      alreadyPaid?: boolean;
+    }
+  ): Promise<TxRecord | null> {
+    await this.ensureSchema();
+    const existing = await this.getTransaction(txId);
+    if (!existing) return null;
+
+    const nextAmount = patch.amountPaise !== undefined ? patch.amountPaise : existing.amount_paise;
+    const nextDesc = patch.description !== undefined ? patch.description : existing.description;
+    const nextCat = patch.category !== undefined ? patch.category : existing.category;
+    const nextMethod = patch.paymentMethod !== undefined ? patch.paymentMethod : existing.payment_method;
+    const nextSource = patch.paymentSource !== undefined ? patch.paymentSource : existing.payment_source;
+    const nextPayer =
+      patch.paidByParticipantId !== undefined
+        ? patch.paidByParticipantId
+        : existing.paid_by_participant_id;
+    const nextTracker =
+      patch.trackerId !== undefined ? patch.trackerId : (existing.tracker_id ?? null);
+    const nextAlreadyPaid =
+      patch.alreadyPaid !== undefined
+        ? (existing.is_personal === 1 && patch.alreadyPaid ? 1 : 0)
+        : Number(existing.already_paid ?? 0);
+
+    const stmts: D1PreparedStatement[] = [
+      this.db
+        .prepare(
+          `UPDATE transactions
+           SET amount_paise = ?, description = ?, category = ?, payment_method = ?,
+               payment_source = ?, paid_by_participant_id = ?, tracker_id = ?, already_paid = ?
+           WHERE id = ?`
+        )
+        .bind(
+          nextAmount,
+          nextDesc,
+          nextCat,
+          nextMethod,
+          nextSource,
+          nextPayer,
+          nextTracker,
+          nextAlreadyPaid,
+          txId
+        ),
+    ];
+
+    const amountChanged = nextAmount !== existing.amount_paise;
+    const financialChanged =
+      amountChanged ||
+      nextSource !== existing.payment_source ||
+      nextPayer !== existing.paid_by_participant_id;
+
+    if (existing.is_personal === 0 && amountChanged) {
+      const existingSplits = await this.getTransactionSplits(txId);
+      const splitIds = existingSplits.map((s) => s.participant_id);
+      if (splitIds.length > 0) {
+        const seed = txId.charCodeAt(3) + txId.charCodeAt(4);
+        const recalculated = splitEvenlyPaise(nextAmount, splitIds, seed);
+        stmts.push(
+          this.db.prepare("DELETE FROM transaction_splits WHERE transaction_id = ?").bind(txId)
+        );
+        for (const s of recalculated) {
+          stmts.push(
+            this.db
+              .prepare("INSERT INTO transaction_splits (transaction_id, participant_id, amount_paise) VALUES (?, ?, ?)")
+              .bind(txId, s.participantId, s.amountPaise)
+          );
+        }
+      }
+    }
+
+    if (existing.event_id && existing.approval_status === "APPROVED" && financialChanged) {
+      stmts.push(
+        this.db
+          .prepare("UPDATE events SET ledger_version = ledger_version + 1 WHERE id = ?")
+          .bind(existing.event_id)
+      );
+    }
+
+    await this.db.batch(stmts);
+    return this.getTransaction(txId);
   }
 
   async updateTripPayer(txId: string, eventId: number, participantId: number, isApproved: boolean): Promise<void> {
@@ -924,12 +1035,12 @@ export class LedgerRepo {
   // ==========================================
   async getPersonalPeriodEntries(startDate: string, endDate: string): Promise<{
     totalPaise: number;
-    entries: { expense_date: string; category: string; description: string; amount_paise: number; payment_method: string }[];
+    entries: { expense_date: string; category: string; description: string; amount_paise: number; payment_method: string; already_paid?: number }[];
   }> {
-    await new TrackersRepo(this.db).ensureSchema();
+    await this.ensureSchema();
     const { results } = await this.db
       .prepare(
-        `SELECT t.expense_date, t.category, t.description, t.amount_paise, t.payment_method
+        `SELECT t.expense_date, t.category, t.description, t.amount_paise, t.payment_method, COALESCE(t.already_paid, 0) as already_paid
          FROM transactions t
          LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
          WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
@@ -939,14 +1050,14 @@ export class LedgerRepo {
          LIMIT 50`
       )
       .bind(startDate, endDate)
-      .all<{ expense_date: string; category: string; description: string; amount_paise: number; payment_method: string }>();
+      .all<{ expense_date: string; category: string; description: string; amount_paise: number; payment_method: string; already_paid: number }>();
 
     const totalPaise = results.reduce((acc, r) => acc + r.amount_paise, 0);
     return { totalPaise, entries: results };
   }
 
   async getOwnerMonthlyCategorySpend(ownerUserId: number, yearMonth: string, category: string): Promise<number> {
-    await new TrackersRepo(this.db).ensureSchema();
+    await this.ensureSchema();
     const startDate = `${yearMonth}-01`;
     const endDate = `${yearMonth}-31`;
     const [pRes, eRes] = await this.db.batch([
@@ -979,19 +1090,24 @@ export class LedgerRepo {
   async getOwnerMonthOverview(ownerUserId: number, yearMonth: string): Promise<{
     personalPaise: number;
     personalCount: number;
+    alreadyPaidPaise: number;
+    alreadyPaidCount: number;
     tripSharePaise: number;
     tripCount: number;
     activeTripsCount: number;
     categories: { category: string; total_paise: number; tx_count: number }[];
   }> {
-    await new TrackersRepo(this.db).ensureSchema();
+    await this.ensureSchema();
     const startDate = `${yearMonth}-01`;
     const endDate = `${yearMonth}-31`;
 
     const [pRes, eRes, catRes, activeRes] = await this.db.batch([
       this.db
         .prepare(
-          `SELECT COUNT(*) as c, COALESCE(SUM(t.amount_paise), 0) as s
+          `SELECT COUNT(*) as c,
+                  COALESCE(SUM(t.amount_paise), 0) as s,
+                  COALESCE(SUM(CASE WHEN COALESCE(t.already_paid, 0) = 1 THEN t.amount_paise ELSE 0 END), 0) as ap_s,
+                  COUNT(CASE WHEN COALESCE(t.already_paid, 0) = 1 THEN 1 END) as ap_c
            FROM transactions t
            LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
            WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
@@ -1034,13 +1150,20 @@ export class LedgerRepo {
       this.db.prepare("SELECT COUNT(*) as c FROM events WHERE status = 'ACTIVE'"),
     ]);
 
-    const p = (pRes.results[0] as { c: number; s: number } | undefined) ?? { c: 0, s: 0 };
+    const p = (pRes.results[0] as { c: number; s: number; ap_s?: number; ap_c?: number } | undefined) ?? {
+      c: 0,
+      s: 0,
+      ap_s: 0,
+      ap_c: 0,
+    };
     const e = (eRes.results[0] as { c: number; s: number } | undefined) ?? { c: 0, s: 0 };
     const a = (activeRes.results[0] as { c: number } | undefined) ?? { c: 0 };
 
     return {
       personalPaise: p.s,
       personalCount: p.c,
+      alreadyPaidPaise: Number(p.ap_s ?? 0),
+      alreadyPaidCount: Number(p.ap_c ?? 0),
       tripSharePaise: e.s,
       tripCount: e.c,
       activeTripsCount: a.c,
@@ -1049,7 +1172,7 @@ export class LedgerRepo {
   }
 
   async exportPersonalMonthRows(ownerUserId: number, yearMonth: string): Promise<CsvTxRow[]> {
-    await new TrackersRepo(this.db).ensureSchema();
+    await this.ensureSchema();
     const startDate = `${yearMonth}-01`;
     const endDate = `${yearMonth}-31`;
     const { results } = await this.db

@@ -23,14 +23,14 @@ export function renderTrackersOverviewCard(
 ): string {
   if (trackers.length === 0) {
     const lines = [
-      `<b>📒 Long-Term Ledgers</b> · <code>0 active</code>`,
+      `<b>📒 Ledger Management</b> · <code>0 active</code>`,
       ``,
       `Track ongoing multi-month personal expenses separately from group events — like <code>Doctor</code>, <code>Advocate</code>, or <code>Home</code>.`,
       ``,
       `<b>Start One</b>`,
-      `• Tap <b>➕ New Ledger</b> below to create one in seconds`,
+      `• Tap <b>+ New Ledger</b> below to create one in seconds`,
       `• Or run <code>/ledger new Doctor</code> · <code>/ledger new Advocate 50000</code>`,
-      `• Or create a <code>#Topic</code> in your Supergroup and tap <b>📒 Switch to Long-Term Ledger</b>.`,
+      `• Or create a <code>#Topic</code> in your Supergroup and tap <b>Switch to Long-Term Ledger</b>.`,
     ];
     if (archivedCount > 0) {
       lines.push(``, `<i>${pluralize(archivedCount, "archived ledger", "archived ledgers")} preserved — tap Archived below to view or restore.</i>`);
@@ -50,13 +50,13 @@ export function renderTrackersOverviewCard(
   });
 
   const lines = [
-    `<b>📒 Long-Term Ledgers</b> · <code>${trackers.length} active</code>`,
+    `<b>📒 Ledger Management</b> · <code>${trackers.length} active</code>`,
     ``,
     `<b>${escapeHTML(formatINR(grandTotal))}</b>  <i>cumulative lifetime total</i>`,
     ``,
     ...rows,
     ``,
-    `<i>Tap any ledger to inspect history, adjust budget, add an entry, or export CSV.</i>`,
+    `<i>Tap any ledger to view history, set budget, export CSV, detach, archive, or delete.</i>`,
   ];
   if (archivedCount > 0) {
     lines.push(`<i>${pluralize(archivedCount, "archived ledger", "archived ledgers")} available under Archived.</i>`);
@@ -121,11 +121,11 @@ export function renderTrackerDashboardCard(summary: TrackerSummary): string {
     });
     const moreHint =
       entryCount > preview.length
-        ? `\n<i>Showing latest ${preview.length} of ${entryCount} — tap 📜 History for all entries.</i>`
+        ? `\n<i>Showing latest ${preview.length} of ${entryCount} — tap History for all entries.</i>`
         : "";
     lines.push(``, `<b>Recent History</b>`, entryLines.join("\n") + moreHint);
   } else {
-    lines.push(``, `<i>Log anytime with ➕ Add Entry, send an amount (500), or route any saved slip here via 📒 Ledger.</i>`);
+    lines.push(``, `<i>Log anytime with + Add Entry, send an amount (500), or route any saved slip here via Ledger.</i>`);
   }
 
   lines.push(``, `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
@@ -155,7 +155,7 @@ export function renderTrackerCreatedCard(params: {
     ``,
     swissTable(rows),
     ``,
-    `<i>Log with ➕ Add Entry, <code>/ledger ${escapeHTML(tracker.name)} 1500 consultation</code>, or route any slip via 📒 Ledger.</i>`,
+    `<i>Log with + Add Entry, <code>/ledger ${escapeHTML(tracker.name)} 1500 consultation</code>, or route any slip via Ledger.</i>`,
   ].join("\n");
 }
 
@@ -167,7 +167,7 @@ export function renderTrackerHistoryCard(history: TrackerHistoryPage): string {
       `<b>📜 History</b> · <code>${escapeHTML(tracker.tag)}</code>`,
       ``,
       `<i>No entries recorded in ${escapeHTML(tracker.tag)} yet.</i>`,
-      `<i>Tap ➕ Add Entry from the ledger card, or route an existing expense slip using 📒 Ledger.</i>`,
+      `<i>Tap + Add Entry from the ledger card, or route an existing expense slip using Ledger.</i>`,
     ].join("\n");
   }
 
@@ -288,7 +288,7 @@ export function renderArchivedTrackerDetailCard(summary: TrackerSummary): string
 
 export function renderLedgerCreatePromptCard(errorHint?: string): string {
   const lines = [
-    `<b>➕ New Long-Term Ledger</b>`,
+    `<b>📒 New Long-Term Ledger</b>`,
     ``,
     `Send the ledger name (with optional budget):`,
     `• <code>Doctor</code>`,
@@ -299,6 +299,94 @@ export function renderLedgerCreatePromptCard(errorHint?: string): string {
     lines.push(``, `<i>${escapeHTML(errorHint)}</i>`);
   }
   return lines.join("\n");
+}
+
+export function renderTrackerManageCard(summary: TrackerSummary): string {
+  const { tracker, totalPaise, entryCount } = summary;
+  return [
+    `<b>📒 Manage Ledger</b> · <code>${escapeHTML(tracker.tag)}</code>`,
+    ``,
+    swissTable([
+      { label: "Lifetime Total", value: formatINR(totalPaise) },
+      { label: "Entries", value: String(entryCount) },
+      { label: "Solo Topic", value: tracker.thread_id ? "Linked" : "None" },
+    ]),
+    ``,
+    `• <b>Archive:</b> Hides ledger; keeps all entries linked &amp; reversible.`,
+    `• <b>Soft Detach:</b> Moves all entries back to Personal, unlinks topic &amp; archives ledger.`,
+    `• <b>Delete:</b> Permanently removes ledger (choose whether to keep or archive entries).`,
+  ].join("\n");
+}
+
+export function renderTrackerDetachConfirmCard(summary: TrackerSummary): string {
+  const { tracker, totalPaise, entryCount } = summary;
+  return [
+    `<b>📒 Soft Detach Ledger?</b> · <code>${escapeHTML(tracker.tag)}</code>`,
+    ``,
+    swissTable([
+      { label: "Entries Kept", value: `${entryCount} (as Personal)` },
+      { label: "Total Preserved", value: formatINR(totalPaise) },
+      { label: "Recovery", value: "Undo in Audit Log" },
+    ]),
+    ``,
+    `<i>All ${entryCount} entries stay safely in your Personal spend history with no loss of data. ${escapeHTML(tracker.tag)} will be unlinked from any solo topic and archived.</i>`,
+  ].join("\n");
+}
+
+export function renderTrackerDeleteConfirmCard(summary: TrackerSummary): string {
+  const { tracker, totalPaise, entryCount } = summary;
+  return [
+    `<b>📒 Delete Ledger Permanently?</b> · <code>${escapeHTML(tracker.tag)}</code>`,
+    ``,
+    swissTable([
+      { label: "Lifetime Total", value: formatINR(totalPaise) },
+      { label: "Entries", value: String(entryCount) },
+      { label: "Action", value: "Permanent Removal" },
+    ]),
+    ``,
+    `Choose how to handle the ${pluralize(entryCount, "linked entry", "linked entries")}:`,
+    `• <b>Detach Entries &amp; Delete Ledger:</b> Keeps all entries as normal Personal expenses.`,
+    `• <b>Delete Ledger &amp; Entries:</b> Removes the ledger and archives all its entries.`,
+  ].join("\n");
+}
+
+export function renderTrackerDetachedCard(params: {
+  tag: string;
+  detachedCount: number;
+  detachedTotalPaise: number;
+}): string {
+  return [
+    `<b>📒 Ledger Soft-Detached</b> · <code>${escapeHTML(params.tag)}</code>`,
+    ``,
+    swissTable([
+      { label: "Moved to Personal", value: pluralize(params.detachedCount, "entry", "entries") },
+      { label: "Total Preserved", value: formatINR(params.detachedTotalPaise) },
+      { label: "Status", value: "Archived & Unlinked" },
+    ]),
+    ``,
+    `<i>Need to reverse this? Tap Undo on the entry in #Audit Log.</i>`,
+  ].join("\n");
+}
+
+export function renderTrackerDeletedCard(params: {
+  tag: string;
+  mode: "KEEP_ENTRIES" | "DELETE_ENTRIES";
+  affectedCount: number;
+  affectedTotalPaise: number;
+}): string {
+  const entriesStatus =
+    params.mode === "KEEP_ENTRIES"
+      ? `${params.affectedCount} kept as Personal`
+      : `${params.affectedCount} archived`;
+  return [
+    `<b>📒 Ledger Deleted</b> · <code>${escapeHTML(params.tag)}</code>`,
+    ``,
+    swissTable([
+      { label: "Entries", value: entriesStatus },
+      { label: "Total", value: formatINR(params.affectedTotalPaise) },
+      { label: "Ledger", value: "Permanently Removed" },
+    ]),
+  ].join("\n");
 }
 
 export function renderLedgerBudgetPromptCard(

@@ -1,10 +1,6 @@
-// Wayfare v3.12 Inline Keyboard Builders
+// Wayfare v4.0 Inline Keyboard Builders
+// Every button label is strictly emoji-free (clean typography + subtle arrows/symbols only).
 // Every callback_data string is strictly <= 64 UTF-8 bytes (verified by Vitest suite).
-//
-// Compact Mobile-First Layout Policy:
-// - Primary actions & destructive confirmations sit on dedicated full-width rows.
-// - Short non-destructive actions pair cleanly in 2-column rows to keep mobile cards crisp & minimal.
-// - Pickers use compact 3x3 or 2-column grids with a clean footer row.
 
 import { CATEGORIES } from "../config/categories";
 import { CB, IOU_PAGE_SIZE, SETTLEMENTS_PAGE_SIZE } from "../config/constants";
@@ -12,6 +8,7 @@ import { groupIousByPerson, iouRemainingPaise } from "../db/ious";
 import { formatINR } from "../domain/money";
 import {
   DraftScope,
+  EventMirrorRecord,
   EventRecord,
   KittyMethod,
   MirrorMode,
@@ -26,7 +23,7 @@ import {
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
 import { formatINRCompact, truncateLabel } from "./html";
 
-const SHORT_PAIR_MAX_LEN = 16;
+const SHORT_PAIR_MAX_LEN = 18;
 
 function isShortPair(a: string, b: string): boolean {
   return a.length <= SHORT_PAIR_MAX_LEN && b.length <= SHORT_PAIR_MAX_LEN;
@@ -63,35 +60,106 @@ function layoutPickerButtons(
   return rows;
 }
 
+// ==========================================
+// Home Hub, Live Dashboard & Balances Hub
+// ==========================================
+
+export function startActiveKeyboard(counts?: {
+  activeEventsCount?: number;
+  ledgersCount?: number;
+  owedOpenCount?: number;
+}): InlineKeyboardMarkup {
+  const eventsLabel =
+    counts?.activeEventsCount !== undefined
+      ? `Events (${counts.activeEventsCount})`
+      : "Events";
+  const ledgersLabel =
+    counts?.ledgersCount !== undefined && counts.ledgersCount > 0
+      ? `Ledgers (${counts.ledgersCount})`
+      : "Ledgers";
+  const owedLabel =
+    counts?.owedOpenCount !== undefined && counts.owedOpenCount > 0
+      ? `Owed (${counts.owedOpenCount})`
+      : "Owed";
+
+  return {
+    inline_keyboard: [
+      [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
+      [
+        { text: "Balances & Budgets", callback_data: CB.BAL_HUB },
+        { text: "Spend Log", callback_data: CB.DASH_MONTH },
+      ],
+      [
+        { text: ledgersLabel, callback_data: CB.TRK_LIST },
+        { text: eventsLabel, callback_data: CB.DASH_TRIPS },
+      ],
+      [
+        { text: owedLabel, callback_data: CB.DASH_OWED },
+        { text: "Mirrors", callback_data: CB.MIR_HUB },
+      ],
+      [
+        { text: "Settings", callback_data: CB.CFG_VIEW },
+        { text: "Help", callback_data: CB.OPEN_HELP },
+      ],
+    ],
+  };
+}
+
 // Compact Monthly Dashboard keyboard (identical in DM & #Dashboard topic)
 export function dashboardKeyboard(activeEventsCount: number, owedOpenCount = 0): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "➕ Record Expense", callback_data: `${CB.REC_START}P` }],
+    [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
     [
-      { text: "📅 Month Overview", callback_data: CB.DASH_MONTH },
-      { text: `🎉 Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS },
+      { text: "Balances & Budgets", callback_data: CB.BAL_HUB },
+      { text: "Spend Log", callback_data: CB.DASH_MONTH },
+    ],
+    [
+      { text: "Ledgers", callback_data: CB.TRK_LIST },
+      { text: `Events (${activeEventsCount})`, callback_data: CB.DASH_TRIPS },
     ],
   ];
   if (owedOpenCount > 0) {
     rows.push([
-      { text: `💵 Owed (${owedOpenCount})`, callback_data: CB.DASH_OWED },
-      { text: "📒 Ledgers", callback_data: CB.TRK_LIST },
+      { text: `Owed (${owedOpenCount})`, callback_data: CB.DASH_OWED },
+      { text: "Mirrors", callback_data: CB.MIR_HUB },
     ]);
     rows.push([
+      { text: "Export CSV", callback_data: CB.DASH_CSV },
       { text: "Refresh", callback_data: CB.DASH_REF },
-      { text: "📦 Export CSV", callback_data: CB.DASH_CSV },
     ]);
   } else {
     rows.push([
-      { text: "📒 Ledgers", callback_data: CB.TRK_LIST },
-      { text: "📦 Export CSV", callback_data: CB.DASH_CSV },
+      { text: "Mirrors", callback_data: CB.MIR_HUB },
+      { text: "Export CSV", callback_data: CB.DASH_CSV },
     ]);
     rows.push([{ text: "Refresh", callback_data: CB.DASH_REF }]);
   }
   return { inline_keyboard: rows };
 }
 
-// Interactive Active Events picker (full-width rows -> opens Event Pool in place)
+export function balancesHubKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Set Pocket", callback_data: CB.BAL_SET_POCKET },
+        { text: "Add Balance", callback_data: CB.BAL_ADD_CREDIT },
+      ],
+      [
+        { text: "Monthly Budget", callback_data: CB.BAL_SET_BUDGET },
+        { text: "Category Budget", callback_data: CB.BAL_SET_CAT },
+      ],
+      [{ text: "← Home", callback_data: CB.NAV_HOME }],
+    ],
+  };
+}
+
+export function promptCancelKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "Cancel", callback_data: `${CB.PROMPT_CANCEL}${token}` }]],
+  };
+}
+
+// Interactive Active Events picker (opens Event Pool in place)
 export function activeEventsKeyboard(events: EventRecord[]): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = events.slice(0, 10).map((e) => [
     {
@@ -99,83 +167,81 @@ export function activeEventsKeyboard(events: EventRecord[]): InlineKeyboardMarku
       callback_data: `${CB.NAV_POOL}${e.id}`,
     },
   ]);
+  rows.push([
+    { text: "Mirrors", callback_data: CB.MIR_HUB },
+    { text: "← Home", callback_data: CB.NAV_HOME },
+  ]);
   return { inline_keyboard: rows };
 }
 
-// Configured /start launchpad -> primary + compact 2-col + guide
-export function startActiveKeyboard(): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [
-      [{ text: "➕ Record Expense", callback_data: `${CB.REC_START}P` }],
-      [
-        { text: "📒 Ledgers", callback_data: CB.TRK_LIST },
-        { text: "🎉 Active Events", callback_data: CB.DASH_TRIPS },
-      ],
-      [
-        { text: "📅 Month Overview", callback_data: CB.DASH_MONTH },
-        { text: "❓ Command Guide", callback_data: CB.OPEN_HELP },
-      ],
-    ],
-  };
-}
-
-// Compact 2x2 period switcher
+// Compact period switcher
 export function periodSummaryKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [
-        { text: "🌞 Today", callback_data: CB.VIEW_TODAY },
-        { text: "📅 Last 7 Days", callback_data: CB.VIEW_WEEK },
+        { text: "Today", callback_data: CB.VIEW_TODAY },
+        { text: "Last 7 Days", callback_data: CB.VIEW_WEEK },
       ],
       [
-        { text: "📅 Month Overview", callback_data: CB.VIEW_MONTH },
-        { text: "📦 Export CSV", callback_data: CB.DASH_CSV },
+        { text: "This Month", callback_data: CB.VIEW_MONTH },
+        { text: "Export CSV", callback_data: CB.DASH_CSV },
+      ],
+      [{ text: "← Home", callback_data: CB.NAV_HOME }],
+    ],
+  };
+}
+
+// Two-Tier /help Quick-Start -> 1-step expand
+export function helpQuickKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Full Command Guide →", callback_data: CB.OPEN_HELP_FULL }],
+      [{ text: "← Home", callback_data: CB.NAV_HOME }],
+    ],
+  };
+}
+
+// Two-Tier /help Full Command Guide -> 1-step back
+export function helpFullKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: "← Quick Start", callback_data: CB.OPEN_HELP },
+        { text: "← Home", callback_data: CB.NAV_HOME },
       ],
     ],
   };
 }
 
-// Two-Tier /help Quick-Start -> simple 1-step expand
-export function helpQuickKeyboard(): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [[{ text: "❓ Expand Full Command Guide", callback_data: CB.OPEN_HELP_FULL }]],
-  };
-}
+// ==========================================
+// Settings & Reminders
+// ==========================================
 
-// Two-Tier /help Full Command Guide -> simple 1-step back to Quick Start
-export function helpFullKeyboard(): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [[{ text: "← Quick Start", callback_data: CB.OPEN_HELP }]],
-  };
-}
-
-// /config Ready card -> 2 short buttons side-by-side
 export function configReadyKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: layoutTwoButtons(
-      { text: "⚙️ Settings", callback_data: CB.CFG_VIEW },
-      { text: "❓ Command Guide", callback_data: CB.OPEN_HELP }
+      { text: "Settings", callback_data: CB.CFG_VIEW },
+      { text: "Command Guide", callback_data: CB.OPEN_HELP }
     ),
   };
 }
 
-// Clean /config Settings Panel -> 2x2 mobile grid (zero automatic command-menu sync clutter)
 export function configPanelKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [
         { text: "Verify Topics", callback_data: CB.CFG_VERIFY },
-        { text: "🖥️ Re-pin Dashboards", callback_data: CB.CFG_REPIN },
+        { text: "Re-pin Dashboards", callback_data: CB.CFG_REPIN },
       ],
       [
-        { text: "🔔 Reminders", callback_data: CB.CFG_REMINDERS },
-        { text: "⚙️ Relink Chat", callback_data: CB.CFG_RELINK },
+        { text: "Reminders", callback_data: CB.CFG_REMINDERS },
+        { text: "Relink Chat", callback_data: CB.CFG_RELINK },
       ],
+      [{ text: "← Home", callback_data: CB.NAV_HOME }],
     ],
   };
 }
 
-// Dedicated Reminders Settings Panel (usable in #Reminders topic, DM, or via /config)
 export function remindersSettingsKeyboard(params: {
   cadenceHours: ReminderCadenceHours;
   splitNudgesOn: boolean;
@@ -198,33 +264,36 @@ export function remindersSettingsKeyboard(params: {
       { text: `Splits: ${splitNudgesOn ? "ON" : "OFF"} ↻`, callback_data: CB.REM_TOGGLE_SPLIT },
     ],
     [
-      { text: "Pin in #Reminders", callback_data: CB.REM_PIN_SETTINGS },
+      { text: "+ Manual Reminder", callback_data: CB.REM_NEW_MANUAL },
       { text: "Check Due Now", callback_data: CB.REM_RUN_NOW },
     ],
+    [
+      { text: "Pin in #Reminders", callback_data: CB.REM_PIN_SETTINGS },
+      includeBackToConfig
+        ? { text: "← Settings", callback_data: CB.CFG_VIEW }
+        : { text: "← Home", callback_data: CB.NAV_HOME },
+    ],
   ];
-
-  if (includeBackToConfig) {
-    rows.push([{ text: "← Back to Settings", callback_data: CB.CFG_VIEW }]);
-  }
 
   return { inline_keyboard: rows };
 }
 
-// /config Relink view -> 1-step Back to Settings
 export function configRelinkKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: "← Back to Settings", callback_data: CB.CFG_VIEW }]],
   };
 }
 
-// /config Setup Incomplete -> 1-tap re-verification
 export function configFailedKeyboard(targetChatId: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: "Re-check Setup", callback_data: `${CB.CFG_RECHECK}${targetChatId}` }]],
   };
 }
 
-// Personal /addbal Credit Slip -> 2 short buttons side-by-side
+// ==========================================
+// Slips, Edits & Draft Wizard
+// ==========================================
+
 export function balanceAddedKeyboard(creditId: string, method: PaymentMethod): InlineKeyboardMarkup {
   return {
     inline_keyboard: layoutTwoButtons(
@@ -234,35 +303,42 @@ export function balanceAddedKeyboard(creditId: string, method: PaymentMethod): I
   };
 }
 
-// Personal /pocket & /budget Undo button
 export function budgetUndoKeyboard(token: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: "Undo", callback_data: `${CB.BUDGET_UNDO}${token}` }]],
   };
 }
 
-// Compact Personal Expense Slip -> Category / Method + Ledger routing / Undo
+// Compact Personal Expense Slip -> Category / Method + Ledger routing / Already-Paid + Undo
 export function personalSlipKeyboard(
   txId: string,
   method: PaymentMethod,
   receiptUrl?: string | null,
-  trackerTag?: string | null
+  trackerTag?: string | null,
+  alreadyPaid = false
 ): InlineKeyboardMarkup {
   const ledgerBtn: InlineKeyboardButton = {
-    text: trackerTag ? `📒 ${truncateLabel(trackerTag, 12)}` : "📒 Ledger",
+    text: trackerTag ? `Ledger: ${truncateLabel(trackerTag, 11)}` : "Ledger",
     callback_data: `${CB.TX_TRK_OPEN}${txId}`,
+  };
+  const paidBtn: InlineKeyboardButton = {
+    text: alreadyPaid ? "Already Paid: ON ↻" : "Already Paid: OFF ↻",
+    callback_data: `${CB.TX_PAID_TOGGLE}${txId}`,
   };
   const rows: InlineKeyboardButton[][] = [
     [
       { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
       { text: `Method: ${method} ↻`, callback_data: `${CB.TX_METHOD}${txId}` },
     ],
+    [ledgerBtn, paidBtn],
   ];
   if (receiptUrl) {
-    rows.push([ledgerBtn, { text: "View Receipt ↗", url: receiptUrl }]);
-    rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
+    rows.push([
+      { text: "View Receipt →", url: receiptUrl },
+      { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
+    ]);
   } else {
-    rows.push([ledgerBtn, { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
+    rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
   }
   return { inline_keyboard: rows };
 }
@@ -274,7 +350,7 @@ export function txLedgerPickerKeyboard(
   currentTrackerId?: number | null
 ): InlineKeyboardMarkup {
   const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => ({
-    text: currentTrackerId === t.id ? `• ${truncateLabel(t.tag, 14)}` : `📒 ${truncateLabel(t.tag, 13)}`,
+    text: currentTrackerId === t.id ? `• ${truncateLabel(t.tag, 14)}` : truncateLabel(t.tag, 15),
     callback_data: `${CB.TX_TRK_SET}${txId}:${t.id}`,
   }));
   const rows: InlineKeyboardButton[][] = [];
@@ -317,36 +393,38 @@ export function tripSlipOwnerKeyboard(params: {
       { text: `Source: ${sourceLabel} ↻`, callback_data: `${CB.TX_SOURCE}${txId}` },
       { text: "Category", callback_data: `${CB.TX_CAT_OPEN}${txId}` },
     ]);
-    rows.push(
-      pendingApproval
-        ? [{ text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` }]
-        : [
-            { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
-            { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
-          ]
-    );
+    rows.push([
+      { text: "Split Details", callback_data: `${CB.TX_SPLIT}${txId}` },
+      { text: "Edit", callback_data: `${CB.TX_EDIT_OPEN}${txId}` },
+    ]);
   }
 
   if (pendingApproval) {
     rows.push([{ text: "Confirm & Publish", callback_data: `${CB.TX_APPROVE}${txId}` }]);
     rows.push([{ text: "Reject", callback_data: `${CB.TX_REJECT}${txId}` }]);
   } else if (hasPayerToggle) {
+    rows.push([
+      { text: "Edit", callback_data: `${CB.TX_EDIT_OPEN}${txId}` },
+      { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
+    ]);
+    if (receiptUrl) {
+      rows.push([{ text: "View Receipt →", url: receiptUrl }]);
+    }
+  } else {
     if (receiptUrl) {
       rows.push([
-        { text: "View Receipt ↗", url: receiptUrl },
+        { text: "View Receipt →", url: receiptUrl },
         { text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` },
       ]);
     } else {
       rows.push([{ text: "Undo", callback_data: `${CB.TX_UNDO}${txId}` }]);
     }
-  } else if (receiptUrl) {
-    rows.push([{ text: "View Receipt ↗", url: receiptUrl }]);
   }
 
   return { inline_keyboard: rows };
 }
 
-// Unified Event Group Slip keyboard (same clean interactive UI; server-side RBAC: Owner edits all, Members undo own)
+// Unified Event Group Slip keyboard (Owner edits directly; Collab members can Request Edit -> Owner approval)
 export function tripSlipMirrorKeyboard(params: {
   txId: string;
   hasReceipt: boolean;
@@ -354,6 +432,7 @@ export function tripSlipMirrorKeyboard(params: {
   paymentSource?: PaymentSource;
   paymentMethod?: PaymentMethod;
   pendingApproval?: boolean;
+  canRequestEdit?: boolean;
 }): InlineKeyboardMarkup {
   const splitBtn: InlineKeyboardButton = {
     text: "Split Details",
@@ -380,15 +459,72 @@ export function tripSlipMirrorKeyboard(params: {
     ]);
   }
 
-  rows.push([splitBtn, undoBtn]);
-
-  if (params.hasReceipt) {
-    const receiptBtn: InlineKeyboardButton = params.mirrorReceiptUrl
-      ? { text: "View Receipt ↗", url: params.mirrorReceiptUrl }
-      : { text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` };
-    rows.push([receiptBtn]);
+  if (params.canRequestEdit) {
+    rows.push([
+      { text: "Request Edit", callback_data: `${CB.TX_EDIT_OPEN}${params.txId}` },
+      splitBtn,
+    ]);
+    if (params.hasReceipt) {
+      const receiptBtn: InlineKeyboardButton = params.mirrorReceiptUrl
+        ? { text: "View Receipt →", url: params.mirrorReceiptUrl }
+        : { text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` };
+      rows.push([receiptBtn, undoBtn]);
+    } else {
+      rows.push([undoBtn]);
+    }
+  } else {
+    rows.push([splitBtn, undoBtn]);
+    if (params.hasReceipt) {
+      const receiptBtn: InlineKeyboardButton = params.mirrorReceiptUrl
+        ? { text: "View Receipt →", url: params.mirrorReceiptUrl }
+        : { text: "View Receipt", callback_data: `${CB.RCPT_SHOW}${params.txId}` };
+      rows.push([receiptBtn]);
+    }
   }
   return { inline_keyboard: rows };
+}
+
+// Event Expense Edit & Member Edit Request Keyboards
+export function txEditFieldKeyboard(txId: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Amount", callback_data: `${CB.TX_EDIT_FIELD}${txId}:A` },
+        { text: "Note", callback_data: `${CB.TX_EDIT_FIELD}${txId}:N` },
+        { text: "Category", callback_data: `${CB.TX_EDIT_FIELD}${txId}:C` },
+      ],
+      [{ text: "← Back", callback_data: `${CB.TX_CAT_BACK}${txId}` }],
+    ],
+  };
+}
+
+export function txEditCategoryKeyboard(txId: string): InlineKeyboardMarkup {
+  const rows: InlineKeyboardButton[][] = [];
+  for (let i = 0; i < CATEGORIES.length; i += 3) {
+    rows.push(
+      CATEGORIES.slice(i, i + 3).map((cat) => ({
+        text: cat,
+        callback_data: `${CB.TX_EDIT_CAT}${txId}:${cat}`,
+      }))
+    );
+  }
+  rows.push([{ text: "← Back", callback_data: `${CB.TX_EDIT_OPEN}${txId}` }]);
+  return { inline_keyboard: rows };
+}
+
+export function txEditApprovalKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Approve Edit", callback_data: `${CB.TX_EDIT_APPROVE}${token}` }],
+      [{ text: "Decline", callback_data: `${CB.TX_EDIT_REJECT}${token}` }],
+    ],
+  };
+}
+
+export function txEditPendingAckKeyboard(token: string): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [[{ text: "Cancel Request", callback_data: `${CB.TX_EDIT_CANCEL}${token}` }]],
+  };
 }
 
 // Interactive 3-Step Transaction Wizard Keyboards
@@ -418,7 +554,11 @@ export function txDraftPurposeKeyboard(token: string): InlineKeyboardMarkup {
 export function txDraftMethodKeyboard(
   token: string,
   scope: DraftScope,
-  ledgerOptions?: { currentLedgerTag?: string | null; showLedgerButton?: boolean }
+  options?: {
+    currentLedgerTag?: string | null;
+    showLedgerButton?: boolean;
+    alreadyPaid?: boolean;
+  }
 ): InlineKeyboardMarkup {
   const navRow: InlineKeyboardButton[] = [
     { text: "← Back", callback_data: `${CB.DFT_BACK}${token}` },
@@ -449,12 +589,20 @@ export function txDraftMethodKeyboard(
       { text: "Card", callback_data: `${CB.DFT_SAVE}${token}:PD` },
     ],
     [{ text: "Skip · Save as UPI", callback_data: `${CB.DFT_SAVE}${token}:PU` }],
+    [
+      {
+        text: options?.alreadyPaid
+          ? "Balance: Already Paid (Skip Deduct) ↻"
+          : "Balance: Deduct Now ↻",
+        callback_data: `${CB.DFT_PAID_TOGGLE}${token}`,
+      },
+    ],
   ];
 
-  if (ledgerOptions?.showLedgerButton) {
-    const destLabel = ledgerOptions.currentLedgerTag
-      ? `📒 Ledger: ${truncateLabel(ledgerOptions.currentLedgerTag, 14)} ▾`
-      : "📒 Ledger: Personal ▾";
+  if (options?.showLedgerButton) {
+    const destLabel = options.currentLedgerTag
+      ? `Ledger: ${truncateLabel(options.currentLedgerTag, 14)} ▾`
+      : "Ledger: Personal ▾";
     rows.push([{ text: destLabel, callback_data: `${CB.DFT_TRK_OPEN}${token}` }]);
   }
 
@@ -469,7 +617,7 @@ export function txDraftLedgerPickerKeyboard(
   currentTrackerId?: number | null
 ): InlineKeyboardMarkup {
   const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => ({
-    text: currentTrackerId === t.id ? `• ${truncateLabel(t.tag, 14)}` : `📒 ${truncateLabel(t.tag, 13)}`,
+    text: currentTrackerId === t.id ? `• ${truncateLabel(t.tag, 14)}` : truncateLabel(t.tag, 15),
     callback_data: `${CB.DFT_TRK_SET}${token}:${t.id}`,
   }));
   const rows: InlineKeyboardButton[][] = [];
@@ -514,7 +662,10 @@ export function payerPickerKeyboard(txId: string, participants: ParticipantRecor
   };
 }
 
-// Members panel
+// ==========================================
+// Members, Deposits, Swaps, Adjustments & Audit Log
+// ==========================================
+
 export function membersPanelKeyboard(
   eventId: number,
   includeBackToPool = false
@@ -526,7 +677,7 @@ export function membersPanelKeyboard(
   if (includeBackToPool) {
     return {
       inline_keyboard: layoutTwoButtons(
-        { text: "← Event Status", callback_data: `${CB.NAV_POOL}${eventId}` },
+        { text: "← Event Pool", callback_data: `${CB.NAV_POOL}${eventId}` },
         refreshBtn
       ),
     };
@@ -561,6 +712,30 @@ export function swapOwnerKeyboard(swapId: string): InlineKeyboardMarkup {
 export function adjustmentOwnerKeyboard(adjId: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: "Undo", callback_data: `${CB.ADJ_UNDO}${adjId}` }]],
+  };
+}
+
+export type AuditUndoCode =
+  | "TX"
+  | "BAL"
+  | "IOU"
+  | "IR"
+  | "DEP"
+  | "SWP"
+  | "ADJ"
+  | "SET"
+  | "TKC"
+  | "TKA"
+  | "ACT";
+
+export function auditUndoKeyboard(
+  code: AuditUndoCode,
+  refIdOrToken: string
+): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Undo", callback_data: `${CB.AUD_UNDO}${code}:${refIdOrToken}` }],
+    ],
   };
 }
 
@@ -644,27 +819,31 @@ export function undoWipeKeyboard(eventId: number): InlineKeyboardMarkup {
   };
 }
 
-// Event Pool Pinned Dashboard -> unified ➕ Record Expense + compact 2-column rows
+// ==========================================
+// Event Pool, Settlements & Reports
+// ==========================================
+
 export function poolStatusKeyboard(eventId: number, isOwnerContext = true): InlineKeyboardMarkup {
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "➕ Record Expense", callback_data: `${CB.REC_START}E:${eventId}` }],
+    [{ text: "+ Record Expense", callback_data: `${CB.REC_START}E:${eventId}` }],
   ];
   if (isOwnerContext) {
     rows.push(
       [
-        { text: "✅ Settlements", callback_data: `${CB.NAV_SETTLE}${eventId}` },
-        { text: "⭐ Event Members", callback_data: `${CB.NAV_MEMBERS}${eventId}` },
+        { text: "Settlements", callback_data: `${CB.NAV_SETTLE}${eventId}` },
+        { text: "Members", callback_data: `${CB.NAV_MEMBERS}${eventId}` },
       ],
       [
-        { text: "📋 Overview Summary", callback_data: `${CB.TRIP_REPORT}${eventId}` },
-        { text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` },
-      ]
+        { text: "Mirror", callback_data: `${CB.MIR_VIEW}${eventId}` },
+        { text: "Summary", callback_data: `${CB.TRIP_REPORT}${eventId}` },
+      ],
+      [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }]
     );
   } else {
     rows.push(
       [
-        { text: "✅ Settlements", callback_data: `${CB.NAV_SETTLE}${eventId}` },
-        { text: "📋 Overview Summary", callback_data: `${CB.TRIP_REPORT}${eventId}` },
+        { text: "Settlements", callback_data: `${CB.NAV_SETTLE}${eventId}` },
+        { text: "Summary", callback_data: `${CB.TRIP_REPORT}${eventId}` },
       ],
       [{ text: "Refresh", callback_data: `${CB.REF_POOL}${eventId}` }]
     );
@@ -672,14 +851,13 @@ export function poolStatusKeyboard(eventId: number, isOwnerContext = true): Inli
   return { inline_keyboard: rows };
 }
 
-// Settlement Summary -> compact controls
 export function settlementOverviewKeyboard(
   eventId: number,
   hasTransfers: boolean,
   isOwnerContext = true
 ): InlineKeyboardMarkup {
   const reportBtn: InlineKeyboardButton = {
-    text: "📋 Overview Summary",
+    text: "Summary",
     callback_data: `${CB.TRIP_REPORT}${eventId}`,
   };
   const refreshBtn: InlineKeyboardButton = {
@@ -690,7 +868,7 @@ export function settlementOverviewKeyboard(
   if (hasTransfers && isOwnerContext) {
     return {
       inline_keyboard: [
-        [{ text: "✅ Settlements", callback_data: `${CB.SET_LIST}${eventId}:1` }],
+        [{ text: "Manage Settlements", callback_data: `${CB.SET_LIST}${eventId}:1` }],
         [reportBtn, refreshBtn],
       ],
     };
@@ -699,7 +877,6 @@ export function settlementOverviewKeyboard(
   return { inline_keyboard: [[reportBtn, refreshBtn]] };
 }
 
-// Paginated Pending Settlements Picker (5 per page)
 export function settlementsPickerKeyboard(params: {
   eventId: number;
   transfers: SettlementRecord[];
@@ -798,43 +975,99 @@ export function tripReportKeyboard(eventId: number, includeCsv: boolean): Inline
   };
 }
 
+// ==========================================
+// Mirror Manager (/mirror)
+// ==========================================
+
+export function mirrorHubKeyboard(
+  items: { event: EventRecord; mirror: EventMirrorRecord | null }[]
+): InlineKeyboardMarkup {
+  const rows: InlineKeyboardButton[][] = items.slice(0, 10).map(({ event, mirror }) => {
+    let status = "Not Linked";
+    if (mirror) {
+      if (mirror.is_paused === 1) status = "Paused";
+      else status = mirror.mode === "COLLAB" ? "Live · Collab" : "Live · Manager";
+    }
+    return [
+      {
+        text: `${truncateLabel(event.tag, 15)} · ${status}`,
+        callback_data: `${CB.MIR_VIEW}${event.id}`,
+      },
+    ];
+  });
+  rows.push([
+    { text: "Refresh", callback_data: CB.MIR_HUB },
+    { text: "← Home", callback_data: CB.NAV_HOME },
+  ]);
+  return { inline_keyboard: rows };
+}
+
 export function mirrorPairingKeyboard(params: {
   token: string;
   mode: MirrorMode;
   botUsername: string | null;
+  includeBackToHub?: boolean;
 }): InlineKeyboardMarkup {
-  const modeLabel = params.mode === "COLLAB" ? "Collab" : "Read-Only";
+  const modeLabel = params.mode === "COLLAB" ? "Collaborative" : "Manager Only";
   const shortCode = params.token.replace(/^MIR-/i, "");
   const rows: InlineKeyboardButton[][] = [
-    [{ text: `Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_PMODE}${params.token}` }],
+    [{ text: `Sync Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_PMODE}${params.token}` }],
   ];
   if (params.botUsername) {
     rows.push([
       {
-        text: "Select Event Group",
+        text: "Link Event Group →",
         url: `https://t.me/${params.botUsername}?startgroup=m_${shortCode}`,
       },
     ]);
   }
-  rows.push([{ text: "Cancel", callback_data: `${CB.CANCEL}${params.token}` }]);
+  if (params.includeBackToHub) {
+    rows.push([
+      { text: "← Mirrors", callback_data: CB.MIR_HUB },
+      { text: "Cancel", callback_data: `${CB.CANCEL}${params.token}` },
+    ]);
+  } else {
+    rows.push([{ text: "Cancel", callback_data: `${CB.CANCEL}${params.token}` }]);
+  }
   return { inline_keyboard: rows };
 }
 
-export function mirrorActiveKeyboard(eventId: number, mode: MirrorMode): InlineKeyboardMarkup {
-  const modeLabel = mode === "COLLAB" ? "Collab" : "Read-Only";
+export function mirrorActiveKeyboard(
+  eventId: number,
+  mode: MirrorMode,
+  isPaused = false,
+  includeBackToHub = true
+): InlineKeyboardMarkup {
+  const modeLabel = mode === "COLLAB" ? "Collaborative" : "Manager Only";
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: `Sync Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_MODE}${eventId}` }],
+    [
+      { text: isPaused ? "Resume Sync" : "Pause Sync", callback_data: `${CB.MIR_PAUSE}${eventId}` },
+      { text: "Post Summary", callback_data: `${CB.MIR_POST}${eventId}` },
+    ],
+    [
+      { text: "Test Link", callback_data: `${CB.MIR_TEST}${eventId}` },
+      { text: "Unlink Group", callback_data: `${CB.MIR_UNLINK_CONFIRM}${eventId}` },
+    ],
+  ];
+  if (includeBackToHub) {
+    rows.push([{ text: "← Mirrors", callback_data: CB.MIR_HUB }]);
+  }
+  return { inline_keyboard: rows };
+}
+
+export function mirrorUnlinkConfirmKeyboard(eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [
-        { text: `Mode: ${modeLabel} ↻`, callback_data: `${CB.MIR_MODE}${eventId}` },
-        { text: "Post Live Summary", callback_data: `${CB.MIR_POST}${eventId}` },
-      ],
-      [
-        { text: "Test Connection", callback_data: `${CB.MIR_TEST}${eventId}` },
-        { text: "Unlink & Leave", callback_data: `${CB.MIR_UNLINK}${eventId}` },
-      ],
+      [{ text: "Confirm Unlink & Leave", callback_data: `${CB.MIR_UNLINK}${eventId}` }],
+      [{ text: "Cancel", callback_data: `${CB.MIR_VIEW}${eventId}` }],
     ],
   };
 }
+
+// ==========================================
+// Receipts, Topics & Reminders
+// ==========================================
 
 export function receiptVerifyKeyboard(token: string): InlineKeyboardMarkup {
   return {
@@ -847,25 +1080,24 @@ export function receiptVerifyKeyboard(token: string): InlineKeyboardMarkup {
 
 export function receiptPopupCloseKeyboard(): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "Close ✕", callback_data: CB.RCPT_CLOSE }]],
+    inline_keyboard: [[{ text: "Close", callback_data: CB.RCPT_CLOSE }]],
   };
 }
 
 export function receiptJumpKeyboard(url: string): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "Jump to Slip ↗", url }]],
+    inline_keyboard: [[{ text: "Jump to Slip →", url }]],
   };
 }
 
-// Topic Onboarding -> lets owner switch a new #Topic into a Solo Long-Term Ledger in 1 tap!
 export function topicOnboardingKeyboard(threadId: number, eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [
-        { text: "💸 Set ₹10k Budget", callback_data: `${CB.EVT_CAP}${threadId}:1000000` },
-        { text: "🌡️ Pool Info", callback_data: `${CB.NAV_POOL}${eventId}` },
+        { text: "Set ₹10k Budget", callback_data: `${CB.EVT_CAP}${threadId}:1000000` },
+        { text: "Pool Info", callback_data: `${CB.NAV_POOL}${eventId}` },
       ],
-      [{ text: "📒 Switch to Long-Term Ledger", callback_data: `${CB.EVT_AS_TRACKER}${threadId}` }],
+      [{ text: "Switch to Long-Term Ledger", callback_data: `${CB.EVT_AS_TRACKER}${threadId}` }],
       [{ text: "Disconnect Topic", callback_data: `${CB.EVT_UNTRACK}${threadId}` }],
     ],
   };
@@ -874,13 +1106,12 @@ export function topicOnboardingKeyboard(threadId: number, eventId: number): Inli
 export function topicClosedKeyboard(eventId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "✅ Settlement Summary", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
-      [{ text: "📋 Overview Summary", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
+      [{ text: "Settlement Summary", callback_data: `${CB.NAV_SETTLE}${eventId}` }],
+      [{ text: "Overview Summary", callback_data: `${CB.TRIP_REPORT}${eventId}` }],
     ],
   };
 }
 
-// Redesigned Actionable Reminder Keyboards
 export function splitReminderKeyboard(
   settlementId: string,
   amountPaise: number,
@@ -928,11 +1159,14 @@ export function manualReminderKeyboard(reminderId: number): InlineKeyboardMarkup
 
 export function optInRestoreKeyboard(): InlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: "🔔 Open Reminder Management", callback_data: CB.CFG_REMINDERS }]],
+    inline_keyboard: [[{ text: "Open Reminder Settings", callback_data: CB.CFG_REMINDERS }]],
   };
 }
 
-// Personal IOU Recorded Card
+// ==========================================
+// Personal IOUs ("Owed to You")
+// ==========================================
+
 export function iouRecordedKeyboard(iou: PersonalIouRecord): InlineKeyboardMarkup {
   const rem = iouRemainingPaise(iou);
   return {
@@ -946,13 +1180,12 @@ export function iouRecordedKeyboard(iou: PersonalIouRecord): InlineKeyboardMarku
   };
 }
 
-// Clean Person-Grouped /owed Picker (compact 2-column person buttons — zero duplicate text)
 export function owedPickerKeyboard(params: {
   ious: PersonalIouRecord[];
   page: number;
 }): { markup: InlineKeyboardMarkup; page: number; totalPages: number } {
   const grouped = groupIousByPerson(params.ious);
-  const pageSize = IOU_PAGE_SIZE * 2; // 10 people per page (5 compact 2-col rows)
+  const pageSize = IOU_PAGE_SIZE * 2;
   const totalPages = Math.max(1, Math.ceil(grouped.length / pageSize));
   const safePage = Math.min(Math.max(1, params.page), totalPages);
   const start = (safePage - 1) * pageSize;
@@ -983,11 +1216,14 @@ export function owedPickerKeyboard(params: {
     rows.push(pager);
   }
 
-  rows.push([{ text: "Refresh", callback_data: `${CB.IOU_LIST}${safePage}` }]);
+  rows.push([{ text: "+ Record Lent", callback_data: CB.IOU_NEW }]);
+  rows.push([
+    { text: "Refresh", callback_data: `${CB.IOU_LIST}${safePage}` },
+    { text: "← Home", callback_data: CB.NAV_HOME },
+  ]);
   return { markup: { inline_keyboard: rows }, page: safePage, totalPages };
 }
 
-// Person Detail Keyboard (for a borrower with 2+ open IOUs; 1-entry borrowers use individualIouKeyboard directly)
 export function iouPersonDetailKeyboard(params: {
   personKey: string;
   ious: PersonalIouRecord[];
@@ -1010,7 +1246,6 @@ export function iouPersonDetailKeyboard(params: {
     ],
   ];
 
-  // Compact entry picker buttons (up to 6) to inspect/settle one entry
   const entryBtns: InlineKeyboardButton[] = ious.slice(0, 6).map((iou) => ({
     text: `${formatINRCompact(iouRemainingPaise(iou))} · ${truncateLabel(iou.note, 11)}`,
     callback_data: `${CB.IOU_VIEW}${iou.id}:${page}`,
@@ -1027,7 +1262,6 @@ export function iouPersonDetailKeyboard(params: {
   return { inline_keyboard: rows };
 }
 
-// Individual IOU Card -> compact primary + 2-col secondary
 export function individualIouKeyboard(iou: PersonalIouRecord, page = 1): InlineKeyboardMarkup {
   const rem = iouRemainingPaise(iou);
   return {
@@ -1066,7 +1300,10 @@ export function iouRepaymentUndoKeyboard(token: string): InlineKeyboardMarkup {
   };
 }
 
-// Long-Term Ledgers Management Keyboards
+// ==========================================
+// Ledger Management (/ledger & solo topics)
+// ==========================================
+
 export function trackersOverviewKeyboard(
   trackers: (PersonalTrackerRecord & { total_paise: number })[],
   archivedCount = 0
@@ -1080,15 +1317,20 @@ export function trackersOverviewKeyboard(
     rows.push(btns.slice(i, i + 2));
   }
   const manageRow: InlineKeyboardButton[] = [
-    { text: "➕ New Ledger", callback_data: CB.TRK_NEW },
+    { text: "+ New Ledger", callback_data: CB.TRK_NEW },
   ];
   if (archivedCount > 0) {
-    manageRow.push({ text: `🗄️ Archived (${archivedCount})`, callback_data: CB.TRK_ARCH_LIST });
+    manageRow.push({ text: `Archived (${archivedCount})`, callback_data: CB.TRK_ARCH_LIST });
   }
   rows.push(manageRow);
-  if (trackers.length > 0) {
-    rows.push([{ text: "Refresh", callback_data: CB.TRK_LIST }]);
-  }
+  rows.push(
+    trackers.length > 0
+      ? [
+          { text: "Refresh", callback_data: CB.TRK_LIST },
+          { text: "← Home", callback_data: CB.NAV_HOME },
+        ]
+      : [{ text: "← Home", callback_data: CB.NAV_HOME }]
+  );
   return { inline_keyboard: rows };
 }
 
@@ -1099,29 +1341,40 @@ export function trackerDashboardKeyboard(
   const monthlyLabel =
     tracker.include_in_monthly === 1 ? "Monthly: ON ↻" : "Monthly: OFF ↻";
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "➕ Add Entry", callback_data: `${CB.REC_START}T:${tracker.id}` }],
+    [{ text: "+ Add Entry", callback_data: `${CB.REC_START}T:${tracker.id}` }],
     [
-      { text: "📜 History", callback_data: `${CB.TRK_HIST}${tracker.id}:1` },
-      { text: "💸 Budget", callback_data: `${CB.TRK_BUDGET_OPEN}${tracker.id}` },
+      { text: "History", callback_data: `${CB.TRK_HIST}${tracker.id}:1` },
+      { text: "Budget", callback_data: `${CB.TRK_BUDGET_OPEN}${tracker.id}` },
     ],
     [
       { text: monthlyLabel, callback_data: `${CB.TRK_MONTHLY}${tracker.id}` },
-      { text: "📦 Export CSV", callback_data: `${CB.TRK_CSV}${tracker.id}` },
+      { text: "Export CSV", callback_data: `${CB.TRK_CSV}${tracker.id}` },
     ],
   ];
   if (includeBackToList) {
     rows.push([
-      { text: "← Ledgers", callback_data: CB.TRK_LIST },
+      { text: "Manage", callback_data: `${CB.TRK_MANAGE}${tracker.id}` },
       { text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` },
     ]);
-    rows.push([{ text: "🗄️ Archive", callback_data: `${CB.TRK_ARCH_CONFIRM}${tracker.id}` }]);
+    rows.push([{ text: "← Ledgers", callback_data: CB.TRK_LIST }]);
   } else {
     rows.push([
+      { text: "Manage", callback_data: `${CB.TRK_MANAGE}${tracker.id}` },
       { text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` },
-      { text: "🗄️ Archive", callback_data: `${CB.TRK_ARCH_CONFIRM}${tracker.id}` },
     ]);
   }
   return { inline_keyboard: rows };
+}
+
+export function trackerManageKeyboard(trackerId: number): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Archive Ledger", callback_data: `${CB.TRK_ARCH_CONFIRM}${trackerId}` }],
+      [{ text: "Soft Detach (Keep Personal)", callback_data: `${CB.TRK_DETACH_CONFIRM}${trackerId}` }],
+      [{ text: "Delete Ledger", callback_data: `${CB.TRK_DEL_CONFIRM}${trackerId}` }],
+      [{ text: "← Back to Ledger", callback_data: `${CB.TRK_VIEW}${trackerId}` }],
+    ],
+  };
 }
 
 export function trackerHistoryKeyboard(params: {
@@ -1144,7 +1397,7 @@ export function trackerHistoryKeyboard(params: {
   }
   rows.push([
     { text: "← Back to Ledger", callback_data: `${CB.TRK_VIEW}${trackerId}` },
-    { text: "📦 Export CSV", callback_data: `${CB.TRK_CSV}${trackerId}` },
+    { text: "Export CSV", callback_data: `${CB.TRK_CSV}${trackerId}` },
   ]);
   return { inline_keyboard: rows };
 }
@@ -1164,7 +1417,7 @@ export function trackerBudgetKeyboard(tracker: PersonalTrackerRecord): InlineKey
   ];
 
   const customRow: InlineKeyboardButton[] = [
-    { text: "✏️ Custom Amount", callback_data: `${CB.TRK_BUDGET_CUSTOM}${tracker.id}` },
+    { text: "Custom Amount", callback_data: `${CB.TRK_BUDGET_CUSTOM}${tracker.id}` },
   ];
   if (tracker.target_budget_paise > 0) {
     customRow.push({ text: "Remove Budget", callback_data: `${CB.TRK_BUDGET_SET}${tracker.id}:0` });
@@ -1177,8 +1430,27 @@ export function trackerBudgetKeyboard(tracker: PersonalTrackerRecord): InlineKey
 export function trackerArchiveConfirmKeyboard(trackerId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "🗄️ Confirm Archive", callback_data: `${CB.TRK_ARCHIVE}${trackerId}` }],
-      [{ text: "Cancel", callback_data: `${CB.TRK_VIEW}${trackerId}` }],
+      [{ text: "Confirm Archive", callback_data: `${CB.TRK_ARCHIVE}${trackerId}` }],
+      [{ text: "Cancel", callback_data: `${CB.TRK_MANAGE}${trackerId}` }],
+    ],
+  };
+}
+
+export function trackerDetachConfirmKeyboard(trackerId: number): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Confirm Soft Detach", callback_data: `${CB.TRK_DETACH}${trackerId}` }],
+      [{ text: "Cancel", callback_data: `${CB.TRK_MANAGE}${trackerId}` }],
+    ],
+  };
+}
+
+export function trackerDeleteConfirmKeyboard(trackerId: number): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: "Detach Entries & Delete Ledger", callback_data: `${CB.TRK_DEL_KEEP}${trackerId}` }],
+      [{ text: "Delete Ledger & Entries", callback_data: `${CB.TRK_DEL_ALL}${trackerId}` }],
+      [{ text: "Cancel", callback_data: `${CB.TRK_MANAGE}${trackerId}` }],
     ],
   };
 }
@@ -1201,9 +1473,10 @@ export function archivedTrackersKeyboard(
 export function archivedTrackerDetailKeyboard(trackerId: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: "♻️ Restore Ledger", callback_data: `${CB.TRK_RESTORE}${trackerId}` }],
+      [{ text: "Restore Ledger", callback_data: `${CB.TRK_RESTORE}${trackerId}` }],
+      [{ text: "Delete Permanently", callback_data: `${CB.TRK_DEL_CONFIRM}${trackerId}` }],
       [
-        { text: "📦 Export CSV", callback_data: `${CB.TRK_CSV}${trackerId}` },
+        { text: "Export CSV", callback_data: `${CB.TRK_CSV}${trackerId}` },
         { text: "← Archived", callback_data: CB.TRK_ARCH_LIST },
       ],
     ],

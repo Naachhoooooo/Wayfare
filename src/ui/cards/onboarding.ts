@@ -1,16 +1,116 @@
+import { OWNER_BOT_COMMANDS } from "../../config/commands";
 import { formatINR } from "../../domain/money";
 import { ReminderCadenceHours } from "../../types/domain";
-import { escapeHTML, formatCadenceLabel, formatYearMonthShort, swissTable, SwissTableRow } from "../html";
+import {
+  escapeHTML,
+  formatCadenceLabel,
+  formatINRCompact,
+  formatISTTimeOnly,
+  formatYearMonthLong,
+  formatYearMonthShort,
+  progressBar,
+  swissTable,
+  SwissTableRow,
+} from "../html";
 
-export function renderStartCard(configured: boolean): string {
+export interface StartHomeSnapshot {
+  yearMonth: string;
+  pocketPaise: number;
+  spendCapPaise: number;
+  personalPaise: number;
+  personalCount: number;
+  alreadyPaidPaise: number;
+  alreadyPaidCount: number;
+  tripSharePaise: number;
+  activeEventsCount: number;
+  activeLedgersCount: number;
+  owedToYouPaise: number;
+  owedOpenCount: number;
+  linkedMirrorsCount: number;
+  daysLeft: number;
+}
+
+export function renderStartCard(configured: boolean, snapshot?: StartHomeSnapshot): string {
+  if (configured && snapshot) {
+    const totalSpent = snapshot.personalPaise + snapshot.tripSharePaise;
+    const balanceDeductedSpent = Math.max(0, totalSpent - snapshot.alreadyPaidPaise);
+    const effectiveBudget =
+      snapshot.spendCapPaise > 0 ? snapshot.spendCapPaise : snapshot.pocketPaise;
+    const ratio = effectiveBudget > 0 ? totalSpent / effectiveBudget : 0;
+    const pctInt = effectiveBudget > 0 ? Math.round(ratio * 100) : 0;
+
+    const lines: string[] = [
+      `<b>🍀 Wayfare</b> · <code>${escapeHTML(formatYearMonthLong(snapshot.yearMonth))}</code>`,
+    ];
+
+    if (effectiveBudget > 0) {
+      lines.push(
+        `<code>${progressBar(ratio)}</code> <b>${pctInt}%</b> · ${escapeHTML(formatINRCompact(totalSpent))}/${escapeHTML(formatINRCompact(effectiveBudget))}`
+      );
+    }
+
+    const rows: SwissTableRow[] = [
+      { label: "Total Spent", value: formatINR(totalSpent) },
+      { label: `Personal (${snapshot.personalCount})`, value: formatINR(snapshot.personalPaise) },
+    ];
+    if (snapshot.tripSharePaise > 0 || snapshot.activeEventsCount > 0) {
+      rows.push({
+        label: `Event Shares (${snapshot.activeEventsCount})`,
+        value: formatINR(snapshot.tripSharePaise),
+      });
+    }
+    if (snapshot.alreadyPaidPaise > 0) {
+      rows.push({
+        label: `Already Paid (${snapshot.alreadyPaidCount})`,
+        value: `${formatINR(snapshot.alreadyPaidPaise)} (skip)`,
+      });
+    }
+
+    if (effectiveBudget > 0) {
+      const rem = effectiveBudget - balanceDeductedSpent;
+      const safeDaily = Math.max(0, Math.floor(rem / Math.max(1, snapshot.daysLeft)));
+      rows.push(
+        "---",
+        {
+          label: snapshot.spendCapPaise > 0 ? "Budget Left" : "Pocket Left",
+          value: formatINR(rem),
+        },
+        { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
+      );
+    } else {
+      rows.push("---", { label: "Pocket Balance", value: "Not set" });
+    }
+
+    if (snapshot.owedToYouPaise > 0) {
+      rows.push({
+        label: `Owed to You (${snapshot.owedOpenCount})`,
+        value: formatINR(snapshot.owedToYouPaise),
+      });
+    }
+    if (snapshot.activeLedgersCount > 0 || snapshot.linkedMirrorsCount > 0) {
+      rows.push({
+        label: "Active Hubs",
+        value: `${snapshot.activeLedgersCount} ledgers · ${snapshot.linkedMirrorsCount} mirrors`,
+      });
+    }
+
+    lines.push(
+      ``,
+      swissTable(rows),
+      ``,
+      `<i>Send <code>shawarma 200</code>, <code>450</code>, or use the buttons below · Updated ${escapeHTML(formatISTTimeOnly())}</i>`
+    );
+    return lines.join("\n");
+  }
+
   if (configured) {
     return [
       `<b>🍀 Wayfare</b> · Active`,
       ``,
       `Personal expense ledger, long-term ledgers &amp; event accountant.`,
       ``,
-      `• <b>Quick Spend:</b> Send <code>shawarma 200</code>, <code>450 petrol</code>, bare <code>450</code>, or tap <b>➕ Record Expense</b>.`,
-      `• <b>Long-Term Ledgers:</b> Run <code>/ledger</code> for ongoing logs like Doctor or Advocate.`,
+      `• <b>Quick Spend:</b> Send <code>shawarma 200</code>, <code>450 petrol</code>, bare <code>450</code>, or tap <b>+ Record Expense</b>.`,
+      `• <b>Ledger Management:</b> Run <code>/ledger</code> for ongoing logs like Doctor or Advocate.`,
       `• <b>Live Dashboard:</b> Run <code>/dashboard</code> anytime to refresh &amp; pin your live progress meter.`,
     ].join("\n");
   }
@@ -26,6 +126,83 @@ export function renderStartCard(configured: boolean): string {
     ``,
     `<i>Locked exclusively to your Event Manager account.</i>`,
   ].join("\n");
+}
+
+export function renderBalancesHubCard(params: {
+  yearMonth: string;
+  pocketPaise: number;
+  spendCapPaise: number;
+  totalSpentPaise: number;
+  alreadyPaidPaise: number;
+  topupsPaise: number;
+  topupsCount: number;
+  categoryCaps: { category: string; cap_paise: number }[];
+}): string {
+  const deductedSpent = Math.max(0, params.totalSpentPaise - params.alreadyPaidPaise);
+  const pocketLeft = params.pocketPaise > 0 ? params.pocketPaise - deductedSpent : null;
+
+  const rows: SwissTableRow[] = [
+    {
+      label: "Monthly Pocket",
+      value: params.pocketPaise > 0 ? formatINR(params.pocketPaise) : "Not set",
+    },
+    {
+      label: "Spend Budget",
+      value: params.spendCapPaise > 0 ? formatINR(params.spendCapPaise) : "Not set",
+    },
+  ];
+  if (params.topupsPaise > 0) {
+    rows.push({
+      label: `Top-ups (${params.topupsCount})`,
+      value: `+${formatINR(params.topupsPaise)}`,
+    });
+  }
+  if (pocketLeft !== null) {
+    rows.push("---", { label: "Pocket Left", value: formatINR(pocketLeft) });
+  }
+  if (params.alreadyPaidPaise > 0) {
+    rows.push({ label: "Already Paid", value: `${formatINR(params.alreadyPaidPaise)} (skip)` });
+  }
+
+  const lines: string[] = [
+    `<b>💰 Balances &amp; Budgets</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
+    ``,
+    swissTable(rows),
+  ];
+
+  if (params.categoryCaps.length > 0) {
+    const capList = params.categoryCaps
+      .slice(0, 6)
+      .map((c) => `${escapeHTML(c.category)}: ${escapeHTML(formatINR(c.cap_paise))}`)
+      .join(" · ");
+    lines.push(``, `<i>Category Caps: ${capList}</i>`);
+  }
+
+  lines.push(``, `<i>Tap any action below to update balances or budgets without typing commands.</i>`);
+  return lines.join("\n");
+}
+
+export function renderInteractivePromptCard(params: {
+  title: string;
+  subtitle?: string;
+  prompt: string;
+  examples: string[];
+  errorHint?: string;
+}): string {
+  const header = params.subtitle
+    ? `<b>${escapeHTML(params.title)}</b> · <code>${escapeHTML(params.subtitle)}</code>`
+    : `<b>${escapeHTML(params.title)}</b>`;
+  const lines: string[] = [
+    header,
+    ``,
+    escapeHTML(params.prompt),
+    ``,
+    ...params.examples.map((ex) => `• <code>${escapeHTML(ex)}</code>`),
+  ];
+  if (params.errorHint) {
+    lines.push(``, `<i>${escapeHTML(params.errorHint)}</i>`);
+  }
+  return lines.join("\n");
 }
 
 export function renderCommandSyntaxCard(params: {
@@ -106,7 +283,7 @@ export function renderConfigReadyCard(chatTitle: string): string {
       { label: "Reminders", value: "Active" },
     ]),
     ``,
-    `<i>Set balances with /pocket 25000, set budget with /budget 18000, or open /config anytime.</i>`,
+    `<i>Open /start to manage balances, ledgers, events, and mirrors with buttons.</i>`,
   ].join("\n");
 }
 
@@ -173,67 +350,54 @@ export function renderConfigRelinkCard(currentChatTitle: string, currentChatId: 
 export function renderHelpQuickCard(): string {
   return [
     `<b>❓ Command Guide</b> · <code>Quick Start</code>`,
-    `<i>Send an expense directly, send just an amount (450), or tap ➕ Record Expense.</i>`,
+    `<i>Most actions work in 1–2 taps from <code>/start</code> — no need to memorize commands.</i>`,
     ``,
-    `<b>➕ Fast or Guided Spend</b> <i>(DM, Personal, #Ledger, or #Event)</i>`,
-    `• <code>shawarma 200</code> · <code>450 petrol</code> · <code>2 shawarma 240 cash</code>`,
-    `• <code>/add</code> or <code>450</code> → Amount → Purpose → Payment Method`,
+    `<b>Fast or Guided Spend</b>`,
+    `• <code>shawarma 200</code> · <code>450 petrol</code> · <code>300 cab already paid</code>`,
+    `• <code>/add</code> or bare <code>450</code> → Amount → Purpose → Method / Already Paid`,
     ``,
-    `<b>📒 Long-Term Ledgers</b> <i>(Doctor, Advocate, Home…)</i>`,
-    `• <code>/ledger</code> — View all ongoing lifetime ledgers`,
-    `• <code>/ledger new Doctor</code> · <code>/ledger Doctor 1500 consultation</code>`,
+    `<b>Core Hubs (10-Command Menu)</b>`,
+    `• <code>/start</code> — Live snapshot &amp; Balances / Spend / Ledgers / Events / Mirrors`,
+    `• <code>/ledger</code> — Create, budget, history, CSV, detach, archive &amp; delete ledgers`,
+    `• <code>/owed</code> — Track money owed, mark repaid &amp; send reminders`,
+    `• <code>/mirror</code> — Link/unlink Event Groups, pause sync &amp; switch Manager/Collab mode`,
     ``,
-    `<b>💰 Balances, Budgets &amp; IOUs</b>`,
-    `• <code>/pocket 25000</code> · <code>/pocket +5000</code> · <code>/budget 18000</code>`,
-    `• <code>/lent Jo 1500 tickets</code> · <code>/owed</code> · <code>/repaid Jo 500</code>`,
-    ``,
-    `<b>🎉 Events, Reminders &amp; Settings</b>`,
-    `• <code>/dashboard</code> · <code>/events</code> · <code>/reminders</code> · <code>/config</code>`,
-    ``,
-    `<i>Tap Expand Full Command Guide below for all 24 commands and exact syntaxes.</i>`,
+    `<i>Tap Full Command Guide below for all slash shortcuts &amp; the clean 10-command BotFather list.</i>`,
   ].join("\n");
 }
 
 export function renderHelpCard(): string {
+  const botFatherBlock = OWNER_BOT_COMMANDS.map((c) => `${c.command} - ${c.description}`).join("\n");
   return [
     `<b>❓ Command Guide</b> · <code>All Commands</code>`,
     `<i>Legend: &lt;required&gt; · [optional] · Reply to any slip with a photo/PDF to attach a receipt.</i>`,
     ``,
-    `<b>🖥️ Daily Spend &amp; Live Dashboard</b>`,
-    `• <code>/start</code> — 🍀 Check if Alive &amp; quick launchpad`,
-    `• <code>/add</code> or <code>450</code> — ➕ Record New Expense (guided flow)`,
-    `• <code>shawarma 200</code> · <code>1.5k shoes upi</code> · <code>yesterday 400 cab</code>`,
-    `• <code>/dashboard</code> — 🖥️ Refresh &amp; pin Live Dashboard`,
-    `• <code>/today</code> · <code>/month</code> · <code>/recent</code> — 🌞 Today's Expense &amp; 📅 Month Overview`,
-    `• <code>/export [YYYY-MM]</code> — 📦 Download CSV Report (month, ledger, or event)`,
+    `<b>🖥️ Daily Spend &amp; Already Paid</b>`,
+    `• <code>/start</code> — Home hub with live monthly snapshot`,
+    `• <code>/add</code> or <code>450</code> — Guided expense wizard (with Already Paid &amp; Ledger picker)`,
+    `• <code>shawarma 200</code> · <code>450 cab already paid</code> · <code>yesterday 400 fuel</code>`,
+    `• <code>/dashboard</code> · <code>/today</code> · <code>/month</code> · <code>/recent</code> · <code>/export [YYYY-MM]</code>`,
     ``,
-    `<b>📒 Long-Term Ledgers</b> <i>(Multi-month personal logs)</i>`,
-    `• <code>/ledger</code> — View all long-term ledgers (Doctor, Advocate, Home…)`,
-    `• <code>/ledger new &lt;name&gt; [budget]</code> — Create ledger + optional solo topic`,
-    `• <code>/ledger &lt;name&gt; &lt;amt&gt; &lt;note&gt; [upi|cash|card]</code> — Log entry`,
-    `• <code>/ledger budget &lt;name&gt; &lt;amt|0&gt;</code> — Set or clear ledger budget`,
+    `<b>📒 Ledger Management</b>`,
+    `• <code>/ledger</code> — Full button menu (Create, Budget, History, Monthly, CSV, Manage)`,
+    `• <code>/ledger new &lt;name&gt; [budget]</code> · <code>/ledger &lt;name&gt; &lt;amt&gt; &lt;note&gt;</code>`,
     ``,
-    `<b>💰 Balances, Income &amp; IOUs</b>`,
-    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> — 💰 Set or adjust balances (<code>/addbal</code> also supported)`,
-    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code> — 💸 Set monthly, category, or event budget`,
-    `• <code>/lent &lt;person&gt; &lt;amt&gt; [reason]</code> — 🫴 Record Money Owed To Me`,
-    `• <code>/owed [person]</code> — 💵 View Money Owed To Me`,
-    `• <code>/repaid &lt;person|IOU-ID&gt; &lt;amt|all&gt;</code> — 📝 Log Settlement`,
+    `<b>💰 Balances, Budgets &amp; IOUs</b>`,
+    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> · <code>/addbal &lt;amt&gt; [note]</code>`,
+    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code>`,
+    `• <code>/owed [person]</code> · <code>/lent &lt;person&gt; &lt;amt&gt; [reason]</code> · <code>/repaid &lt;person&gt; &lt;amt|all&gt;</code>`,
     ``,
-    `<b>🎉 Shared Events &amp; Pools</b> <i>(inside any #Event topic)</i>`,
-    `• <code>/events</code> — 🎉 Event Dashboard &amp; active events`,
-    `• <code>/pool</code> · <code>/status</code> · <code>/pool atm|bank|swap amt</code> — 🌡️ Pool Info &amp; bucket swaps`,
-    `• <code>/members</code> · <code>/member add</code> · <code>/member remove</code> · <code>/member merge</code> — ⭐ Manage Event Members`,
-    `• <code>/deposit [member] &lt;amt&gt; [cash|upi]</code> — 💳 Record an Event Pool Deposit`,
-    `• <code>/settle</code> · <code>/report</code> — ✅ Settlement Summary &amp; 📋 Overview Summary`,
-    `• <code>/mirror [collab]</code> — ⧉ Link Event Groups`,
+    `<b>🎉 Events, Splits &amp; Mirror Manager</b>`,
+    `• <code>/events</code> · <code>/mirror [collab]</code> (works from DM or inside any #Event topic)`,
+    `• <code>/pool</code> · <code>/status</code> · <code>/deposit</code> · <code>/settle</code> · <code>/report</code>`,
+    `• <code>/members</code> · <code>/member add</code> · <code>/member remove</code> · <code>/member merge</code>`,
+    `• <code>/wipe</code> · <code>/hardwipe &lt;#Tag&gt;</code>`,
     ``,
-    `<b>🔔 Reminders, Safety &amp; Settings</b>`,
-    `• <code>/reminders [daily|3d|weekly|off]</code> — 🔔 Reminder Management`,
-    `• <code>/remind [amt] &lt;note&gt;</code> — ⏰ Post a Manual Reminder`,
-    `• <code>/restore &lt;ID&gt;</code> — ♻️ Restore Transaction Record (<code>TX-</code>, <code>BAL-</code>, <code>DEP-</code>, <code>IOU-</code>…)`,
-    `• <code>/config [supergroup_id]</code> · <code>/help</code> — ⚙️ Settings &amp; ❓ Command Guide`,
-    `• <code>/wipe</code> · <code>/hardwipe &lt;#Tag&gt;</code> — Archive or permanently purge an event`,
+    `<b>🔔 Reminders, Restore &amp; Settings</b>`,
+    `• <code>/reminders</code> · <code>/remind [amt] &lt;note&gt;</code> · <code>/restore &lt;ID&gt;</code> · <code>/config</code> · <code>/help</code>`,
+    ``,
+    `<b>Recommended 10-Command BotFather Menu</b> <i>(/setcommands)</i>`,
+    `<pre>${escapeHTML(botFatherBlock)}</pre>`,
   ].join("\n");
 }
 

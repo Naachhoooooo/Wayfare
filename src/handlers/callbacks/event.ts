@@ -759,6 +759,7 @@ export async function handleEventCallbacks(params: {
                 hasReceipt: false,
                 paymentSource: "PERSONAL",
                 paymentMethod: comp.payment_method,
+                canRequestEdit: mirror.mode === "COLLAB" && mirror.is_paused !== 1,
               }),
               silent: true,
             });

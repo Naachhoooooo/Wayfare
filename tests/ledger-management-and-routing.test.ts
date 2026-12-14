@@ -98,6 +98,7 @@ function createLedgerMockD1() {
     "category",
     "payment_source",
     "payment_method",
+    "already_paid",
     "draft_message_id",
     "expires_at",
   ];
@@ -412,29 +413,19 @@ function createLedgerMockD1() {
     }
 
     if (/^UPDATE tx_drafts SET step = \?, amount_paise = \?, purpose = \?, category = \?, tracker_id = \?/i.test(sql)) {
-      const [
-        step,
-        amount_paise,
-        purpose,
-        category,
-        tracker_id,
-        payment_source,
-        payment_method,
-        expires_at,
-        token,
-        actorId,
-      ] = bindings as [
-        TxDraftRecord["step"],
-        number | null,
-        string | null,
-        TxDraftRecord["category"],
-        number | null,
-        TxDraftRecord["payment_source"],
-        TxDraftRecord["payment_method"],
-        number,
-        string,
-        number,
-      ];
+      const hasAlreadyPaid = sql.includes("already_paid = ?");
+      const step = bindings[0] as TxDraftRecord["step"];
+      const amount_paise = (bindings[1] as number | null) ?? null;
+      const purpose = (bindings[2] as string | null) ?? null;
+      const category = (bindings[3] as TxDraftRecord["category"]) ?? null;
+      const tracker_id = (bindings[4] as number | null) ?? null;
+      const payment_source = bindings[5] as TxDraftRecord["payment_source"];
+      const payment_method = bindings[6] as TxDraftRecord["payment_method"];
+      const already_paid = hasAlreadyPaid ? Number(bindings[7] ?? 0) : 0;
+      const offset = hasAlreadyPaid ? 8 : 7;
+      const expires_at = Number(bindings[offset]);
+      const token = String(bindings[offset + 1]);
+      const actorId = Number(bindings[offset + 2]);
       const d = drafts.get(token);
       if (d && d.actor_telegram_id === actorId) {
         d.step = step;
@@ -444,6 +435,7 @@ function createLedgerMockD1() {
         d.tracker_id = tracker_id;
         d.payment_source = payment_source;
         d.payment_method = payment_method;
+        d.already_paid = already_paid;
         d.expires_at = expires_at;
         return { rows: [{ ...d }], changes: 1 };
       }
@@ -481,12 +473,22 @@ function createLedgerMockD1() {
       return { changes: 1 };
     }
 
-    if (/^SELECT .*FROM pending_actions WHERE action_type IN \('LEDGER_CREATE_PROMPT', 'LEDGER_BUDGET_PROMPT'\) AND actor_telegram_id = \?/i.test(sql)) {
-      const [actorId, nowSec] = bindings as [number, number];
+    const pendingInMatch = /^SELECT .*FROM pending_actions WHERE action_type IN \(([^)]+)\) AND actor_telegram_id = \?/i.exec(sql);
+    if (pendingInMatch) {
+      const inPart = pendingInMatch[1];
+      const placeholderCount = (inPart.match(/\?/g) ?? []).length;
+      const types =
+        placeholderCount > 0
+          ? (bindings.slice(0, placeholderCount) as string[])
+          : inPart
+              .split(",")
+              .map((s) => s.trim().replace(/^'|'$/g, ""));
+      const actorId = Number(bindings[placeholderCount]);
+      const nowSec = Number(bindings[placeholderCount + 1]);
       const rows = [...pendingActions.values()].filter(
         (a) =>
           a.actor_telegram_id === actorId &&
-          (a.action_type === "LEDGER_CREATE_PROMPT" || a.action_type === "LEDGER_BUDGET_PROMPT") &&
+          types.includes(a.action_type) &&
           a.expires_at >= nowSec
       );
       return { rows: rows.reverse() as unknown as Record<string, unknown>[] };

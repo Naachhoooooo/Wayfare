@@ -30,6 +30,7 @@ export class DraftsRepo {
           category TEXT,
           payment_source TEXT NOT NULL DEFAULT 'PERSONAL' CHECK (payment_source IN ('PERSONAL', 'KITTY')),
           payment_method TEXT NOT NULL DEFAULT 'UPI' CHECK (payment_method IN ('UPI', 'CASH', 'CARD')),
+          already_paid INTEGER NOT NULL DEFAULT 0,
           draft_message_id INTEGER,
           expires_at INTEGER NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -47,6 +48,7 @@ export class DraftsRepo {
     ]);
     await ensureColumns(this.db, "tx_drafts", [
       { name: "tracker_id", definition: "INTEGER" },
+      { name: "already_paid", definition: "INTEGER NOT NULL DEFAULT 0" },
     ]);
     ensuredDbs.add(this.db);
   }
@@ -64,6 +66,7 @@ export class DraftsRepo {
     category?: Category | null;
     paymentSource?: PaymentSource;
     paymentMethod?: PaymentMethod;
+    alreadyPaid?: boolean;
     ttlSeconds?: number;
   }): Promise<{ draft: TxDraftRecord; supersededMessageId: number | null }> {
     await this.ensureSchema();
@@ -81,6 +84,7 @@ export class DraftsRepo {
     const expiresAt = nowSec + (params.ttlSeconds ?? DRAFT_TTL_SECONDS);
     const paymentSource = params.paymentSource ?? "PERSONAL";
     const paymentMethod = params.paymentMethod ?? "UPI";
+    const alreadyPaidInt = params.scope === "PERSONAL" && params.alreadyPaid ? 1 : 0;
 
     await this.db.batch([
       this.db
@@ -93,9 +97,9 @@ export class DraftsRepo {
         .prepare(
           `INSERT INTO tx_drafts (
              token, chat_id, thread_id, actor_telegram_id, scope, event_id, tracker_id, step,
-             amount_paise, purpose, category, payment_source, payment_method,
+             amount_paise, purpose, category, payment_source, payment_method, already_paid,
              draft_message_id, expires_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
         )
         .bind(
           token,
@@ -111,6 +115,7 @@ export class DraftsRepo {
           params.category ?? null,
           paymentSource,
           paymentMethod,
+          alreadyPaidInt,
           expiresAt
         ),
     ]);
@@ -130,6 +135,7 @@ export class DraftsRepo {
         category: params.category ?? null,
         payment_source: paymentSource,
         payment_method: paymentMethod,
+        already_paid: alreadyPaidInt,
         draft_message_id: null,
         expires_at: expiresAt,
       },
@@ -193,6 +199,7 @@ export class DraftsRepo {
       trackerId?: number | null;
       paymentSource?: PaymentSource;
       paymentMethod?: PaymentMethod;
+      alreadyPaid?: boolean;
     }
   ): Promise<TxDraftRecord | null> {
     await this.ensureSchema();
@@ -206,13 +213,17 @@ export class DraftsRepo {
       patch.trackerId !== undefined ? patch.trackerId : (existing.tracker_id ?? null);
     const nextSource = patch.paymentSource ?? existing.payment_source;
     const nextMethod = patch.paymentMethod ?? existing.payment_method;
+    const nextAlreadyPaid =
+      patch.alreadyPaid !== undefined
+        ? (existing.scope === "PERSONAL" && patch.alreadyPaid ? 1 : 0)
+        : Number(existing.already_paid ?? 0);
     const nextExpires = Math.floor(Date.now() / 1000) + DRAFT_TTL_SECONDS;
 
     await this.db
       .prepare(
         `UPDATE tx_drafts
          SET step = ?, amount_paise = ?, purpose = ?, category = ?, tracker_id = ?,
-             payment_source = ?, payment_method = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP
+             payment_source = ?, payment_method = ?, already_paid = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP
          WHERE token = ? AND actor_telegram_id = ?`
       )
       .bind(
@@ -223,6 +234,7 @@ export class DraftsRepo {
         nextTrackerId,
         nextSource,
         nextMethod,
+        nextAlreadyPaid,
         nextExpires,
         token,
         actorTelegramId
@@ -238,6 +250,7 @@ export class DraftsRepo {
       tracker_id: nextTrackerId,
       payment_source: nextSource,
       payment_method: nextMethod,
+      already_paid: nextAlreadyPaid,
       expires_at: nextExpires,
     };
   }
@@ -252,6 +265,20 @@ export class DraftsRepo {
     return this.updateDraft(token, actorTelegramId, {
       step: existing.step,
       trackerId,
+    });
+  }
+
+  async toggleAlreadyPaid(
+    token: string,
+    actorTelegramId: number
+  ): Promise<TxDraftRecord | null> {
+    const existing = await this.getByToken(token);
+    if (!existing || existing.actor_telegram_id !== actorTelegramId || existing.scope !== "PERSONAL") {
+      return null;
+    }
+    return this.updateDraft(token, actorTelegramId, {
+      step: existing.step,
+      alreadyPaid: Number(existing.already_paid ?? 0) !== 1,
     });
   }
 
@@ -288,9 +315,9 @@ export class DraftsRepo {
         .prepare(
           `INSERT INTO tx_drafts (
              token, chat_id, thread_id, actor_telegram_id, scope, event_id, tracker_id, step,
-             amount_paise, purpose, category, payment_source, payment_method,
+             amount_paise, purpose, category, payment_source, payment_method, already_paid,
              draft_message_id, expires_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           draft.token,
@@ -306,6 +333,7 @@ export class DraftsRepo {
           draft.category ?? null,
           draft.payment_source,
           draft.payment_method,
+          Number(draft.already_paid ?? 0),
           draft.draft_message_id ?? null,
           refreshedExpiry
         ),

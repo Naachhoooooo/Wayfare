@@ -14,6 +14,7 @@ import {
   renderMonthlyDashboardCard,
   renderPoolStatusCard,
   renderTrackerDashboardCard,
+  StartHomeSnapshot,
 } from "../ui/cards";
 import { daysRemainingInMonthIST, istYearMonth } from "../ui/html";
 import {
@@ -30,6 +31,43 @@ export interface RefreshDashboardOptions {
   repostFresh?: boolean;
   dmChatId?: string;
   targetSurface?: "ALL" | "SUPERGROUP" | "DM";
+}
+
+export async function buildStartHomeSnapshot(
+  env: Env,
+  ownerUserId: number
+): Promise<StartHomeSnapshot> {
+  const ym = istYearMonth();
+  const budgets = new BudgetsRepo(env.DB);
+  const ledger = new LedgerRepo(env.DB);
+  const ious = new IousRepo(env.DB);
+  const trackers = new TrackersRepo(env.DB);
+  const mirrors = new MirrorsRepo(env.DB);
+
+  const [monthly, overview, iouSummary, activeTrackers, activeMirrors] = await Promise.all([
+    budgets.getMonthlyBudget(ym),
+    ledger.getOwnerMonthOverview(ownerUserId, ym),
+    ious.getTotalOpenSummary().catch(() => ({ totalRemainingPaise: 0, openCount: 0, personCount: 0 })),
+    trackers.listActive().catch(() => []),
+    mirrors.listActive().catch(() => []),
+  ]);
+
+  return {
+    yearMonth: ym,
+    pocketPaise: monthly.pocket_paise,
+    spendCapPaise: monthly.spend_cap_paise,
+    personalPaise: overview.personalPaise,
+    personalCount: overview.personalCount,
+    alreadyPaidPaise: overview.alreadyPaidPaise,
+    alreadyPaidCount: overview.alreadyPaidCount,
+    tripSharePaise: overview.tripSharePaise,
+    activeEventsCount: overview.activeTripsCount,
+    activeLedgersCount: activeTrackers.length,
+    owedToYouPaise: iouSummary.totalRemainingPaise,
+    owedOpenCount: iouSummary.openCount,
+    linkedMirrorsCount: activeMirrors.length,
+    daysLeft: daysRemainingInMonthIST(),
+  };
 }
 
 export async function refreshPinnedDashboard(
@@ -86,6 +124,8 @@ export async function refreshPinnedDashboard(
     spendCapPaise: monthly.spend_cap_paise,
     personalPaise: overview.personalPaise,
     personalCount: overview.personalCount,
+    alreadyPaidPaise: overview.alreadyPaidPaise,
+    alreadyPaidCount: overview.alreadyPaidCount,
     tripSharePaise: overview.tripSharePaise,
     activeTripsCount: overview.activeTripsCount,
     daysLeft: daysRemainingInMonthIST(),
@@ -248,8 +288,12 @@ export async function refreshEventPinnedDashboards(
     }
   }
 
-  // 2. Linked Event Group
-  if ((targetSurface === "ALL" || targetSurface === "MIRROR") && mirror) {
+  // 2. Linked Event Group (skip when mirror sync is paused)
+  if (
+    (targetSurface === "ALL" || targetSurface === "MIRROR") &&
+    mirror &&
+    mirror.is_paused !== 1
+  ) {
     const markup = poolStatusKeyboard(event.id, false);
     let editedOk = false;
     if (mirror.dashboard_message_id && !opts?.repostFresh) {

@@ -107,23 +107,32 @@ export class ActionsRepo {
     await this.db.prepare("DELETE FROM pending_actions WHERE token = ?").bind(token).run();
   }
 
-  async findActiveLedgerPromptForSlot(
+  async findActivePromptForSlot(
     chatId: string,
     threadId: number | undefined | null,
-    actorTelegramId: number
+    actorTelegramId: number,
+    types: readonly PendingActionType[] = [
+      "LEDGER_CREATE_PROMPT",
+      "LEDGER_BUDGET_PROMPT",
+      "BAL_PROMPT",
+      "IOU_LENT_PROMPT",
+      "REM_MANUAL_PROMPT",
+      "TX_EDIT_PROMPT",
+    ]
   ): Promise<PendingActionRecord | null> {
     const nowSec = Math.floor(Date.now() / 1000);
     const slotThreadId = threadId ?? 0;
+    const placeholders = types.map(() => "?").join(", ");
     try {
       const { results } = await this.db
         .prepare(
           `SELECT token, action_type, actor_telegram_id, payload_json, expires_at
            FROM pending_actions
-           WHERE action_type IN ('LEDGER_CREATE_PROMPT', 'LEDGER_BUDGET_PROMPT')
+           WHERE action_type IN (${placeholders})
              AND actor_telegram_id = ? AND expires_at >= ?
-           ORDER BY created_at DESC LIMIT 5`
+           ORDER BY created_at DESC LIMIT 10`
         )
-        .bind(actorTelegramId, nowSec)
+        .bind(...types, actorTelegramId, nowSec)
         .all<PendingActionRecord>();
 
       for (const r of results) {
@@ -142,23 +151,32 @@ export class ActionsRepo {
     }
   }
 
-  async clearLedgerPromptsForSlot(
+  async clearPromptsForSlot(
     chatId: string,
     threadId: number | undefined | null,
-    actorTelegramId: number
+    actorTelegramId: number,
+    types: readonly PendingActionType[] = [
+      "LEDGER_CREATE_PROMPT",
+      "LEDGER_BUDGET_PROMPT",
+      "BAL_PROMPT",
+      "IOU_LENT_PROMPT",
+      "REM_MANUAL_PROMPT",
+      "TX_EDIT_PROMPT",
+    ]
   ): Promise<number[]> {
     const nowSec = Math.floor(Date.now() / 1000);
     const slotThreadId = threadId ?? 0;
     const clearedMsgIds: number[] = [];
+    const placeholders = types.map(() => "?").join(", ");
     try {
       const { results } = await this.db
         .prepare(
           `SELECT token, payload_json
            FROM pending_actions
-           WHERE action_type IN ('LEDGER_CREATE_PROMPT', 'LEDGER_BUDGET_PROMPT')
+           WHERE action_type IN (${placeholders})
              AND actor_telegram_id = ? AND expires_at >= ?`
         )
-        .bind(actorTelegramId, nowSec)
+        .bind(...types, actorTelegramId, nowSec)
         .all<{ token: string; payload_json: string }>();
 
       for (const r of results) {
@@ -180,5 +198,27 @@ export class ActionsRepo {
       // ignore
     }
     return clearedMsgIds;
+  }
+
+  async findActiveLedgerPromptForSlot(
+    chatId: string,
+    threadId: number | undefined | null,
+    actorTelegramId: number
+  ): Promise<PendingActionRecord | null> {
+    return this.findActivePromptForSlot(chatId, threadId, actorTelegramId, [
+      "LEDGER_CREATE_PROMPT",
+      "LEDGER_BUDGET_PROMPT",
+    ]);
+  }
+
+  async clearLedgerPromptsForSlot(
+    chatId: string,
+    threadId: number | undefined | null,
+    actorTelegramId: number
+  ): Promise<number[]> {
+    return this.clearPromptsForSlot(chatId, threadId, actorTelegramId, [
+      "LEDGER_CREATE_PROMPT",
+      "LEDGER_BUDGET_PROMPT",
+    ]);
   }
 }

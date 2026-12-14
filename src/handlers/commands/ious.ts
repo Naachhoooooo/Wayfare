@@ -54,8 +54,19 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
       lentDate: istDateString(0),
     });
 
+    const sent = await tg.sendMessage({
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text: renderIouRecordedCard(record),
+      reply_markup: iouRecordedKeyboard(record),
+      silent: true,
+    });
+
     ctx.waitUntil(
       Promise.all([
+        sent.ok && sent.result?.message_id
+          ? ious.setMessages(record.id, String(msg.chat.id), sent.result.message_id)
+          : Promise.resolve(),
         refreshPinnedDashboard(env, tg, ws),
         logAuditEvent({
           env,
@@ -71,12 +82,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
       ])
     );
 
-    return TelegramClient.webhookResponse("sendMessage", {
-      chat_id: msg.chat.id,
-      message_thread_id: threadId,
-      text: renderIouRecordedCard(record),
-      reply_markup: iouRecordedKeyboard(record),
-    });
+    return new Response("OK");
   }
 
   if (cmd === "/owed") {
@@ -106,7 +112,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
       chat_id: msg.chat.id,
       message_thread_id: threadId,
       text: renderOwedListCard({ ious: openIous, filterPerson, page, totalPages }),
-      ...(openIous.length > 0 ? { reply_markup: markup } : {}),
+      reply_markup: markup,
     });
   }
 
@@ -180,6 +186,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
             refType: "IOU",
             refId: res.updated.id,
             details: `${res.updated.person_label} repaid ${formatINR(res.appliedPaise)} on ${res.updated.id}`,
+            undoAction: { code: "ACT", ref: undoToken },
           }),
         ])
       );
@@ -244,6 +251,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
             refType: "IOU",
             refId: res.updatedIds[0],
             details: `${res.personLabel} repaid ${formatINR(res.appliedPaise)} (${res.updatedIds.join(", ")})`,
+            undoAction: { code: "ACT", ref: undoToken },
           }),
         ])
       );

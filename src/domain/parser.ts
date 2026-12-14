@@ -52,9 +52,10 @@ export function parseExpenseString(
   else if (/\bcard\b/i.test(working)) paymentMethod = "CARD";
   else if (/\b(?:upi|gpay|phonepe|paytm)\b/i.test(working)) paymentMethod = "UPI";
 
-  // 5. Relative date ("yesterday" / "yday")
+  // 5. Relative date ("yesterday" / "yday") & already-paid flag ("already paid" / "prior" / "prepaid")
   const dateOffsetDays = /\b(?:yesterday|yday)\b/i.test(working) ? -1 : 0;
   const expenseDate = istDateString(dateOffsetDays, options.nowMs);
+  const alreadyPaid = /\b(?:already\s+paid|paid\s+already|prepaid|prior)\b/i.test(working);
 
   // 6. Scrub metadata tokens before extracting amount
   const scrubbed = working
@@ -63,6 +64,7 @@ export function parseExpenseString(
     .replace(/\b(?:from\s+)?pool\b/gi, " ")
     .replace(/\b(?:cash|card|upi|gpay|phonepe|paytm)\b/gi, " ")
     .replace(/\b(?:yesterday|yday|today)\b/gi, " ")
+    .replace(/\b(?:already\s+paid|paid\s+already|prepaid|prior)\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -172,6 +174,7 @@ export function parseExpenseString(
     excludePayer,
     paymentSource,
     paymentMethod,
+    alreadyPaid,
     expenseDate,
     isExpenseCandidate: true,
     isAmbiguous: false,
@@ -229,6 +232,7 @@ function emptyParse(
     excludePayer,
     paymentSource,
     paymentMethod,
+    alreadyPaid: false,
     expenseDate,
     isExpenseCandidate,
     isAmbiguous: true,

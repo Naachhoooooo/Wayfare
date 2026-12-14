@@ -90,17 +90,33 @@ export async function handleSettingsAndDashboardCallbacks(params: {
   const users = new UsersRepo(env.DB);
   const wsRepo = new WorkspaceRepo(env.DB);
 
-  // Dashboard / Repayment shortcut to Owed to You list
+  const isPinnedDashboard =
+    msg.message_id === ws.dashboard_message_id ||
+    msg.message_id === ws.dm_dashboard_message_id ||
+    (msg.text || "").includes("Live Dashboard") ||
+    (msg.text || "").includes("Left to Spend");
+
+  // Dashboard / Home / Repayment shortcut to Owed to You list
   if (data === CB.DASH_OWED) {
     const openIous = await ious.listOpen();
     const { markup, page, totalPages } = owedPickerKeyboard({ ious: openIous, page: 1 });
-    await tg.sendMessage({
-      chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
-      text: renderOwedListCard({ ious: openIous, page, totalPages }),
-      ...(openIous.length > 0 ? { reply_markup: markup } : {}),
-      silent: true,
-    });
+    const text = renderOwedListCard({ ious: openIous, page, totalPages });
+    if (isPinnedDashboard) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: markup,
+      });
+    }
     await tg.answerCallbackQuery(cq.id);
     return true;
   }
@@ -545,7 +561,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       totalPaise,
       entries,
     });
-    if (data === CB.DASH_MONTH) {
+    if (data === CB.DASH_MONTH && isPinnedDashboard) {
       await tg.sendMessage({
         chat_id: msg.chat.id,
         message_thread_id:
@@ -568,34 +584,44 @@ export async function handleSettingsAndDashboardCallbacks(params: {
 
   if (data === CB.DASH_TRIPS) {
     const active = await events.listActive();
+    const text = renderActiveEventsCard(active);
+    const markup = activeEventsKeyboard(active);
+    if (isPinnedDashboard) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: markup,
+      });
+    }
     await tg.answerCallbackQuery(cq.id);
-    await tg.sendMessage({
-      chat_id: msg.chat.id,
-      message_thread_id: msg.message_thread_id,
-      text: renderActiveEventsCard(active),
-      reply_markup: active.length > 0 ? activeEventsKeyboard(active) : undefined,
-      silent: true,
-    });
     return true;
   }
 
   // Two-Tier /help Quick-Start <-> Expandable Full Command Guide (simple 1-step toggle)
   if (data === CB.OPEN_HELP) {
-    const fromFullGuide = (msg.text || "").includes("Full Command Guide");
-    if (fromFullGuide) {
-      await tg.safeEditMessageText({
-        chat_id: msg.chat.id,
-        message_id: msg.message_id,
-        text: renderHelpQuickCard(),
-        reply_markup: helpQuickKeyboard(),
-      });
-    } else {
+    if (isPinnedDashboard) {
       await tg.sendMessage({
         chat_id: msg.chat.id,
         message_thread_id: msg.message_thread_id,
         text: renderHelpQuickCard(),
         reply_markup: helpQuickKeyboard(),
         silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderHelpQuickCard(),
+        reply_markup: helpQuickKeyboard(),
       });
     }
     await tg.answerCallbackQuery(cq.id);
@@ -1103,6 +1129,7 @@ export async function handleSettingsAndDashboardCallbacks(params: {
           refType: "IOU",
           refId: settled.id,
           details: `settled ${formatINR(settled.amount_paise)} from ${settled.person_label} via #Reminders`,
+          undoAction: { code: "IR", ref: settled.id },
         }),
       ])
     );

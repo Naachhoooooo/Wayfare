@@ -4,6 +4,37 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-14
+
+### Added
+- **Universal `#Audit Log` Undo & Restore (`src/handlers/callbacks/audit.ts`, `src/services/audit.ts`)**:
+  - Automatically attaches a clean **`Undo`** inline button to every undoable `#Audit Log` entry across personal & event expenses (`TX`), balance top-ups (`BAL`), IOUs (`IOU`), IOU repayments (`IR`), pool deposits (`DEP`), pool swaps (`SWP`), budget adjustments (`ADJ`), settlement clearances (`SET`), ledger creations (`TKC`), ledger archives (`TKA`), and budget/repayment undo tokens (`ACT`).
+  - Preserves the immutable audit trail by editing `#Audit Log` entries in place (`Undone by ...`) and swapping to a **`Restore`** button where applicable instead of deleting audit records.
+- **Already-Paid Historical Expenses (`already_paid` across Parser, Guided Wizard, Saved Slips & Balance Math)**:
+  - Mark any expense as **Already Paid** during Step 3/3 of guided entry (`Balance: Deduct Now ↻` ↔ `Balance: Already Paid (Skip Deduct) ↻`), via natural-language keywords (`300 cab already paid`, `prepaid`, `paid already`, `prior`), or on any saved personal expense slip (`Already Paid: OFF ↻` ↔ `Already Paid: ON ↻`).
+  - Counts in monthly spend totals, personal count, category breakdowns, period logs, ledgers, and CSV exports while **skipping pocket/budget balance deduction and Safe Daily subtraction** (surfaced as `Already Paid (N) · ₹X (skip)` on `/start` and `/dashboard`).
+  - Zero-downtime D1 schema self-healing adds `already_paid` to `transactions` and `tx_drafts` automatically.
+- **Enriched `/start` Home Hub & Interactive Balances & Budgets Menu (`src/handlers/callbacks/hub.ts`, `src/ui/cards/onboarding.ts`)**:
+  - Upgraded `/start` with a live monthly snapshot (progress bar, Total Spent, Personal, Event Shares, Already Paid, Budget/Pocket Left, Safe Daily, Owed to You, and active Ledgers/Mirrors counts).
+  - Added an interactive **`Balances & Budgets`** hub (`Set Pocket`, `Add Balance`, `Monthly Budget`, `Category Budget`), **`+ Record Lent`** in `/owed`, and **`+ Manual Reminder`** in `/reminders`—eliminating the need to memorize parameterized slash commands.
+- **Redesigned Ledger Management (`/ledger`) with Soft Detach & Safe Delete (`src/handlers/callbacks/trackers.ts`, `src/db/trackers.ts`, `src/ui/cards/trackers.ts`)**:
+  - Added a dedicated **`Manage`** panel inside every ledger with **`Archive Ledger`**, **`Soft Detach (Keep Personal)`** (unlinks all transactions back to personal spend, cleans solo-topic copies, and archives the ledger), and two-option **`Delete Ledger`** confirmation (**`Delete · Keep Entries`** vs **`Delete Ledger & All Entries`**).
+- **Redesigned Mirror Manager (`/mirror`) with Pause/Resume Sync & Collaborative Member Edit Approval (`src/handlers/callbacks/mirror.ts`, `src/handlers/callbacks/tx-edit.ts`, `src/db/mirrors.ts`)**:
+  - `/mirror` now works anywhere: opens the **Mirror Manager Hub** outside `#Event` topics (listing all active events and link statuses) and direct event mirror controls inside `#Event` topics.
+  - Added **`Link Event Group →`**, confirmed **`Unlink Group`** → **`Confirm Unlink & Leave`**, **`Pause Sync` / `Resume Sync`** (`is_paused` gating mirror delivery and member submissions), and **`Sync Mode: Manager Only ↻` ↔ `Sync Mode: Collaborative ↻`**.
+  - In **Collaborative** mode, Event Group members can submit new expenses **and request edits on Amount, Note, or Category** on mirrored slips; every request routes to the private `#Event` topic for Event Manager approval (**`Approve Edit`** / **`Decline`**) and updates both ledgers & slips cleanly on approval.
+
+### Changed
+- **Strictly Emoji-Free Inline Buttons & Seamless In-Place Navigation (`src/ui/keyboards.ts`, `src/handlers/callbacks/`)**:
+  - Removed every emoji from all inline keyboard buttons across the entire bot (clean typography with `+`, `←`, `→`, `·`, `↻`, `•`, `▾`), while retaining subtle icons in card headers and the Line-1 solid-block pinned progress HUD.
+  - Wired smooth in-place navigation (`← Home`, `← Back`, `← Mirrors`, `← Ledgers`, `← Settings`) while strictly protecting pinned Supergroup and DM dashboard cards from ever being overwritten.
+- **Curated 10-Command BotFather Menu (`src/config/commands.ts`)**:
+  - Distilled the recommended manual `@BotFather` `/setcommands` list from 24 commands down to 10 essential hubs (`start`, `add`, `dashboard`, `ledger`, `owed`, `events`, `mirror`, `reminders`, `config`, `help`) while keeping every legacy slash command 100% functional if typed.
+
+### Fixed
+- **Cold-Isolate Reliability & Schema Self-Healing**:
+  - Hardened `ensureSchema()` calls on cold Cloudflare Worker isolates across `transactions`, `tx_drafts`, `event_mirrors` (`is_paused`), and `personal_ious` (`source_chat_id`, `source_message_id`), added automatic stale-prompt cleanup on any slash command, ensured all `callback_data` payloads remain strictly `<= 64` UTF-8 bytes, and gated Event Group `TX_EDIT_PROMPT` checks for zero D1 writes on group banter.
+
 ## [3.14.0] - 2026-12-13
 
 ### Added

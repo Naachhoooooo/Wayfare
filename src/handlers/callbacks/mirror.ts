@@ -1,29 +1,42 @@
-import { CB, MIRROR_PAIR_TTL_SECONDS, MIRROR_RECEIPT_DEDUP_SECONDS } from "../../config/constants";
+import {
+  CB,
+  MIRROR_PAIR_TTL_SECONDS,
+  MIRROR_RECEIPT_DEDUP_SECONDS,
+  UNDO_TTL_SECONDS,
+} from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
 import { EventsRepo } from "../../db/events";
 import { LedgerRepo } from "../../db/ledger";
 import { MirrorsRepo } from "../../db/mirrors";
+import { WorkspaceRepo } from "../../db/workspace";
 import { computeMinCashFlow } from "../../domain/mincashflow";
 import { formatINR } from "../../domain/money";
 import { buildShareableTripReport } from "../../domain/report";
 import { logAuditEvent } from "../../services/audit";
+import { refreshEventPinnedDashboards } from "../../services/dashboard";
 import { sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
-import { EventMirrorRecord, ReceiptKind, UserRecord, WorkspaceConfig } from "../../types/domain";
+import { EventMirrorRecord, MirrorMode, ReceiptKind, UserRecord, WorkspaceConfig } from "../../types/domain";
 import { TelegramCallbackQuery } from "../../types/telegram";
 import {
+  formatMirrorModeLabel,
   renderMirrorActiveCard,
+  renderMirrorHubCard,
   renderMirrorModeNotice,
   renderMirrorPairingCard,
+  renderMirrorPauseNotice,
   renderMirrorTestCard,
+  renderMirrorUnlinkConfirmCard,
   renderPoolStatusCard,
   renderTripExpenseSlip,
 } from "../../ui/cards";
 import { buildMessageLink, escapeHTML } from "../../ui/html";
 import {
   mirrorActiveKeyboard,
+  mirrorHubKeyboard,
   mirrorPairingKeyboard,
+  mirrorUnlinkConfirmKeyboard,
   poolStatusKeyboard,
   receiptPopupCloseKeyboard,
   tripSlipMirrorKeyboard,
@@ -127,6 +140,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             mirrorReceiptUrl: deepUrl,
             paymentSource: tx.payment_source,
             paymentMethod: tx.payment_method,
+            canRequestEdit: Boolean(activeMirror && activeMirror.mode === "COLLAB" && activeMirror.is_paused !== 1),
           }),
         });
       }
@@ -145,6 +159,11 @@ export async function handleMirrorAndReceiptCallbacks(params: {
 
   // All routes below are strictly OWNER ONLY
   const isOwnerMirrorAction =
+    data === CB.MIR_HUB ||
+    data.startsWith(CB.MIR_VIEW) ||
+    data.startsWith(CB.MIR_LINK_START) ||
+    data.startsWith(CB.MIR_PAUSE) ||
+    data.startsWith(CB.MIR_UNLINK_CONFIRM) ||
     data.startsWith(CB.MIR_PMODE) ||
     data.startsWith(CB.MIR_MODE) ||
     data.startsWith(CB.MIR_POST) ||
@@ -156,6 +175,212 @@ export async function handleMirrorAndReceiptCallbacks(params: {
   if (!isOwnerMirrorAction) return false;
   if (!ownerActor) {
     await tg.answerCallbackQuery(cq.id, "Owner only.", true);
+    return true;
+  }
+
+  const isPinnedDashboardOrPool =
+    msg.message_id === ws.dashboard_message_id ||
+    msg.message_id === ws.dm_dashboard_message_id ||
+    (msg.text || "").includes("Live Dashboard") ||
+    (msg.text || "").includes("Left to Spend");
+
+  // 1B. Mirror Manager Hub (Lists all active events & linked/paused/mode status)
+  if (data === CB.MIR_HUB) {
+    const [activeEvents, activeMirrors] = await Promise.all([
+      events.listActive(),
+      mirrors.listActive(),
+    ]);
+    const mirrorByEvent = new Map(activeMirrors.map((m) => [m.event_id, m]));
+    const items = activeEvents.map((e) => ({
+      event: e,
+      mirror: mirrorByEvent.get(e.id) ?? null,
+    }));
+    const text = renderMirrorHubCard(items);
+    const markup = mirrorHubKeyboard(items);
+    if (isPinnedDashboardOrPool) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: markup,
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // 1C. Open Single Event Mirror Control (or start Pairing if unlinked)
+  if (data.startsWith(CB.MIR_VIEW) || data.startsWith(CB.MIR_LINK_START)) {
+    const prefix = data.startsWith(CB.MIR_LINK_START) ? CB.MIR_LINK_START : CB.MIR_VIEW;
+    const eventId = Number.parseInt(data.slice(prefix.length), 10);
+    const evt = Number.isInteger(eventId) ? await events.getById(eventId) : null;
+    if (!evt) {
+      await tg.answerCallbackQuery(cq.id, "Event unavailable.", true);
+      return true;
+    }
+
+    const isPinnedEventPool =
+      Boolean(ws.supergroup_id) &&
+      String(msg.chat.id) === ws.supergroup_id &&
+      msg.message_id === evt.dashboard_message_id;
+
+    const existing = await mirrors.getByEventId(evt.id);
+    if (existing && !data.startsWith(CB.MIR_LINK_START)) {
+      const text = renderMirrorActiveCard(evt.tag, existing);
+      const markup = mirrorActiveKeyboard(evt.id, existing.mode, existing.is_paused === 1, true);
+      if (isPinnedEventPool || isPinnedDashboardOrPool) {
+        await tg.sendMessage({
+          chat_id: msg.chat.id,
+          message_thread_id: msg.message_thread_id,
+          text,
+          reply_markup: markup,
+          silent: true,
+        });
+      } else {
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text,
+          reply_markup: markup,
+        });
+      }
+      await tg.answerCallbackQuery(cq.id);
+      return true;
+    }
+
+    let botUsername = ws.bot_username;
+    if (!botUsername) {
+      const me = await tg.getMe();
+      if (me.ok && me.result?.username) {
+        botUsername = me.result.username;
+        await new WorkspaceRepo(env.DB).setBotUsername(botUsername);
+      }
+    }
+
+    const initialMode: MirrorMode = "READ_ONLY";
+    const token = await actions.stagePendingAction({
+      prefix: "MIR",
+      actionType: "MIRROR_PAIR",
+      actorTelegramId: cq.from.id,
+      ttlSeconds: MIRROR_PAIR_TTL_SECONDS,
+      payload: { eventId: evt.id, eventTag: evt.tag, mode: initialMode },
+    });
+    const text = renderMirrorPairingCard({ eventTag: evt.tag, token, mode: initialMode });
+    const markup = mirrorPairingKeyboard({
+      token,
+      mode: initialMode,
+      botUsername,
+      includeBackToHub: true,
+    });
+    if (isPinnedEventPool || isPinnedDashboardOrPool) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: markup,
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // 1D. Pause / Resume Live Mirror Sync
+  if (data.startsWith(CB.MIR_PAUSE)) {
+    const eventId = Number.parseInt(data.slice(CB.MIR_PAUSE.length), 10);
+    const prevMirror = Number.isInteger(eventId) ? await mirrors.getByEventId(eventId) : null;
+    const updated = Number.isInteger(eventId) ? await mirrors.togglePausedAtomic(eventId) : null;
+    const evt = Number.isInteger(eventId) ? await events.getById(eventId) : null;
+
+    if (!prevMirror || !updated || !evt) {
+      await tg.answerCallbackQuery(cq.id, "Event Group is not connected.", true);
+      return true;
+    }
+
+    const isPaused = updated.is_paused === 1;
+    const undoToken = await actions.stagePendingAction({
+      actionType: "AUDIT_UNDO",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        kind: "MIRROR_PAUSE",
+        eventId: evt.id,
+        prevPaused: prevMirror.is_paused === 1,
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
+
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderMirrorActiveCard(evt.tag, updated),
+      reply_markup: mirrorActiveKeyboard(eventId, updated.mode, isPaused, true),
+    });
+
+    await tg.answerCallbackQuery(cq.id, isPaused ? "Mirror sync paused" : "Mirror sync resumed");
+
+    ctx.waitUntil(
+      (async () => {
+        await sendToEventGroupWithRecovery({
+          env,
+          tg,
+          ws,
+          mirror: updated,
+          text: renderMirrorPauseNotice(evt.tag, isPaused),
+          silent: true,
+          bypassPause: true,
+        });
+        if (!isPaused) {
+          await refreshEventPinnedDashboards(env, tg, ws, evt.id, { targetSurface: "MIRROR" });
+        }
+        await logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "MIRROR_PAUSE",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "EVENT",
+          refId: String(eventId),
+          details: `${isPaused ? "paused" : "resumed"} mirror sync for ${evt.tag}`,
+          undoAction: { code: "ACT", ref: undoToken },
+        });
+      })()
+    );
+    return true;
+  }
+
+  // 1E. Unlink Event Group Confirmation Prompt
+  if (data.startsWith(CB.MIR_UNLINK_CONFIRM)) {
+    const eventId = Number.parseInt(data.slice(CB.MIR_UNLINK_CONFIRM.length), 10);
+    const [mirror, evt] = Number.isInteger(eventId)
+      ? await Promise.all([mirrors.getByEventId(eventId), events.getById(eventId)])
+      : [null, null];
+    if (!mirror || !evt) {
+      await tg.answerCallbackQuery(cq.id, "Already disconnected.", true);
+      return true;
+    }
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderMirrorUnlinkConfirmCard(evt.tag, mirror),
+      reply_markup: mirrorUnlinkConfirmKeyboard(evt.id),
+    });
+    await tg.answerCallbackQuery(cq.id);
     return true;
   }
 
@@ -178,9 +403,14 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       chat_id: msg.chat.id,
       message_id: msg.message_id,
       text: renderMirrorPairingCard({ eventTag: updated.eventTag, token, mode: updated.mode }),
-      reply_markup: mirrorPairingKeyboard({ token, mode: updated.mode, botUsername: ws.bot_username }),
+      reply_markup: mirrorPairingKeyboard({
+        token,
+        mode: updated.mode,
+        botUsername: ws.bot_username,
+        includeBackToHub: true,
+      }),
     });
-    await tg.answerCallbackQuery(cq.id, `Mode: ${updated.mode === "COLLAB" ? "Collab" : "Read-Only"}`);
+    await tg.answerCallbackQuery(cq.id, `Mode: ${formatMirrorModeLabel(updated.mode)}`);
     return true;
   }
 
@@ -202,14 +432,27 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       return true;
     }
 
+    const undoToken = prevMirror
+      ? await actions.stagePendingAction({
+          actionType: "AUDIT_UNDO",
+          actorTelegramId: actor.telegram_id,
+          payload: {
+            kind: "MIRROR_MODE",
+            eventId: evt.id,
+            prevMode: prevMirror.mode,
+          },
+          ttlSeconds: UNDO_TTL_SECONDS,
+        })
+      : null;
+
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
       text: renderMirrorActiveCard(evt.tag, updated),
-      reply_markup: mirrorActiveKeyboard(eventId, updated.mode),
+      reply_markup: mirrorActiveKeyboard(eventId, updated.mode, updated.is_paused === 1, true),
     });
 
-    const modeLabel = updated.mode === "COLLAB" ? "Collab" : "Read-Only";
+    const modeLabel = formatMirrorModeLabel(updated.mode);
     await tg.answerCallbackQuery(cq.id, `Switched to ${modeLabel}`);
 
     ctx.waitUntil(
@@ -221,16 +464,18 @@ export async function handleMirrorAndReceiptCallbacks(params: {
             await tg.deleteMessage(updated.mirror_chat_id, prevMirror.last_notice_msg_id);
           }
         }
-        const noticeRes = await sendToEventGroupWithRecovery({
-          env,
-          tg,
-          ws,
-          mirror: updated,
-          text: renderMirrorModeNotice(evt.tag, updated.mode),
-          silent: true,
-        });
-        if (noticeRes.ok && noticeRes.result?.message_id) {
-          await mirrors.setLastNotice(eventId, noticeRes.result.message_id);
+        if (updated.is_paused !== 1) {
+          const noticeRes = await sendToEventGroupWithRecovery({
+            env,
+            tg,
+            ws,
+            mirror: updated,
+            text: renderMirrorModeNotice(evt.tag, updated.mode),
+            silent: true,
+          });
+          if (noticeRes.ok && noticeRes.result?.message_id) {
+            await mirrors.setLastNotice(eventId, noticeRes.result.message_id);
+          }
         }
         await logAuditEvent({
           env,
@@ -241,7 +486,8 @@ export async function handleMirrorAndReceiptCallbacks(params: {
           actorLabel,
           refType: "EVENT",
           refId: String(eventId),
-          details: `switched ${evt.tag} Event Group to ${updated.mode}`,
+          details: `switched ${evt.tag} Event Group to ${modeLabel}`,
+          undoAction: undoToken ? { code: "ACT", ref: undoToken } : undefined,
         });
       })()
     );
@@ -265,6 +511,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       text: renderPoolStatusCard(summary),
       replyMarkup: poolStatusKeyboard(eventId, false),
       silent: true,
+      bypassPause: true,
     });
     await tg.answerCallbackQuery(cq.id, "Posted live summary to Event Group");
     return true;
@@ -286,6 +533,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       mirror,
       text: renderMirrorTestCard(evt.tag, mirror),
       silent: true,
+      bypassPause: true,
     });
 
     await tg.answerCallbackQuery(

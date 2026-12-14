@@ -16,8 +16,12 @@ export async function sendToEventGroupWithRecovery(params: {
   text: string;
   replyMarkup?: InlineKeyboardMarkup;
   silent?: boolean;
+  bypassPause?: boolean;
 }): Promise<TelegramApiResponse<{ message_id: number }>> {
-  const { env, tg, ws, mirror, text, replyMarkup, silent = true } = params;
+  const { env, tg, ws, mirror, text, replyMarkup, silent = true, bypassPause = false } = params;
+  if (mirror.is_paused === 1 && !bypassPause) {
+    return { ok: false, description: "Mirror sync paused" };
+  }
   const mirrorsRepo = new MirrorsRepo(env.DB);
 
   let res = await tg.sendMessage({
@@ -62,8 +66,10 @@ export async function editMirroredCard(params: {
   mirrorMessageId: number | null;
   text: string;
   replyMarkup?: InlineKeyboardMarkup;
+  bypassPause?: boolean;
 }): Promise<void> {
   if (!params.mirrorMessageId) return;
+  if (params.mirror.is_paused === 1 && !params.bypassPause) return;
   await params.tg.safeEditMessageText({
     chat_id: params.mirror.mirror_chat_id,
     message_id: params.mirrorMessageId,
@@ -77,8 +83,10 @@ export async function deleteOrRedactMirroredCard(params: {
   mirror: EventMirrorRecord;
   mirrorMessageId: number | null;
   fallbackHtml: string;
+  bypassPause?: boolean;
 }): Promise<void> {
   if (!params.mirrorMessageId) return;
+  if (params.mirror.is_paused === 1 && !params.bypassPause) return;
   await params.tg.deleteOrRedact(
     params.mirror.mirror_chat_id,
     params.mirrorMessageId,

@@ -8,6 +8,7 @@ import {
   LEDGER_HISTORY_PAGE_SIZE,
   LEDGER_PROMPT_TTL_SECONDS,
   TOPIC_COLORS,
+  UNDO_TTL_SECONDS,
 } from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
 import { EventsRepo } from "../../db/events";
@@ -40,7 +41,12 @@ import {
   renderTrackerBudgetCard,
   renderTrackerCreatedCard,
   renderTrackerDashboardCard,
+  renderTrackerDeleteConfirmCard,
+  renderTrackerDeletedCard,
+  renderTrackerDetachConfirmCard,
+  renderTrackerDetachedCard,
   renderTrackerHistoryCard,
+  renderTrackerManageCard,
   renderTrackersOverviewCard,
 } from "../../ui/cards";
 import { escapeHTML, istYearMonth } from "../../ui/html";
@@ -51,7 +57,10 @@ import {
   trackerArchiveConfirmKeyboard,
   trackerBudgetKeyboard,
   trackerDashboardKeyboard,
+  trackerDeleteConfirmKeyboard,
+  trackerDetachConfirmKeyboard,
   trackerHistoryKeyboard,
+  trackerManageKeyboard,
   trackersOverviewKeyboard,
 } from "../../ui/keyboards";
 
@@ -228,9 +237,20 @@ export async function handleLedgerPromptTextReply(params: {
     const consumed = await actions.consumePendingAction(prompt.token, msg.from!.id);
     if (!consumed) return new Response("OK");
 
+    const prevBudgetPaise = summary.tracker.target_budget_paise;
     const updated = await trackers.setBudget(summary.tracker.id, parsed.nextBudgetPaise);
     const updatedSummary = updated ? await trackers.getSummary(updated.id, istYearMonth()) : null;
     if (updated && updatedSummary) {
+      const undoToken = await actions.stagePendingAction({
+        actionType: "AUDIT_UNDO",
+        actorTelegramId: actor.telegram_id,
+        payload: {
+          kind: "TRACKER_BUDGET",
+          trackerId: updated.id,
+          prevBudgetPaise,
+        },
+        ttlSeconds: UNDO_TTL_SECONDS,
+      });
       const notice =
         parsed.nextBudgetPaise > 0
           ? `Budget updated to ${formatINR(parsed.nextBudgetPaise)}.`
@@ -279,6 +299,7 @@ export async function handleLedgerPromptTextReply(params: {
             refType: "TRACKER",
             refId: String(updated.id),
             details: `updated ${updated.tag} budget to ${parsed.nextBudgetPaise > 0 ? formatINR(parsed.nextBudgetPaise) : "uncapped"}`,
+            undoAction: { code: "ACT", ref: undoToken },
           }),
         ])
       );
@@ -390,15 +411,12 @@ export async function handleTrackerCallbacks(params: {
     const text = renderTrackersOverviewCard(list, archivedCount);
     const markup = trackersOverviewKeyboard(list, archivedCount);
     if (msg) {
-      const fromDashboardOrStart =
+      const fromPinnedDashboard =
         msg.message_id === ws.dashboard_message_id ||
         msg.message_id === ws.dm_dashboard_message_id ||
-        (msg.text || "").includes("Wayfare") ||
         (msg.text || "").includes("Live Dashboard") ||
-        (msg.text || "").includes("Personal Ledger") ||
-        (msg.text || "").includes("Monthly Ledger") ||
         (msg.text || "").includes("Left to Spend");
-      if (fromDashboardOrStart) {
+      if (fromPinnedDashboard) {
         await tg.sendMessage({
           chat_id: msg.chat.id,
           message_thread_id: msg.message_thread_id,
@@ -621,12 +639,25 @@ export async function handleTrackerCallbacks(params: {
       return true;
     }
 
+    const existingBefore = await trackers.getById(trackerId, true);
+    const prevBudgetPaise = existingBefore?.target_budget_paise ?? 0;
     const updated = await trackers.setBudget(trackerId, budgetPaise);
     const summary = updated ? await trackers.getSummary(updated.id, istYearMonth()) : null;
     if (!updated || !summary) {
       await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
       return true;
     }
+
+    const undoToken = await actions.stagePendingAction({
+      actionType: "AUDIT_UNDO",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        kind: "TRACKER_BUDGET",
+        trackerId: updated.id,
+        prevBudgetPaise,
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
 
     const notice =
       budgetPaise > 0
@@ -656,6 +687,7 @@ export async function handleTrackerCallbacks(params: {
           refType: "TRACKER",
           refId: String(updated.id),
           details: `updated ${updated.tag} budget to ${budgetPaise > 0 ? formatINR(budgetPaise) : "uncapped"}`,
+          undoAction: { code: "ACT", ref: undoToken },
         }),
       ])
     );
@@ -926,6 +958,203 @@ export async function handleTrackerCallbacks(params: {
       ])
     );
     await tg.answerCallbackQuery(cq.id, `Restored ${tracker.tag}`);
+    return true;
+  }
+
+  // 18. Manage Ledger Sub-Menu (Archive / Soft Detach / Delete)
+  if (data.startsWith(CB.TRK_MANAGE)) {
+    const trackerId = Number.parseInt(data.slice(CB.TRK_MANAGE.length), 10);
+    const summary = Number.isInteger(trackerId)
+      ? await trackers.getSummary(trackerId, istYearMonth())
+      : null;
+    if (!summary || !msg) {
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
+      return true;
+    }
+    const isPinnedSelf =
+      Boolean(ws.supergroup_id) &&
+      String(msg.chat.id) === ws.supergroup_id &&
+      msg.message_id === summary.tracker.dashboard_message_id;
+
+    const text = renderTrackerManageCard(summary);
+    const markup = trackerManageKeyboard(summary.tracker.id);
+    if (isPinnedSelf) {
+      await tg.sendMessage({
+        chat_id: msg.chat.id,
+        message_thread_id: msg.message_thread_id,
+        text,
+        reply_markup: markup,
+        silent: true,
+      });
+    } else {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text,
+        reply_markup: markup,
+      });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // 19. Soft Detach Confirmation Prompt
+  if (data.startsWith(CB.TRK_DETACH_CONFIRM)) {
+    const trackerId = Number.parseInt(data.slice(CB.TRK_DETACH_CONFIRM.length), 10);
+    const summary = Number.isInteger(trackerId)
+      ? await trackers.getSummary(trackerId, istYearMonth())
+      : null;
+    if (!summary || !msg) {
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
+      return true;
+    }
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderTrackerDetachConfirmCard(summary),
+      reply_markup: trackerDetachConfirmKeyboard(summary.tracker.id),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // 20. Execute Soft Detach (Keep entries as Personal + Archive Ledger)
+  if (data.startsWith(CB.TRK_DETACH)) {
+    const trackerId = Number.parseInt(data.slice(CB.TRK_DETACH.length), 10);
+    const detached = Number.isInteger(trackerId) ? await trackers.softDetach(trackerId) : null;
+    if (!detached) {
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
+      return true;
+    }
+
+    const undoToken = await actions.stagePendingAction({
+      actionType: "AUDIT_UNDO",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        kind: "TRACKER_DETACH",
+        trackerId: detached.tracker.id,
+        detachedTxIds: detached.detachedTxIds,
+        previousThreadId: detached.previousThreadId,
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
+
+    const [list, archivedCount] = await Promise.all([
+      trackers.listActive(),
+      trackers.countArchived(),
+    ]);
+    if (msg) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderTrackerDetachedCard({
+          tag: detached.tracker.tag,
+          detachedCount: detached.detachedTxIds.length,
+          detachedTotalPaise: detached.detachedTotalPaise,
+        }),
+        reply_markup: trackersOverviewKeyboard(list, archivedCount),
+      });
+    }
+
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TRACKER_DETACH",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TRACKER",
+          refId: String(detached.tracker.id),
+          details: `soft-detached ${detached.tracker.tag} (${detached.detachedTxIds.length} entries kept as Personal)`,
+          undoAction: { code: "ACT", ref: undoToken },
+        }),
+      ])
+    );
+
+    await tg.answerCallbackQuery(
+      cq.id,
+      `Detached ${detached.detachedTxIds.length} entries to Personal`
+    );
+    return true;
+  }
+
+  // 21. Delete Ledger Confirmation Prompt (Detach & Delete vs Delete All)
+  if (data.startsWith(CB.TRK_DEL_CONFIRM)) {
+    const trackerId = Number.parseInt(data.slice(CB.TRK_DEL_CONFIRM.length), 10);
+    const summary = Number.isInteger(trackerId)
+      ? await trackers.getSummary(trackerId, istYearMonth())
+      : null;
+    if (!summary || !msg) {
+      await tg.answerCallbackQuery(cq.id, "Ledger unavailable.", true);
+      return true;
+    }
+    await tg.safeEditMessageText({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      text: renderTrackerDeleteConfirmCard(summary),
+      reply_markup: trackerDeleteConfirmKeyboard(summary.tracker.id),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // 22. Execute Delete Ledger (Detach Entries & Delete vs Delete Ledger & Entries)
+  if (data.startsWith(CB.TRK_DEL_KEEP) || data.startsWith(CB.TRK_DEL_ALL)) {
+    const isDeleteAll = data.startsWith(CB.TRK_DEL_ALL);
+    const prefix = isDeleteAll ? CB.TRK_DEL_ALL : CB.TRK_DEL_KEEP;
+    const trackerId = Number.parseInt(data.slice(prefix.length), 10);
+    const mode = isDeleteAll ? "DELETE_ENTRIES" : "KEEP_ENTRIES";
+    const result = Number.isInteger(trackerId)
+      ? await trackers.deleteLedger(trackerId, mode)
+      : null;
+    if (!result) {
+      await tg.answerCallbackQuery(cq.id, "Ledger already deleted.", true);
+      return true;
+    }
+
+    const [list, archivedCount] = await Promise.all([
+      trackers.listActive(),
+      trackers.countArchived(),
+    ]);
+    if (msg) {
+      await tg.safeEditMessageText({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        text: renderTrackerDeletedCard({
+          tag: result.tracker.tag,
+          mode,
+          affectedCount: result.affectedCount,
+          affectedTotalPaise: result.affectedTotalPaise,
+        }),
+        reply_markup: trackersOverviewKeyboard(list, archivedCount),
+      });
+    }
+
+    ctx.waitUntil(
+      Promise.all([
+        refreshPinnedDashboard(env, tg, ws),
+        logAuditEvent({
+          env,
+          tg,
+          ws,
+          action: "TRACKER_DELETE",
+          actorUserId: actor.id,
+          actorLabel,
+          refType: "TRACKER",
+          refId: String(result.tracker.id),
+          details:
+            mode === "KEEP_ENTRIES"
+              ? `deleted ledger ${result.tracker.tag} (${result.affectedCount} entries kept as Personal)`
+              : `deleted ledger ${result.tracker.tag} & ${result.affectedCount} entries`,
+          undoAction: null,
+        }),
+      ])
+    );
+
+    await tg.answerCallbackQuery(cq.id, `Deleted ${result.tracker.tag}`);
     return true;
   }
 

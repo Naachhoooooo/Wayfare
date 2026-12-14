@@ -56,7 +56,9 @@ export async function handleBalanceCallbacks(params: {
       budgets.getMonthlyBudget(updated.year_month),
       ledger.getOwnerMonthOverview(actor.id, updated.year_month),
     ]);
-    const remainingPaise = monthly.pocket_paise - (overview.personalPaise + overview.tripSharePaise);
+    const totalSpent = overview.personalPaise + overview.tripSharePaise;
+    const deductedSpent = Math.max(0, totalSpent - overview.alreadyPaidPaise);
+    const remainingPaise = monthly.pocket_paise - deductedSpent;
 
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,

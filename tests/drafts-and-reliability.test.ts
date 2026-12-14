@@ -190,7 +190,26 @@ function createMockD1(options: MockD1Options = {}) {
       if (sql.includes("tracker_id") && !cols.includes("tracker_id")) {
         throw new Error("D1_ERROR: table tx_drafts has no column named tracker_id");
       }
-      const [
+      const hasAlreadyPaid = sql.includes("already_paid");
+      const hasNullDraftMsg = /NULL, \?\)/i.test(sql);
+      const token = String(bindings[0]);
+      const chat_id = String(bindings[1]);
+      const thread_id = Number(bindings[2]);
+      const actor_telegram_id = Number(bindings[3]);
+      const scope = bindings[4] as "PERSONAL" | "EVENT";
+      const event_id = (bindings[5] as number | null) ?? null;
+      const tracker_id = (bindings[6] as number | null) ?? null;
+      const step = bindings[7] as "AMOUNT" | "PURPOSE" | "METHOD";
+      const amount_paise = (bindings[8] as number | null) ?? null;
+      const purpose = (bindings[9] as string | null) ?? null;
+      const category = (bindings[10] as TxDraftRecord["category"]) ?? null;
+      const payment_source = bindings[11] as "PERSONAL" | "KITTY";
+      const payment_method = bindings[12] as "UPI" | "CASH" | "CARD";
+      const already_paid = hasAlreadyPaid ? Number(bindings[13] ?? 0) : 0;
+      const offset = hasAlreadyPaid ? 14 : 13;
+      const draft_message_id = hasNullDraftMsg ? null : ((bindings[offset] as number | null) ?? null);
+      const expires_at = Number(hasNullDraftMsg ? bindings[offset] : bindings[offset + 1]);
+      const row: TxDraftRecord = {
         token,
         chat_id,
         thread_id,
@@ -204,39 +223,7 @@ function createMockD1(options: MockD1Options = {}) {
         category,
         payment_source,
         payment_method,
-        draft_message_id,
-        expires_at,
-      ] = bindings as [
-        string,
-        string,
-        number,
-        number,
-        "PERSONAL" | "EVENT",
-        number | null,
-        number | null,
-        "AMOUNT" | "PURPOSE" | "METHOD",
-        number | null,
-        string | null,
-        string | null,
-        "PERSONAL" | "KITTY",
-        "UPI" | "CASH" | "CARD",
-        number | null,
-        number,
-      ];
-      const row: TxDraftRecord = {
-        token,
-        chat_id,
-        thread_id,
-        actor_telegram_id,
-        scope,
-        event_id,
-        tracker_id,
-        step,
-        amount_paise,
-        purpose,
-        category: category as TxDraftRecord["category"],
-        payment_source,
-        payment_method,
+        already_paid,
         draft_message_id,
         expires_at,
       };
@@ -619,8 +606,11 @@ describe("Wayfare v3.12.1 — Self-Healing D1 Schema, Draft Recovery & Reliabili
     const { tg } = createFakeTelegram();
     const env = { DB: mock.db, OWNER_TELEGRAM_ID: "555000" } as unknown as Env;
 
+    const pinnedDashCq = makeCallback(CB.DASH_MONTH, "private");
+    pinnedDashCq.message!.message_id = sampleWorkspace.dm_dashboard_message_id!;
+
     await handleSettingsAndDashboardCallbacks({
-      cq: makeCallback(CB.DASH_MONTH, "private"),
+      cq: pinnedDashCq,
       data: CB.DASH_MONTH,
       env,
       tg,
@@ -887,7 +877,7 @@ describe("Wayfare v3.12.1 — Self-Healing D1 Schema, Draft Recovery & Reliabili
     expect(newLedger).not.toBeNull();
     const payload = (await newLedger!.json()) as { method: string; text: string };
     expect(payload.method).toBe("sendMessage");
-    expect(payload.text).toContain("📒 Long-Term Ledgers");
+    expect(payload.text).toContain("📒 Ledger Management");
   });
 
   it("removes Telegram setMyCommands API sync completely from TelegramClient", () => {

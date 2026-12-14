@@ -1,4 +1,4 @@
-// Wayfare v3.14.0 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v4.0.0 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Long-Term Ledgers + Live Event Groups
 
 import { ActionsRepo } from "./db/actions";
@@ -10,7 +10,9 @@ import { UsersRepo } from "./db/users";
 import { WorkspaceRepo } from "./db/workspace";
 import { parseExpenseString } from "./domain/parser";
 import { handleCallbackQuery } from "./handlers/callbacks";
+import { handleHubPromptTextReply } from "./handlers/callbacks/hub";
 import { handleLedgerPromptTextReply } from "./handlers/callbacks/trackers";
+import { handleTxEditPromptReply } from "./handlers/callbacks/tx-edit";
 import { handleCommand } from "./handlers/commands";
 import { handleDraftTextReply } from "./handlers/drafts";
 import { handleExpenseMessage } from "./handlers/expenses";
@@ -23,7 +25,7 @@ import { runMonthlyDigestJob } from "./jobs/monthly-digest";
 import { isOwner, verifyWebhookSecret } from "./services/security";
 import { TelegramClient } from "./services/telegram";
 import { Env } from "./types/env";
-import { TxDraftRecord } from "./types/domain";
+import { PendingActionRecord, TxDraftRecord } from "./types/domain";
 import { TelegramUpdate } from "./types/telegram";
 
 export default {
@@ -36,7 +38,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.14.0 Online", { status: 200 });
+      return new Response("Wayfare v4.0.0 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -101,6 +103,7 @@ export default {
 
       let activeMirror = null;
       let groupActiveDraft: TxDraftRecord | null = null;
+      let groupEditPrompt: PendingActionRecord | null = null;
 
       if (!inOwnerPrivateVault) {
         const mirrors = new MirrorsRepo(env.DB);
@@ -114,7 +117,7 @@ export default {
         }
 
         // Zero-write banter gate in Event Group Chats:
-        // Plain text is ignored (0 D1 writes) UNLESS this member has an active guided draft in this chat.
+        // Plain text is ignored (0 D1 writes) UNLESS this member has an active guided draft or edit prompt in this chat.
         if (activeMirror && update.message && !update.message.photo && !update.message.document) {
           if (!msgText.startsWith("/")) {
             groupActiveDraft = await new DraftsRepo(env.DB).getActiveForSlot(
@@ -122,7 +125,15 @@ export default {
               update.message.message_thread_id,
               actorId
             );
-            if (!groupActiveDraft) return new Response("OK");
+            if (!groupActiveDraft) {
+              groupEditPrompt = await new ActionsRepo(env.DB).findActivePromptForSlot(
+                String(chat.id),
+                update.message.message_thread_id,
+                actorId,
+                ["TX_EDIT_PROMPT"]
+              );
+            }
+            if (!groupActiveDraft && !groupEditPrompt) return new Response("OK");
           }
         }
       }
@@ -192,32 +203,30 @@ export default {
             );
           }
         }
-        if (inOwnerPrivateVault) {
-          const clearedPromptIds = await new ActionsRepo(env.DB).clearLedgerPromptsForSlot(
-            String(chat.id),
-            msg.message_thread_id,
-            actorId
-          );
-          if (clearedPromptIds.length > 0) {
-            ctx.waitUntil(
-              Promise.all(
-                clearedPromptIds.map((pid) =>
-                  tg
-                    .safeEditReplyMarkup({
-                      chat_id: chat.id,
-                      message_id: pid,
-                      reply_markup: { inline_keyboard: [] },
-                    })
-                    .catch(() => undefined)
-                )
+        const clearedPromptIds = await new ActionsRepo(env.DB).clearPromptsForSlot(
+          String(chat.id),
+          msg.message_thread_id,
+          actorId
+        );
+        if (clearedPromptIds.length > 0) {
+          ctx.waitUntil(
+            Promise.all(
+              clearedPromptIds.map((pid) =>
+                tg
+                  .safeEditReplyMarkup({
+                    chat_id: chat.id,
+                    message_id: pid,
+                    reply_markup: { inline_keyboard: [] },
+                  })
+                  .catch(() => undefined)
               )
-            );
-          }
+            )
+          );
         }
         return await handleCommand(msg, env, tg, ctx, ws, activeMirror);
       }
 
-      // 8. Active Guided Transaction Draft Reply (Event Group or Owner Private Vault)
+      // 8. Active Guided Transaction Draft or Member Edit Prompt Reply (Event Group)
       if (groupActiveDraft) {
         return await handleDraftTextReply({
           msg,
@@ -230,17 +239,53 @@ export default {
         });
       }
 
+      if (groupEditPrompt) {
+        return await handleTxEditPromptReply({
+          msg,
+          prompt: groupEditPrompt,
+          env,
+          tg,
+          ctx,
+          ws,
+          activeMirror,
+        });
+      }
+
       if (inOwnerPrivateVault) {
-        // 8b. Active Interactive Ledger Prompt (New Ledger or Custom Budget)
-        const ledgerPrompt = await new ActionsRepo(env.DB).findActiveLedgerPromptForSlot(
+        // 8b. Active Interactive Prompt (Ledger, Balances/IOU/Reminder Hub, or Owner TX Edit)
+        const activePrompt = await new ActionsRepo(env.DB).findActivePromptForSlot(
           String(chat.id),
           msg.message_thread_id,
           actorId
         );
-        if (ledgerPrompt) {
-          return await handleLedgerPromptTextReply({
+        if (activePrompt) {
+          if (
+            activePrompt.action_type === "LEDGER_CREATE_PROMPT" ||
+            activePrompt.action_type === "LEDGER_BUDGET_PROMPT"
+          ) {
+            return await handleLedgerPromptTextReply({
+              msg,
+              prompt: activePrompt,
+              env,
+              tg,
+              ctx,
+              ws,
+            });
+          }
+          if (activePrompt.action_type === "TX_EDIT_PROMPT") {
+            return await handleTxEditPromptReply({
+              msg,
+              prompt: activePrompt,
+              env,
+              tg,
+              ctx,
+              ws,
+              activeMirror: null,
+            });
+          }
+          return await handleHubPromptTextReply({
             msg,
-            prompt: ledgerPrompt,
+            prompt: activePrompt,
             env,
             tg,
             ctx,
@@ -299,7 +344,7 @@ export default {
       // 9. Slashless Natural Expense Parsing & Bare-Amount Guided Trigger (Zone 1 ONLY)
       return await handleExpenseMessage(msg, env, tg, ctx, ws);
     } catch (err) {
-      console.error("Wayfare v3 unhandled error:", err);
+      console.error("Wayfare v4 unhandled error:", err);
       if (update.callback_query?.id) {
         await tg
           .answerCallbackQuery(update.callback_query.id, "Something went wrong — please try again.", true)
