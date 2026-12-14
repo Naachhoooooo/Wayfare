@@ -13,7 +13,7 @@ import { RemindersRepo } from "../../db/reminders";
 import { UsersRepo } from "../../db/users";
 import { parseAddBalanceCommand, parsePocketArg } from "../../domain/balance-parser";
 import { parseLentCommand } from "../../domain/iou-parser";
-import { displayHandle, formatINR, parseRupeesToPaise } from "../../domain/money";
+import { displayHandle, formatINR, parseManualReminderText, parseRupeesToPaise } from "../../domain/money";
 import { logAuditEvent } from "../../services/audit";
 import { buildStartHomeSnapshot, refreshPinnedDashboard } from "../../services/dashboard";
 import { TelegramClient } from "../../services/telegram";
@@ -747,9 +747,7 @@ export async function handleHubPromptTextReply(params: {
     const consumed = await actions.consumePendingAction(prompt.token, msg.from!.id);
     if (!consumed) return new Response("OK");
 
-    const amtMatch = text.match(/(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?k?)/i);
-    const amountPaise = amtMatch ? parseRupeesToPaise(amtMatch[1]) : 0;
-    const title = text.replace(amtMatch ? amtMatch[0] : "", "").replace(/\s+/g, " ").trim() || "Pending Action";
+    const { title, amountPaise } = parseManualReminderText(text);
 
     const reminders = new RemindersRepo(env.DB);
     const remId = await reminders.createReminder({ kind: "MANUAL", title, amountPaise });
@@ -761,8 +759,13 @@ export async function handleHubPromptTextReply(params: {
         reply_markup: manualReminderKeyboard(remId),
         silent: false,
       });
+      await editOrSendResult(`<b>🔔 Reminder Posted</b>\n<i>Sent to your Reminders topic.</i>`);
+      return new Response("OK");
     }
-    await editOrSendResult(`<b>🔔 Reminder Posted</b>\n<i>Sent to your Reminders topic.</i>`);
+    await editOrSendResult(
+      renderManualReminderCard({ title, amountPaise }),
+      manualReminderKeyboard(remId)
+    );
     return new Response("OK");
   }
 

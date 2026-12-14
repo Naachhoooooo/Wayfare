@@ -177,6 +177,61 @@ export class IousRepo {
     return results;
   }
 
+  // Resolves a /repaid person query unambiguously: exact person_key match wins first;
+  // otherwise prefix match succeeds only when all matching open IOUs belong to one person_key.
+  async resolveOpenPersonForRepayment(personQuery: string): Promise<
+    | { status: "MATCH"; personKey: string; personLabel: string; ious: PersonalIouRecord[] }
+    | { status: "AMBIGUOUS"; candidates: string[] }
+    | { status: "NONE" }
+  > {
+    await this.ensureSchema();
+    const key = normalizePersonKey(personQuery);
+    if (!key) return { status: "NONE" };
+
+    const exact = await this.listOpenByPersonKey(key);
+    if (exact.length > 0) {
+      return {
+        status: "MATCH",
+        personKey: exact[0].person_key,
+        personLabel: exact[0].person_label,
+        ious: exact,
+      };
+    }
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
+         FROM personal_ious
+         WHERE status = 'OPEN' AND person_key LIKE ?
+         ORDER BY created_at ASC, id ASC`
+      )
+      .bind(`${key}%`)
+      .all<PersonalIouRecord>();
+
+    if (results.length === 0) return { status: "NONE" };
+
+    const distinctPeople = new Map<string, string>();
+    for (const row of results) {
+      if (!distinctPeople.has(row.person_key)) {
+        distinctPeople.set(row.person_key, row.person_label);
+      }
+    }
+
+    if (distinctPeople.size > 1) {
+      return {
+        status: "AMBIGUOUS",
+        candidates: [...distinctPeople.values()].sort((a, b) => a.localeCompare(b)),
+      };
+    }
+
+    return {
+      status: "MATCH",
+      personKey: results[0].person_key,
+      personLabel: results[0].person_label,
+      ious: results,
+    };
+  }
+
   async getEligiblePeriodicIous(cadenceHours: number, limit = 5): Promise<PersonalIouRecord[]> {
     if (cadenceHours <= 0) return [];
     await this.ensureSchema();
@@ -306,18 +361,41 @@ export class IousRepo {
     return { ...current, payment_method: next };
   }
 
-  async markSettled(id: string): Promise<PersonalIouRecord | null> {
+  async markSettledWithSnapshot(id: string): Promise<{
+    settled: PersonalIouRecord;
+    appliedPaise: number;
+    snapshot: IouRepaymentSnapshot;
+  } | null> {
     await this.ensureSchema();
+    const before = await this.getById(id);
+    if (!before || before.status !== "OPEN") return null;
+
+    const snapshot: IouRepaymentSnapshot = {
+      id: before.id,
+      paid_paise: before.paid_paise,
+      status: before.status,
+      settled_at: before.settled_at,
+    };
+    const appliedPaise = iouRemainingPaise(before);
+
     const res = await this.db
       .prepare(
         `UPDATE personal_ious
          SET paid_paise = amount_paise, status = 'SETTLED', settled_at = CURRENT_TIMESTAMP
          WHERE id = ? AND status = 'OPEN'`
       )
-      .bind(id.toUpperCase())
+      .bind(before.id)
       .run();
     if ((res.meta.changes ?? 0) === 0) return null;
-    return this.getById(id);
+
+    const settled = await this.getById(before.id);
+    if (!settled) return null;
+    return { settled, appliedPaise, snapshot };
+  }
+
+  async markSettled(id: string): Promise<PersonalIouRecord | null> {
+    const res = await this.markSettledWithSnapshot(id);
+    return res ? res.settled : null;
   }
 
   async undoSettled(id: string): Promise<PersonalIouRecord | null> {
@@ -392,7 +470,7 @@ export class IousRepo {
     return updated ? { updated, appliedPaise: applied, snapshots: [snapshot] } : null;
   }
 
-  // Applies a partial or full repayment FIFO across a person's oldest open IOUs.
+  // Applies a partial or full repayment FIFO across a single resolved person's oldest open IOUs.
   async applyRepaymentByPerson(
     personQuery: string,
     repaymentPaise: number
@@ -406,21 +484,12 @@ export class IousRepo {
     snapshots: IouRepaymentSnapshot[];
   } | null> {
     await this.ensureSchema();
-    const key = normalizePersonKey(personQuery);
-    if (!key || repaymentPaise <= 0) return null;
+    if (repaymentPaise <= 0) return null;
 
-    const { results } = await this.db
-      .prepare(
-        `SELECT id, person_key, person_label, amount_paise, paid_paise, payment_method, note, lent_date, status, settled_at, created_at
-         FROM personal_ious
-         WHERE status = 'OPEN' AND (person_key = ? OR person_key LIKE ?)
-         ORDER BY created_at ASC, id ASC`
-      )
-      .bind(key, `${key}%`)
-      .all<PersonalIouRecord>();
+    const resolved = await this.resolveOpenPersonForRepayment(personQuery);
+    if (resolved.status !== "MATCH" || resolved.ious.length === 0) return null;
 
-    if (results.length === 0) return null;
-
+    const results = resolved.ious;
     let leftToApply = repaymentPaise;
     let totalApplied = 0;
     let settledCount = 0;
@@ -469,11 +538,11 @@ export class IousRepo {
     if (stmts.length === 0) return null;
     await this.db.batch(stmts);
 
-    const remainingList = await this.listOpen(results[0].person_key);
+    const remainingList = await this.listOpenByPersonKey(resolved.personKey);
     const remainingForPersonPaise = remainingList.reduce((acc, item) => acc + iouRemainingPaise(item), 0);
 
     return {
-      personLabel: results[0].person_label,
+      personLabel: resolved.personLabel,
       appliedPaise: totalApplied,
       settledCount,
       updatedIds,

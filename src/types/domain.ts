@@ -20,6 +20,8 @@ export type PendingActionType =
   | "UNDO_BUDGET"
   | "LEDGER_CREATE_PROMPT"
   | "LEDGER_BUDGET_PROMPT"
+  | "LEDGER_ENTRY_PROMPT"
+  | "LEDGER_IMPORT_CONFIRM"
   | "BAL_PROMPT"
   | "IOU_LENT_PROMPT"
   | "REM_MANUAL_PROMPT"
@@ -79,6 +81,10 @@ export interface WorkspaceConfig {
 }
 
 export type TrackerStatus = "ACTIVE" | "ARCHIVED";
+export type LedgerEntryKind = "EXPENSE" | "DEPOSIT" | "NOTE";
+export type LedgerExpenseStatus = "PENDING" | "CLEARED";
+export type LedgerEntryStatus = LedgerExpenseStatus | "DEPOSIT" | "NOTE";
+export type LedgerEntryFilter = "ALL" | "PENDING" | "CLEARED" | "DEPOSIT";
 
 export interface PersonalTrackerRecord {
   id: number;
@@ -101,6 +107,8 @@ export interface TrackerEntryRecord {
   amount_paise: number;
   payment_method: string;
   has_receipt: boolean;
+  kind?: LedgerEntryKind;
+  ledger_status?: LedgerEntryStatus;
 }
 
 export interface TrackerSummary {
@@ -111,12 +119,24 @@ export interface TrackerSummary {
   firstDate: string | null;
   lastDate: string | null;
   recentEntries: TrackerEntryRecord[];
+  clearedPaise?: number;
+  clearedCount?: number;
+  pendingPaise?: number;
+  pendingCount?: number;
+  depositedPaise?: number;
+  depositCount?: number;
+  noteCount?: number;
+  netBalancePaise?: number;
+  pendingVsDepositPaise?: number;
 }
 
 export type TrackerOverviewItem = PersonalTrackerRecord & {
   total_paise: number;
   entry_count: number;
   last_entry_date: string | null;
+  deposited_paise?: number;
+  pending_paise?: number;
+  cleared_paise?: number;
 };
 
 export interface TrackerHistoryPage {
@@ -126,6 +146,10 @@ export interface TrackerHistoryPage {
   totalPaise: number;
   page: number;
   totalPages: number;
+  filter?: LedgerEntryFilter;
+  depositedPaise?: number;
+  clearedPaise?: number;
+  pendingPaise?: number;
 }
 
 export interface UserRecord {

@@ -154,7 +154,7 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
         });
       }
 
-      const remainingForPerson = (await ious.listOpen(existing.person_key)).reduce(
+      const remainingForPerson = (await ious.listOpenByPersonKey(existing.person_key)).reduce(
         (sum, item) => sum + iouRemainingPaise(item),
         0
       );
@@ -206,18 +206,26 @@ export async function handleIouCommands(c: OwnerCommandContext): Promise<Respons
     }
 
     if (parsed.personQuery) {
-      const openForPerson = await ious.listOpen(parsed.personQuery);
-      if (openForPerson.length === 0) {
+      const resolved = await ious.resolveOpenPersonForRepayment(parsed.personQuery);
+      if (resolved.status === "NONE") {
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,
           message_thread_id: threadId,
           text: `No open IOUs found for <code>${escapeHTML(parsed.personQuery)}</code>.`,
         });
       }
+      if (resolved.status === "AMBIGUOUS") {
+        const names = resolved.candidates.map((c) => `<b>${escapeHTML(c)}</b>`).join(", ");
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: `Multiple open IOUs matched <code>${escapeHTML(parsed.personQuery)}</code>: ${names}.\n\n<i>Please specify the full name or use an IOU ID.</i>`,
+        });
+      }
 
-      const totalOpen = openForPerson.reduce((sum, item) => sum + iouRemainingPaise(item), 0);
+      const totalOpen = resolved.ious.reduce((sum, item) => sum + iouRemainingPaise(item), 0);
       const repayPaise = parsed.fullClear ? totalOpen : (parsed.amountPaise ?? 0);
-      const res = await ious.applyRepaymentByPerson(parsed.personQuery, repayPaise);
+      const res = await ious.applyRepaymentByPerson(resolved.personKey, repayPaise);
       if (!res) {
         return TelegramClient.webhookResponse("sendMessage", {
           chat_id: msg.chat.id,

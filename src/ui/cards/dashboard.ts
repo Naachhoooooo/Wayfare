@@ -3,7 +3,7 @@ import { BalanceCreditRecord, EventRecord } from "../../types/domain";
 import {
   escapeHTML,
   formatINRCompact,
-  formatISTTimeOnly,
+  formatTelegramUpdatedTime,
   formatYearMonthLong,
   formatYearMonthShort,
   progressBar,
@@ -171,7 +171,7 @@ export function renderMonthlyDashboardCard(params: {
   const pocketHint = effectiveBudget === 0 ? ` · Set /balances` : "";
   lines.push(
     ``,
-    `<i>${daysLeft}d left · ${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"} · Updated ${escapeHTML(formatISTTimeOnly())}${pocketHint}</i>`
+    `<i>${daysLeft}d left · ${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"} · Updated ${formatTelegramUpdatedTime()}${pocketHint}</i>`
   );
   return lines.join("\n");
 }

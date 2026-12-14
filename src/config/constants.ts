@@ -70,6 +70,8 @@ export const SOUNDED_AUDIT_ACTIONS = new Set<string>([
   "TX_EDIT_REJECT",
   "TRACKER_DETACH",
   "TRACKER_DELETE",
+  "TRACKER_IMPORT",
+  "TRACKER_ENTRY_DEL",
 ]);
 
 // All callback_data prefixes strictly <= 64 bytes when combined with 8-char IDs
@@ -248,7 +250,15 @@ export const CB = {
   TRK_DEL_CONFIRM: "tk:xc:",   // tk:xc:<trackerId> (Confirm permanent delete)
   TRK_DEL_KEEP: "tk:xk:",      // tk:xk:<trackerId> (Delete ledger, keep entries as Personal)
   TRK_DEL_ALL: "tk:xa:",       // tk:xa:<trackerId> (Delete ledger and archive its entries)
-  TRK_PROMPT_CANCEL: "tk:px:", // tk:px:<token> (Cancel active create/budget prompt)
+  TRK_PROMPT_CANCEL: "tk:px:", // tk:px:<token> (Cancel active create/budget/entry prompt)
+  TRK_ADD_EXP: "tk:ae:",       // tk:ae:<trackerId> (Prompt to add expense(s) to ledger)
+  TRK_ADD_DEP: "tk:ad:",       // tk:ad:<trackerId> (Prompt to add deposit to ledger)
+  TRK_ADD_NOTE: "tk:an:",      // tk:an:<trackerId> (Prompt to add milestone note or paste multi-line)
+  TRK_ENTRY_VIEW: "tk:ev:",    // tk:ev:<trackerId>:<entryId>:<page>:<filter> (Inspect individual entry)
+  TRK_ENTRY_TOGGLE: "tk:et:",  // tk:et:<trackerId>:<txId>:<page>:<filter> (Toggle Pending <-> Cleared)
+  TRK_ENTRY_DEL: "tk:ed:",     // tk:ed:<trackerId>:<entryId>:<page>:<filter> (Soft-delete entry)
+  TRK_IMPORT_OK: "tk:io:",     // tk:io:<token> (Confirm multi-line ledger batch import)
+  TRK_IMPORT_NO: "tk:ix:",     // tk:ix:<token> (Cancel multi-line ledger batch import)
 
   // Interactive 3-Step Transaction Wizard (Amount -> Purpose -> Payment Method)
   REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> | rc:go:T:<trackerId>
@@ -262,5 +272,5 @@ export const CB = {
   DFT_TRK_BACK: "df:lb:",      // df:lb:DFT-XXXXXXXX (Return from Step 3 Ledger picker)
 } as const;
 
-export const LEDGER_HISTORY_PAGE_SIZE = 8;
+export const LEDGER_HISTORY_PAGE_SIZE = 6;
 export const LEDGER_PROMPT_TTL_SECONDS = 600;

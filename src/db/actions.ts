@@ -114,6 +114,7 @@ export class ActionsRepo {
     types: readonly PendingActionType[] = [
       "LEDGER_CREATE_PROMPT",
       "LEDGER_BUDGET_PROMPT",
+      "LEDGER_ENTRY_PROMPT",
       "BAL_PROMPT",
       "IOU_LENT_PROMPT",
       "REM_MANUAL_PROMPT",
@@ -158,6 +159,7 @@ export class ActionsRepo {
     types: readonly PendingActionType[] = [
       "LEDGER_CREATE_PROMPT",
       "LEDGER_BUDGET_PROMPT",
+      "LEDGER_ENTRY_PROMPT",
       "BAL_PROMPT",
       "IOU_LENT_PROMPT",
       "REM_MANUAL_PROMPT",
@@ -208,6 +210,7 @@ export class ActionsRepo {
     return this.findActivePromptForSlot(chatId, threadId, actorTelegramId, [
       "LEDGER_CREATE_PROMPT",
       "LEDGER_BUDGET_PROMPT",
+      "LEDGER_ENTRY_PROMPT",
     ]);
   }
 
@@ -219,6 +222,7 @@ export class ActionsRepo {
     return this.clearPromptsForSlot(chatId, threadId, actorTelegramId, [
       "LEDGER_CREATE_PROMPT",
       "LEDGER_BUDGET_PROMPT",
+      "LEDGER_ENTRY_PROMPT",
     ]);
   }
 }

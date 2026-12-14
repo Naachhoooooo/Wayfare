@@ -124,7 +124,14 @@ export async function handlePoolAndBudgetCommands(c: OwnerCommandContext): Promi
         amountPaise = secondAmt;
       } else if (firstAmt > 0) {
         const found = await events.findParticipantByAliasOrName(evt.id, filteredArgs[1]);
-        if (found) depositor = found;
+        if (!found) {
+          return TelegramClient.webhookResponse("sendMessage", {
+            chat_id: msg.chat.id,
+            message_thread_id: threadId,
+            text: `Member <code>${escapeHTML(filteredArgs[1])}</code> not found. Add them first with <code>/member add ${escapeHTML(filteredArgs[1])}</code>.`,
+          });
+        }
+        depositor = found;
         amountPaise = firstAmt;
       }
     }

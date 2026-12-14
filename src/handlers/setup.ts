@@ -1,4 +1,4 @@
-// Wayfare v3.12 — Built-In Swiss Minimalist Webhook Setup Console (/setup)
+// Wayfare v4.2.0 — Built-In Swiss Minimalist Webhook Setup Console (/setup)
 // Zero external dependencies, strict CSP with per-request nonce, constant-time secret verification,
 // and safe textContent-only browser updates.
 
@@ -370,7 +370,7 @@ function renderSetupPageResponse(request: Request, env: Env): Response {
   <header class="topbar">
     <div class="topbar-inner">
       <span class="brand">Wayfare</span>
-      <span class="meta">Webhook Setup · v3.12</span>
+      <span class="meta">Webhook Setup · v4.2.0</span>
     </div>
   </header>
 

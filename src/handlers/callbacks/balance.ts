@@ -115,7 +115,7 @@ export async function handleBalanceCallbacks(params: {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: `${msg.text || `Restored ${creditId}`}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
+        text: `${escapeHTML(msg.text || `Restored ${creditId}`)}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
         reply_markup: { inline_keyboard: [] },
       });
       await tg.answerCallbackQuery(cq.id, "Balance credit restored");

@@ -1,6 +1,6 @@
 import { formatINR } from "../../domain/money";
 import { KittyMethod, PoolSummary } from "../../types/domain";
-import { escapeHTML, formatINRCompact, formatISTTimeOnly, progressBar, swissTable } from "../html";
+import { escapeHTML, formatINRCompact, formatTelegramUpdatedTime, progressBar, swissTable } from "../html";
 import { pluralize } from "./helpers";
 
 export function renderDepositCard(params: {
@@ -206,6 +206,6 @@ export function renderPoolStatusCard(summary: PoolSummary): string {
     lines.push(``, `Pool Used: <code>${progressBar(poolRatio)}</code> <b>${poolPct}</b>`);
   }
 
-  lines.push(``, `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`);
+  lines.push(``, `<i>Updated ${formatTelegramUpdatedTime()}</i>`);
   return lines.join("\n");
 }

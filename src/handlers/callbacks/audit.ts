@@ -165,12 +165,16 @@ export async function handleAuditCallbacks(params: {
   if (code === "BAL") {
     const voided = await balance.voidCredit(ref);
     if (!voided) {
+      const existing = await balance.getById(ref);
       await tg.safeEditReplyMarkup({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        reply_markup: auditRestoreKeyboard("BAL", ref),
+        reply_markup:
+          existing && existing.is_active === 0
+            ? auditRestoreKeyboard("BAL", existing.id)
+            : { inline_keyboard: [] },
       });
-      await tg.answerCallbackQuery(cq.id, "Already undone.");
+      await tg.answerCallbackQuery(cq.id, existing ? "Already undone." : "Record unavailable.");
       return true;
     }
 
@@ -203,12 +207,23 @@ export async function handleAuditCallbacks(params: {
   if (code === "IOU") {
     const voided = await ious.voidIou(ref);
     if (!voided) {
+      const existing = await ious.getById(ref);
       await tg.safeEditReplyMarkup({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        reply_markup: auditRestoreKeyboard("IOU", ref),
+        reply_markup:
+          existing && existing.status === "VOID"
+            ? auditRestoreKeyboard("IOU", existing.id)
+            : { inline_keyboard: [] },
       });
-      await tg.answerCallbackQuery(cq.id, "Already undone or settled.");
+      await tg.answerCallbackQuery(
+        cq.id,
+        existing?.status === "SETTLED"
+          ? "IOU already settled."
+          : existing
+            ? "Already undone."
+            : "Record unavailable."
+      );
       return true;
     }
 
@@ -645,6 +660,43 @@ export async function handleAuditCallbacks(params: {
             Promise.all([
               refreshPinnedDashboard(env, tg, ws),
               prevThreadId ? refreshTrackerPinnedDashboard(env, tg, ws, trackerId) : Promise.resolve(),
+            ])
+          );
+        }
+      } else if (kind === "TRACKER_IMPORT") {
+        const trackerId = Number(payload.trackerId);
+        const txIds = Array.isArray(payload.txIds) ? (payload.txIds as string[]) : [];
+        const itemIds = Array.isArray(payload.itemIds) ? (payload.itemIds as string[]) : [];
+        await trackers.undoBatchImport(txIds, itemIds);
+        ctx.waitUntil(
+          Promise.all([
+            refreshPinnedDashboard(env, tg, ws),
+            Number.isInteger(trackerId)
+              ? refreshTrackerPinnedDashboard(env, tg, ws, trackerId)
+              : Promise.resolve(),
+          ])
+        );
+      } else if (kind === "TRACKER_ENTRY_STATUS") {
+        const trackerId = Number(payload.trackerId);
+        const txId = String(payload.txId || "");
+        const prevStatus = payload.prevStatus === "CLEARED" ? "CLEARED" : "PENDING";
+        if (txId) {
+          await trackers.setExpenseStatus(txId, prevStatus);
+          ctx.waitUntil(
+            Number.isInteger(trackerId)
+              ? refreshTrackerPinnedDashboard(env, tg, ws, trackerId)
+              : Promise.resolve()
+          );
+        }
+      } else if (kind === "TRACKER_ENTRY_DEL") {
+        const trackerId = Number(payload.trackerId);
+        const entryId = String(payload.entryId || "");
+        if (Number.isInteger(trackerId) && entryId) {
+          await trackers.setLedgerEntryActive(trackerId, entryId, true);
+          ctx.waitUntil(
+            Promise.all([
+              refreshPinnedDashboard(env, tg, ws),
+              refreshTrackerPinnedDashboard(env, tg, ws, trackerId),
             ])
           );
         }

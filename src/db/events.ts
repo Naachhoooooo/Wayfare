@@ -429,6 +429,9 @@ export class EventsRepo {
           .prepare("UPDATE settlements SET to_participant_id = ? WHERE event_id = ? AND status = 'SETTLED' AND to_participant_id = ?")
           .bind(existingTarget.id, eventId, source.id),
         this.db
+          .prepare("UPDATE events SET custodian_participant_id = ? WHERE id = ? AND custodian_participant_id = ?")
+          .bind(existingTarget.id, eventId, source.id),
+        this.db
           .prepare("UPDATE event_participants SET is_active = 0 WHERE id = ?")
           .bind(source.id),
         this.db

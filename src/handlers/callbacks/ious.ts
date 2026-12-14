@@ -262,14 +262,28 @@ export async function handleIouCallbacks(params: {
     return true;
   }
 
-  // Mark IOU fully repaid
+  // Mark IOU fully repaid (snapshot-preserving Undo protects prior partial repayments)
   if (data.startsWith(CB.IOU_PAID)) {
     const { id, page } = parseIdAndPage(data.slice(CB.IOU_PAID.length));
-    const settled = await ious.markSettled(id);
-    if (!settled) {
+    const res = await ious.markSettledWithSnapshot(id);
+    if (!res) {
       await tg.answerCallbackQuery(cq.id, "Already repaid or removed.");
       return true;
     }
+    const { settled, appliedPaise, snapshot } = res;
+    const actions = new ActionsRepo(env.DB);
+    const undoToken = await actions.stagePendingAction({
+      actionType: "UNDO_IOU_REPAY",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        personLabel: settled.person_label,
+        appliedPaise,
+        snapshots: [snapshot],
+        restoreCard: true,
+        page,
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
     const summary = await ious.getTotalOpenSummary();
     if (msg) {
       await tg.safeEditMessageText({
@@ -280,7 +294,7 @@ export async function handleIouCallbacks(params: {
           openRemainingCount: summary.openCount,
           totalRemainingPaise: summary.totalRemainingPaise,
         }),
-        reply_markup: iouClearedKeyboard(settled.id, page),
+        reply_markup: iouClearedKeyboard(settled.id, page, undoToken),
       });
     }
     const reminders = new RemindersRepo(env.DB);
@@ -297,8 +311,8 @@ export async function handleIouCallbacks(params: {
           actorLabel,
           refType: "IOU",
           refId: settled.id,
-          details: `${settled.person_label} repaid ${formatINR(settled.amount_paise)} (${settled.note})`,
-          undoAction: { code: "IR", ref: settled.id },
+          details: `${settled.person_label} repaid ${formatINR(appliedPaise)} (${settled.note})`,
+          undoAction: { code: "ACT", ref: undoToken },
         }),
       ])
     );
@@ -306,7 +320,7 @@ export async function handleIouCallbacks(params: {
     return true;
   }
 
-  // Undo repaid confirmation -> reopen IOU
+  // Undo repaid confirmation -> reopen IOU (legacy cards without snapshot token)
   if (data.startsWith(CB.IOU_UNPAID)) {
     const { id, page } = parseIdAndPage(data.slice(CB.IOU_UNPAID.length));
     const reopened = await ious.undoSettled(id);
@@ -330,7 +344,7 @@ export async function handleIouCallbacks(params: {
     return true;
   }
 
-  // Atomic Undo for /repaid partial or FIFO batch repayments
+  // Atomic Undo for /repaid partial, single-item, or FIFO batch repayments
   if (data.startsWith(CB.IOU_REPAY_UNDO)) {
     const token = data.slice(CB.IOU_REPAY_UNDO.length);
     const actions = new ActionsRepo(env.DB);
@@ -351,21 +365,42 @@ export async function handleIouCallbacks(params: {
       personLabel: string;
       appliedPaise: number;
       snapshots: IouRepaymentSnapshot[];
+      restoreCard?: boolean;
+      page?: number;
     };
     const restoredCount = await ious.restoreRepaymentSnapshots(payload.snapshots);
     if (msg) {
-      await tg.safeEditMessageText({
-        chat_id: msg.chat.id,
-        message_id: msg.message_id,
-        text: renderIouRepaymentUndoneCard({
-          personLabel: payload.personLabel,
-          revertedPaise: payload.appliedPaise,
-          restoredCount: Math.max(1, restoredCount),
-        }),
-        reply_markup: {
-          inline_keyboard: [[{ text: "View Owed to You", callback_data: CB.DASH_OWED }]],
-        },
-      });
+      const singleRestored =
+        payload.restoreCard && payload.snapshots.length === 1
+          ? await ious.getById(payload.snapshots[0].id)
+          : null;
+      if (singleRestored && singleRestored.status === "OPEN") {
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text:
+            payload.page !== undefined
+              ? renderIndividualIouCard(singleRestored)
+              : renderIouRecordedCard(singleRestored),
+          reply_markup:
+            payload.page !== undefined
+              ? individualIouKeyboard(singleRestored, payload.page)
+              : iouRecordedKeyboard(singleRestored),
+        });
+      } else {
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: renderIouRepaymentUndoneCard({
+            personLabel: payload.personLabel,
+            revertedPaise: payload.appliedPaise,
+            restoredCount: Math.max(1, restoredCount),
+          }),
+          reply_markup: {
+            inline_keyboard: [[{ text: "View Owed to You", callback_data: CB.DASH_OWED }]],
+          },
+        });
+      }
     }
     ctx.waitUntil(
       Promise.all([

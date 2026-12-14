@@ -49,16 +49,28 @@ export class BalanceRepo {
     await this.ensureSchema();
     const id = generateShortId("BAL");
     const note = params.note.trim() || "Balance Top-up";
+    const curr = await this.budgets.getMonthlyBudget(params.yearMonth);
+    const initialPocket = Math.max(0, curr.pocket_paise + params.amountPaise);
 
-    await this.db
-      .prepare(
-        `INSERT INTO balance_credits (id, year_month, amount_paise, payment_method, note, credit_date, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, 1)`
-      )
-      .bind(id, params.yearMonth, params.amountPaise, params.paymentMethod, note, params.creditDate)
-      .run();
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO balance_credits (id, year_month, amount_paise, payment_method, note, credit_date, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`
+        )
+        .bind(id, params.yearMonth, params.amountPaise, params.paymentMethod, note, params.creditDate),
+      this.db
+        .prepare(
+          `INSERT INTO monthly_budgets (year_month, pocket_paise, spend_cap_paise, updated_at)
+           VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+           ON CONFLICT(year_month) DO UPDATE SET
+             pocket_paise = MAX(0, monthly_budgets.pocket_paise + ?),
+             updated_at = CURRENT_TIMESTAMP`
+        )
+        .bind(params.yearMonth, initialPocket, curr.spend_cap_paise, params.amountPaise),
+    ]);
 
-    const monthly = await this.budgets.adjustPocket(params.yearMonth, params.amountPaise);
+    const monthly = await this.budgets.getMonthlyBudget(params.yearMonth);
 
     const credit: BalanceCreditRecord = {
       id,
@@ -117,13 +129,31 @@ export class BalanceRepo {
     const current = await this.getById(id);
     if (!current || current.is_active !== 1) return null;
 
-    const res = await this.db
-      .prepare("UPDATE balance_credits SET is_active = 0 WHERE id = ? AND is_active = 1")
-      .bind(current.id)
+    const curr = await this.budgets.getMonthlyBudget(current.year_month);
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO monthly_budgets (year_month, pocket_paise, spend_cap_paise, updated_at)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)`
+      )
+      .bind(current.year_month, curr.pocket_paise, curr.spend_cap_paise)
       .run();
-    if ((res.meta.changes ?? 0) === 0) return null;
 
-    const monthly = await this.budgets.adjustPocket(current.year_month, -current.amount_paise);
+    const [updRes] = await this.db.batch([
+      this.db
+        .prepare("UPDATE balance_credits SET is_active = 0 WHERE id = ? AND is_active = 1")
+        .bind(current.id),
+      this.db
+        .prepare(
+          `UPDATE monthly_budgets
+           SET pocket_paise = MAX(0, pocket_paise - ?),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE year_month = ? AND changes() > 0`
+        )
+        .bind(current.amount_paise, current.year_month),
+    ]);
+    if ((updRes.meta.changes ?? 0) === 0) return null;
+
+    const monthly = await this.budgets.getMonthlyBudget(current.year_month);
     return { credit: { ...current, is_active: 0 }, monthly };
   }
 
@@ -132,13 +162,31 @@ export class BalanceRepo {
     const current = await this.getById(id);
     if (!current || current.is_active !== 0) return null;
 
-    const res = await this.db
-      .prepare("UPDATE balance_credits SET is_active = 1 WHERE id = ? AND is_active = 0")
-      .bind(current.id)
+    const curr = await this.budgets.getMonthlyBudget(current.year_month);
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO monthly_budgets (year_month, pocket_paise, spend_cap_paise, updated_at)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)`
+      )
+      .bind(current.year_month, curr.pocket_paise, curr.spend_cap_paise)
       .run();
-    if ((res.meta.changes ?? 0) === 0) return null;
 
-    const monthly = await this.budgets.adjustPocket(current.year_month, current.amount_paise);
+    const [updRes] = await this.db.batch([
+      this.db
+        .prepare("UPDATE balance_credits SET is_active = 1 WHERE id = ? AND is_active = 0")
+        .bind(current.id),
+      this.db
+        .prepare(
+          `UPDATE monthly_budgets
+           SET pocket_paise = MAX(0, pocket_paise + ?),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE year_month = ? AND changes() > 0`
+        )
+        .bind(current.amount_paise, current.year_month),
+    ]);
+    if ((updRes.meta.changes ?? 0) === 0) return null;
+
+    const monthly = await this.budgets.getMonthlyBudget(current.year_month);
     return { credit: { ...current, is_active: 1 }, monthly };
   }
 

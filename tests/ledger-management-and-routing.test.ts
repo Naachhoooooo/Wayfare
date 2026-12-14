@@ -193,7 +193,39 @@ function createLedgerMockD1() {
       return { changes: 0 };
     }
 
-    // personal_trackers queries
+    // personal_trackers queries (v4.2.0 batched & unified)
+    if (/^SELECT \* FROM personal_trackers WHERE status = \?/i.test(sql)) {
+      const status = String(bindings[0]) as "ACTIVE" | "ARCHIVED";
+      const list = [...trackers.values()].filter((t) => t.status === status);
+      return { rows: list.map((t) => ({ ...t })) as unknown as Record<string, unknown>[] };
+    }
+
+    if (/^SELECT tracker_id, COALESCE\(SUM\(amount_paise\), 0\) AS total_paise/i.test(sql)) {
+      const grouped = new Map<number, { total_paise: number; cleared_paise: number; pending_paise: number; entry_count: number; last_date: string | null }>();
+      for (const tx of transactions.values()) {
+        if (tx.tracker_id === null || tx.is_active !== 1) continue;
+        const cur = grouped.get(tx.tracker_id) ?? {
+          total_paise: 0,
+          cleared_paise: 0,
+          pending_paise: 0,
+          entry_count: 0,
+          last_date: null,
+        };
+        cur.total_paise += tx.amount_paise;
+        cur.pending_paise += tx.amount_paise;
+        cur.entry_count += 1;
+        if (!cur.last_date || tx.expense_date > cur.last_date) cur.last_date = tx.expense_date;
+        grouped.set(tx.tracker_id, cur);
+      }
+      return {
+        rows: [...grouped.entries()].map(([tracker_id, agg]) => ({ tracker_id, ...agg })),
+      };
+    }
+
+    if (/^SELECT tracker_id, COALESCE\(SUM\(CASE WHEN kind = 'DEPOSIT'/i.test(sql)) {
+      return { rows: [] };
+    }
+
     if (/^SELECT pt\.\*,.*FROM personal_trackers pt LEFT JOIN transactions/i.test(sql)) {
       const status = String(bindings[0]) as "ACTIVE" | "ARCHIVED";
       return { rows: trackerOverviewRows(status) as unknown as Record<string, unknown>[] };
@@ -212,11 +244,15 @@ function createLedgerMockD1() {
       return { rows: [{ ...row }] };
     }
 
-    if (/^SELECT \* FROM personal_trackers WHERE LOWER\(tag\) = LOWER\(\?\)/i.test(sql)) {
-      const tag = String(bindings[0]).toLowerCase();
+    if (/^SELECT \* FROM personal_trackers WHERE \(LOWER\(tag\) = \?/i.test(sql)) {
+      const withHash = String(bindings[0]).toLowerCase();
+      const normTag = String(bindings[1]).toLowerCase();
+      const plain = String(bindings[2]).toLowerCase();
       const row = [...trackers.values()].find(
         (t) =>
-          t.tag.toLowerCase() === tag &&
+          (t.tag.toLowerCase() === withHash ||
+            t.tag.toLowerCase() === normTag ||
+            t.name.toLowerCase() === plain) &&
           (!sql.includes("status = 'ACTIVE'") || t.status === "ACTIVE")
       );
       return { rows: row ? [{ ...row }] : [] };
@@ -254,25 +290,69 @@ function createLedgerMockD1() {
       return { changes: row ? 1 : 0 };
     }
 
-    if (/^UPDATE personal_trackers SET include_in_monthly = \?/i.test(sql)) {
-      const [inc, id] = bindings as [number, number];
+    if (/^UPDATE personal_trackers SET include_in_monthly =/i.test(sql)) {
+      const id = Number(bindings[bindings.length - 1]);
       const row = trackers.get(id);
-      if (row) row.include_in_monthly = inc;
+      if (row) {
+        row.include_in_monthly = bindings.length === 2 ? Number(bindings[0]) : row.include_in_monthly === 1 ? 0 : 1;
+      }
       return { changes: row ? 1 : 0 };
     }
 
-    // Tracker summary & history queries
-    if (/^SELECT COALESCE\(SUM\(amount_paise\), 0\) AS total_paise, COUNT\(\*\) AS entry_count, MIN\(expense_date\)/i.test(sql)) {
+    // Unified CTE history queries (v4.2.0)
+    if (/^WITH unified AS \(/i.test(sql)) {
+      const trackerId = Number(bindings[0]);
+      const txs = [...transactions.values()]
+        .filter((tx) => tx.tracker_id === trackerId && tx.is_active === 1)
+        .sort((a, b) => (a.expense_date < b.expense_date ? 1 : -1));
+      if (sql.includes("AS filtered_count")) {
+        const total = txs.reduce((a, b) => a + b.amount_paise, 0);
+        return {
+          rows: [
+            {
+              filtered_count: txs.length,
+              total_paise: total,
+              cleared_paise: 0,
+              pending_paise: total,
+              deposited_paise: 0,
+            },
+          ],
+        };
+      }
+      const limit = Number(bindings[2] ?? 6);
+      const offset = Number(bindings[3] ?? 0);
+      return {
+        rows: txs.slice(offset, offset + limit).map((tx) => ({
+          id: tx.id,
+          entry_date: tx.expense_date,
+          category: tx.category,
+          description: tx.description,
+          amount_paise: tx.amount_paise,
+          payment_method: tx.payment_method,
+          has_receipt: tx.receipt_file_id ? 1 : 0,
+          kind: "EXPENSE",
+          ledger_status: "PENDING",
+        })),
+      };
+    }
+
+    // Tracker summary queries (v4.2.0)
+    if (/^SELECT COALESCE\(SUM\(amount_paise\), 0\) AS total_paise,.*AS tx_count/i.test(sql)) {
       const trackerId = Number(bindings[0]);
       const txs = [...transactions.values()].filter(
-        (tx) => tx.tracker_id === trackerId && tx.is_active === 1 && tx.approval_status === "APPROVED"
+        (tx) => tx.tracker_id === trackerId && tx.is_active === 1
       );
       const dates = txs.map((t) => t.expense_date).sort();
+      const total = txs.reduce((a, b) => a + b.amount_paise, 0);
       return {
         rows: [
           {
-            total_paise: txs.reduce((a, b) => a + b.amount_paise, 0),
-            entry_count: txs.length,
+            total_paise: total,
+            cleared_paise: 0,
+            cleared_count: 0,
+            pending_paise: total,
+            pending_count: txs.length,
+            tx_count: txs.length,
             first_date: dates[0] ?? null,
             last_date: dates[dates.length - 1] ?? null,
           },
@@ -280,16 +360,15 @@ function createLedgerMockD1() {
       };
     }
 
-    if (/^SELECT COALESCE\(SUM\(amount_paise\), 0\) AS total_paise, COUNT\(\*\) AS entry_count FROM transactions WHERE tracker_id = \?/i.test(sql)) {
-      const trackerId = Number(bindings[0]);
-      const txs = [...transactions.values()].filter(
-        (tx) => tx.tracker_id === trackerId && tx.is_active === 1 && tx.approval_status === "APPROVED"
-      );
+    if (/^SELECT COALESCE\(SUM\(CASE WHEN kind = 'DEPOSIT'/i.test(sql)) {
       return {
         rows: [
           {
-            total_paise: txs.reduce((a, b) => a + b.amount_paise, 0),
-            entry_count: txs.length,
+            deposited_paise: 0,
+            deposit_count: 0,
+            note_count: 0,
+            first_date: null,
+            last_date: null,
           },
         ],
       };
@@ -301,27 +380,31 @@ function createLedgerMockD1() {
         (tx) =>
           tx.tracker_id === trackerId &&
           tx.is_active === 1 &&
-          tx.approval_status === "APPROVED" &&
           tx.expense_date.startsWith(ym)
       );
       return { rows: [{ month_paise: txs.reduce((a, b) => a + b.amount_paise, 0) }] };
     }
 
-    if (/^SELECT id, expense_date, category, description, amount_paise, payment_method, receipt_file_id FROM transactions WHERE tracker_id = \?/i.test(sql)) {
+    if (/^SELECT id, entry_date, category, description, amount_paise/i.test(sql)) {
       const trackerId = Number(bindings[0]);
+      const limit = Number(bindings[2] ?? 8);
       const txs = [...transactions.values()]
-        .filter((tx) => tx.tracker_id === trackerId && tx.is_active === 1 && tx.approval_status === "APPROVED")
-        .sort((a, b) => (a.expense_date < b.expense_date ? 1 : -1));
-      if (sql.includes("OFFSET ?")) {
-        const limit = Number(bindings[1]);
-        const offset = Number(bindings[2]);
-        return { rows: txs.slice(offset, offset + limit) as unknown as Record<string, unknown>[] };
-      }
-      if (sql.includes("LIMIT ?")) {
-        const limit = Number(bindings[1]);
-        return { rows: txs.slice(0, limit) as unknown as Record<string, unknown>[] };
-      }
-      return { rows: txs as unknown as Record<string, unknown>[] };
+        .filter((tx) => tx.tracker_id === trackerId && tx.is_active === 1)
+        .sort((a, b) => (a.expense_date < b.expense_date ? 1 : -1))
+        .slice(0, limit);
+      return {
+        rows: txs.map((tx) => ({
+          id: tx.id,
+          entry_date: tx.expense_date,
+          category: tx.category,
+          description: tx.description,
+          amount_paise: tx.amount_paise,
+          payment_method: tx.payment_method,
+          has_receipt: tx.receipt_file_id ? 1 : 0,
+          kind: "EXPENSE",
+          ledger_status: "PENDING",
+        })),
+      };
     }
 
     // transactions CRUD

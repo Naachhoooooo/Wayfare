@@ -4,6 +4,25 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0] - 2026-12-14
+
+### Added
+- **Running Casebook Ledgers (`/ledger` Redesign)**:
+  - Multi-word ledger names (e.g., `Ajay Advocate`, `Home Renovation`) preserved cleanly across cards, inline buttons, CSV exports, and `/ledger <name>` commands.
+  - **Standalone by default (`include_in_monthly = 0`)**: every new ledger stays completely isolated from your Monthly Balance and Monthly Spend until you tap **`Link Balance: Off`** → **`Link Balance: On`**.
+  - **Two-sided entries & per-ledger calculations**: log **Expenses** with 1-tap **`Pending` ↔ `Cleared`** toggling per entry, **Deposits** (`+50,000 Deposited by Mom`), and zero-amount dated **Milestone Notes** (`16 Sept 2025 Kochi Train`). Each ledger automatically calculates **Total Expenses**, **Cleared**, **Pending**, **Deposited**, **Net Balance / Net Deficit**, and **Pending vs Deposit**.
+  - **Buttons + Quick Natural Text + Multi-Line Paste Import**: tap **`+ Expense`**, **`+ Deposit`**, or **`+ Note/Paste`**, type `/ledger <name> ...`, or paste an entire multi-line note (e.g., from Apple Notes) to review a summary preview and confirm import with 1-tap batch Undo in `#Audit Log`.
+  - **Filterable Individual Entries View**: browse entries by `All`, `Pending`, `Cleared`, or `Deposits`, inspect any individual entry, toggle `Mark Cleared` / `Mark Pending`, or soft-delete with `#Audit Log` Undo.
+- **Official Telegram Live Relative Timestamps (`<tg-time unix="..." format="r">`)**:
+  - Upgraded the `Updated ...` footer across all 5 live cards (Monthly Dashboard, `/start` Home, Event Pool Status, Settlements Overview, and Running Ledger dashboards) to Telegram's native `<tg-time>` HTML tag so relative timestamps tick live in Telegram without extra bot edits.
+
+### Fixed
+- **Codebase Audit Hardening (15 Edge-Case & Integrity Fixes)**:
+  - **Exact-first IOU Repayment & Snapshot Undo**: exact person matches win over prefix neighbors, ambiguous prefixes prompt for clarification instead of settling another person's debt, and single-item IOU clearances preserve exact `paid_paise` snapshots on Undo.
+  - **Atomic Balance & Accounting Accuracy**: batched credit create/void/restore updates atomically, computed uncapped `SUM(amount_paise)` for `/today` and `/month` totals even past 50 items, and transferred event custodian ownership cleanly during `/member merge`.
+  - **Strict Event/Vault Scoping & Receipt Isolation**: enforced Owner-vault boundary before natural expense parsing, verified active event membership on payer/shortfall/deposit/receipt actions, rejected unknown member aliases instead of silently falling back, and kept paused/read-only drafts recoverable while clearing archived-event drafts.
+  - **Safe Rendering, CSV Neutralization & Reminders**: escaped user text on restore cards, neutralized formula-leading CSV text cells, tightened manual reminder amount parsing so ordinals like `"2nd"` aren't parsed as rupee amounts, delivered standalone DM reminder cards interactively, and hydrated missing bot usernames when toggling mirror modes.
+
 ## [4.1.0] - 2026-12-14
 
 ### Added

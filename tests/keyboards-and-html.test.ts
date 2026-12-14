@@ -1516,7 +1516,7 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     });
     const trackerLine1 = trackerDash.split("\n")[0].replace(/<[^>]+>/g, "");
     expect(trackerLine1).toContain("██████░░░░ 60%");
-    expect(trackerLine1).toContain("#Doctor");
+    expect(trackerLine1).toContain("Doctor");
     expect(trackerDash).toContain("Cardiology follow-up");
     expect(trackerDash).toContain("Receipt");
     expect(trackerDash).not.toContain("<pre>");
@@ -1595,7 +1595,7 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     expect(normalizeTrackerTag("Doctor Visits")).toEqual({ tag: "#DoctorVisits", name: "Doctor Visits" });
     expect(normalizeTrackerTag("#advocate")).toEqual({ tag: "#Advocate", name: "advocate" });
 
-    expect(renderTrackersOverviewCard([])).toContain("/ledger new Doctor");
+    expect(renderTrackersOverviewCard([])).toContain("/ledger new Ajay Advocate");
 
     const tracker: PersonalTrackerRecord = {
       id: 3,
@@ -1613,15 +1613,15 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     const overview = renderTrackersOverviewCard([
       { ...tracker, total_paise: 1500000, entry_count: 3, last_entry_date: "2026-12-10" },
     ]);
-    expect(overview).toContain("📒 Ledger Management");
-    expect(overview).toContain("#Advocate");
+    expect(overview).toContain("📒 Ledgers");
+    expect(overview).toContain("Advocate");
     expect(overview).toContain("₹15,000.00");
 
     const created = renderTrackerCreatedCard({ tracker, hasSoloTopic: false });
-    expect(created).toContain("📒 Long-Term Ledger Ready");
-    expect(created).toContain("Tracked Separately");
+    expect(created).toContain("📒 Ledger Ready");
+    expect(created).toContain("Standalone (Not Linked)");
 
-    const csv = buildTrackerCsv("#Advocate", [
+    const csv = buildTrackerCsv("Advocate", [
       {
         id: "TX-ADV00001",
         expense_date: "2026-12-10",
@@ -1632,9 +1632,9 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
         has_receipt: true,
       },
     ]);
-    expect(csv).toContain("ID,Date,Ledger,Category,Description,Method,Receipt,Amount (INR)");
-    expect(csv).toContain("#Advocate");
-    expect(csv).toContain("5000.00");
+    expect(csv).toContain("ID,Date,Ledger,Type,Status,Category,Description,Method,Receipt,Amount (INR)");
+    expect(csv).toContain("Advocate");
+    expect(csv).toContain("-5000.00");
     expect(csv).toContain("Yes");
 
     const topicKb = topicOnboardingKeyboard(42, 9999);
@@ -1666,7 +1666,7 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
     expect(allButtonLabels(linkedSlipKb)).toContain("Already Paid: ON ↻");
 
     const slipPicker = txLedgerPickerKeyboard("TX-11111111", [sampleLedger], 7);
-    expect(allButtonLabels(slipPicker)).toContain("• #Doctor");
+    expect(allButtonLabels(slipPicker)).toContain("• Doctor");
     expect(allButtonLabels(slipPicker)).toContain("Personal Only (Unlink)");
     expect(allButtonLabels(slipPicker)).toContain("← Back");
 
@@ -1685,7 +1685,7 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
     expect(allButtonLabels(draftMethodUnlinked)).toContain("Ledger: Personal ▾");
 
     const draftPicker = txDraftLedgerPickerKeyboard("DFT-12345678", [sampleLedger], 7);
-    expect(allButtonLabels(draftPicker)).toContain("• #Doctor");
+    expect(allButtonLabels(draftPicker)).toContain("• Doctor");
     expect(allButtonLabels(draftPicker)).toContain("Personal (No Ledger)");
   });
 
@@ -1718,7 +1718,7 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
       page: 1,
       totalPages: 2,
     });
-    expect(historyCard).toContain("📜 History");
+    expect(historyCard).toContain("📜 Entries");
     expect(historyCard).toContain("Page 1 of 2");
     expect(historyCard).toContain("Cardiology checkup");
     expect(historyCard).not.toContain("<pre>");
@@ -1744,7 +1744,7 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
       },
     ]);
     expect(archivedList).toContain("🗄️ Archived Ledgers");
-    expect(archivedList).toContain("#Doctor");
+    expect(archivedList).toContain("Doctor");
     expect(archivedList).not.toContain("<pre>");
 
     const archivedDetail = renderArchivedTrackerDetailCard({
@@ -1757,10 +1757,10 @@ describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () =>
       recentEntries: [],
     });
     expect(archivedDetail).toContain("🗄️ Archived Ledger");
-    expect(archivedDetail).toContain("Restore to bring #Doctor back");
+    expect(archivedDetail).toContain("Restore to bring Doctor back");
     expect(archivedDetail).not.toContain("<pre>");
 
-    expect(renderLedgerCreatePromptCard()).toContain("📒 New Long-Term Ledger");
+    expect(renderLedgerCreatePromptCard()).toContain("📒 New Running Ledger");
     expect(renderLedgerBudgetPromptCard(sampleLedger, 3000000)).toContain("💸 Custom Budget");
   });
 });

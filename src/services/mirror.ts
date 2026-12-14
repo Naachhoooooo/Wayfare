@@ -2,10 +2,12 @@
 // Sends full "as-is" cards, handles migrate_to_chat_id auto-recovery, and auto-disconnects on 403 kick.
 
 import { MirrorsRepo } from "../db/mirrors";
+import { UsersRepo } from "../db/users";
 import { Env } from "../types/env";
 import { EventMirrorRecord, WorkspaceConfig } from "../types/domain";
 import { InlineKeyboardMarkup } from "../types/telegram";
 import { logAuditEvent } from "./audit";
+import { getOwnerId } from "./security";
 import { TelegramApiResponse, TelegramClient } from "./telegram";
 
 export async function sendToEventGroupWithRecovery(params: {
@@ -46,12 +48,16 @@ export async function sendToEventGroupWithRecovery(params: {
   // Bot kicked from Event Group -> cleanly unlink and notify Audit Log
   if (!res.ok && res.error_code === 403) {
     await mirrorsRepo.unlinkByEventId(mirror.event_id);
+    const ownerTgId = getOwnerId(env);
+    const ownerUser = ownerTgId
+      ? await new UsersRepo(env.DB).findByTelegramId(ownerTgId).catch(() => null)
+      : null;
     await logAuditEvent({
       env,
       tg,
       ws,
       action: "MIRROR_UNLINK",
-      actorUserId: 1,
+      actorUserId: ownerUser?.id ?? 1,
       actorLabel: "System",
       details: `disconnected Event Group "${mirror.mirror_title}" (bot was removed)`,
     });

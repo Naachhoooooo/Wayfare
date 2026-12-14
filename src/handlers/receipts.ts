@@ -328,6 +328,16 @@ export async function handleReceiptSubmission(
   // Case B: Owner submitting receipt directly (Private Vault or Event Group)
   if (!owner) return;
 
+  if (activeMirror && tx.event_id !== activeMirror.event_id) {
+    await tg.sendMessage({
+      chat_id: msg.chat.id,
+      reply_to_message_id: msg.message_id,
+      text: `Expense <code>${escapeHTML(tx.id)}</code> does not belong to this Event Group.`,
+      silent: true,
+    });
+    return;
+  }
+
   const existingMirrorMsgId =
     activeMirror && String(msg.chat.id) === activeMirror.mirror_chat_id ? msg.message_id : null;
 

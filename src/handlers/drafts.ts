@@ -42,7 +42,7 @@ import {
   renderTripExpenseSlip,
   renderTxDraftCard,
 } from "../ui/cards";
-import { istDateString } from "../ui/html";
+import { escapeHTML, istDateString } from "../ui/html";
 import {
   personalSlipKeyboard,
   tripSlipMirrorKeyboard,
@@ -315,7 +315,7 @@ async function commitConsumedDraft(params: {
   ownerActor: boolean;
   activeMirror: EventMirrorRecord | null;
   fallbackMessageId?: number | null;
-}): Promise<{ ok: boolean; toast: string }> {
+}): Promise<{ ok: boolean; toast: string; recoverable?: boolean }> {
   const {
     draft,
     paymentSource,
@@ -477,15 +477,19 @@ async function commitConsumedDraft(params: {
   // 2. Event expense commit (#Event topic or Linked Event Group)
   const event = await events.getById(draft.event_id);
   if (!event) {
-    return { ok: false, toast: "Event is no longer active." };
+    return { ok: false, toast: "Event is no longer active.", recoverable: false };
   }
 
   const inEventGroup = Boolean(activeMirror && activeMirror.event_id === event.id);
   if (inEventGroup && !ownerActor && activeMirror!.is_paused === 1) {
-    return { ok: false, toast: "Mirror sync is currently paused by the Event Manager." };
+    return {
+      ok: false,
+      toast: "Mirror sync is currently paused by the Event Manager.",
+      recoverable: true,
+    };
   }
   if (inEventGroup && !ownerActor && activeMirror!.mode !== "COLLAB") {
-    return { ok: false, toast: "Event Manager Only mode is active." };
+    return { ok: false, toast: "Event Manager Only mode is active.", recoverable: true };
   }
 
   const actorParticipant = ownerActor
@@ -905,7 +909,7 @@ export async function handleDraftTextReply(params: {
     const ownerActor = isOwner(env, msg.from.id);
 
     try {
-      await commitConsumedDraft({
+      const res = await commitConsumedDraft({
         draft: consumed,
         paymentSource: parsedMethod.paymentSource,
         paymentMethod: parsedMethod.paymentMethod,
@@ -918,6 +922,27 @@ export async function handleDraftTextReply(params: {
         ownerActor,
         activeMirror,
       });
+      if (!res.ok) {
+        if (res.recoverable) {
+          await drafts.restoreDraft(consumed).catch(() => undefined);
+          await editDraftCard({
+            env,
+            drafts,
+            tg,
+            draft: consumed,
+            isEventGroup,
+            errorHint: res.toast,
+          });
+        } else if (consumed.draft_message_id) {
+          await tg
+            .deleteOrRedact(
+              consumed.chat_id,
+              consumed.draft_message_id,
+              `<i>${escapeHTML(res.toast)}</i>`
+            )
+            .catch(() => undefined);
+        }
+      }
     } catch (err) {
       console.error("Draft text commit failed, restoring draft:", err);
       await drafts.restoreDraft(consumed).catch((restoreErr) => {
@@ -1430,6 +1455,15 @@ export async function handleDraftCallbacks(params: {
         activeMirror,
         fallbackMessageId: msg.message_id,
       });
+      if (!res.ok) {
+        if (res.recoverable) {
+          await drafts.restoreDraft(consumed).catch(() => undefined);
+        } else {
+          await tg
+            .deleteOrRedact(msg.chat.id, msg.message_id, `<i>${escapeHTML(res.toast)}</i>`)
+            .catch(() => undefined);
+        }
+      }
       await tg.answerCallbackQuery(cq.id, res.toast, !res.ok);
     } catch (err) {
       console.error("Draft callback commit failed, restoring draft:", err);

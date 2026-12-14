@@ -5,7 +5,7 @@ import {
   escapeHTML,
   formatCadenceLabel,
   formatINRCompact,
-  formatISTTimeOnly,
+  formatTelegramUpdatedTime,
   formatYearMonthLong,
   formatYearMonthShort,
   progressBar,
@@ -98,7 +98,7 @@ export function renderStartCard(configured: boolean, snapshot?: StartHomeSnapsho
       ``,
       swissTable(rows),
       ``,
-      `<i>Send <code>shawarma 200</code>, <code>450</code>, or use the buttons below · Updated ${escapeHTML(formatISTTimeOnly())}</i>`
+      `<i>Send <code>shawarma 200</code>, <code>450</code>, or use the buttons below · Updated ${formatTelegramUpdatedTime()}</i>`
     );
     return lines.join("\n");
   }

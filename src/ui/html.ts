@@ -144,6 +144,13 @@ export function formatISTTimeOnly(nowMs = Date.now()): string {
   return `${IST_TIME_FMT.format(new Date(nowMs))} IST`;
 }
 
+// Official Telegram Bot API <tg-time> HTML entity (format="r" renders live auto-updating relative time,
+// while the inner IST time provides an automatic fallback on older Telegram clients).
+export function formatTelegramUpdatedTime(nowMs = Date.now()): string {
+  const unixSec = Math.max(0, Math.floor(nowMs / 1000));
+  return `<tg-time unix="${unixSec}" format="r">${escapeHTML(formatISTTimeOnly(nowMs))}</tg-time>`;
+}
+
 export function istDateString(offsetDays = 0, nowMs = Date.now()): string {
   return IST_DATE_FMT.format(new Date(nowMs + offsetDays * 86_400_000));
 }

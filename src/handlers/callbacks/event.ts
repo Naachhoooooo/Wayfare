@@ -676,8 +676,23 @@ export async function handleEventCallbacks(params: {
     };
     const origTx = await ledger.getTransaction(payload.txId);
     const coverMember = await events.getParticipantById(pid);
-    if (!origTx || !coverMember) {
-      await tg.answerCallbackQuery(cq.id, "Original transaction unavailable.", true);
+    if (
+      !origTx ||
+      origTx.is_active !== 1 ||
+      origTx.event_id !== payload.eventId ||
+      !coverMember ||
+      coverMember.event_id !== payload.eventId ||
+      coverMember.is_active !== 1
+    ) {
+      await tg.answerCallbackQuery(cq.id, "Original transaction or member unavailable.", true);
+      return true;
+    }
+    if (payload.kittyPortionPaise + payload.shortfallPaise !== origTx.amount_paise) {
+      await tg.answerCallbackQuery(
+        cq.id,
+        "Expense amount changed since this alert was sent.",
+        true
+      );
       return true;
     }
     const origSplits = await ledger.getTransactionSplits(origTx.id);
@@ -815,7 +830,7 @@ export async function handleEventCallbacks(params: {
     };
     const evt = await events.getById(payload.eventId);
     const member = await events.getParticipantById(pid);
-    if (!evt || !member) {
+    if (!evt || !member || member.event_id !== evt.id || member.is_active !== 1) {
       await tg.answerCallbackQuery(cq.id, "Event or member unavailable.", true);
       return true;
     }

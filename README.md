@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-4.1.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.2.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -58,8 +58,8 @@ Cloudflare's free-tier wizard automatically:
 ### Step 3: One-Click Webhook Registration (`/setup`)
 1. Open **`https://<your-worker>.workers.dev/setup`** in your browser.
 2. Confirm all 4 readiness checks show **Configured**.
-3. Enter your **`TELEGRAM_WEBHOOK_SECRET`** and click **Register Webhook & Sync Menu**.
-   - Wayfare automatically registers your HTTPS Telegram webhook (with `secret_token` protection) and syncs Telegram's native `/` autocomplete menus.
+3. Enter your **`TELEGRAM_WEBHOOK_SECRET`** and click **Register Webhook**.
+   - Wayfare automatically registers your HTTPS Telegram webhook (with `secret_token` protection) while keeping your manual `@BotFather` `/` command menu completely untouched.
 
 ### Step 4: Provision Your Private Telegram Workspace
 1. Create a private Supergroup (just you + your bot) and enable **Topics** in Group Settings.

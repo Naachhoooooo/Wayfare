@@ -399,6 +399,15 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       return true;
     }
 
+    let botUsername = ws.bot_username;
+    if (!botUsername) {
+      const me = await tg.getMe();
+      if (me.ok && me.result?.username) {
+        botUsername = me.result.username;
+        await new WorkspaceRepo(env.DB).setBotUsername(botUsername);
+      }
+    }
+
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
@@ -406,7 +415,7 @@ export async function handleMirrorAndReceiptCallbacks(params: {
       reply_markup: mirrorPairingKeyboard({
         token,
         mode: updated.mode,
-        botUsername: ws.bot_username,
+        botUsername,
         includeBackToHub: true,
       }),
     });

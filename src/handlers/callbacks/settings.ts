@@ -1,4 +1,4 @@
-import { CB } from "../../config/constants";
+import { CB, UNDO_TTL_SECONDS } from "../../config/constants";
 import { ActionsRepo } from "../../db/actions";
 import { BudgetsRepo } from "../../db/budgets";
 import { EventsRepo } from "../../db/events";
@@ -1086,14 +1086,14 @@ export async function handleSettingsAndDashboardCallbacks(params: {
   if (data.startsWith(CB.REM_IOU_PAID)) {
     const [remIdStr, iouId] = data.slice(CB.REM_IOU_PAID.length).split(":");
     const remId = Number.parseInt(remIdStr, 10);
-    const settled = iouId ? await ious.markSettled(iouId) : null;
+    const res = iouId ? await ious.markSettledWithSnapshot(iouId) : null;
     if (Number.isInteger(remId)) {
       await reminders.clearReminder(remId);
     }
     if (iouId) {
       await reminders.clearByIouId(iouId);
     }
-    if (!settled) {
+    if (!res) {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
@@ -1107,12 +1107,25 @@ export async function handleSettingsAndDashboardCallbacks(params: {
       return true;
     }
 
+    const { settled, appliedPaise, snapshot } = res;
+    const actions = new ActionsRepo(env.DB);
+    const undoToken = await actions.stagePendingAction({
+      actionType: "UNDO_IOU_REPAY",
+      actorTelegramId: actor.telegram_id,
+      payload: {
+        personLabel: settled.person_label,
+        appliedPaise,
+        snapshots: [snapshot],
+      },
+      ttlSeconds: UNDO_TTL_SECONDS,
+    });
+
     await tg.safeEditMessageText({
       chat_id: msg.chat.id,
       message_id: msg.message_id,
       text: renderReminderResolvedCard({
         title: `${settled.person_label} · ${settled.note}`,
-        amountPaise: settled.amount_paise,
+        amountPaise: appliedPaise,
         note: "Marked repaid · Dashboard updated",
       }),
       reply_markup: { inline_keyboard: [] },
@@ -1130,8 +1143,8 @@ export async function handleSettingsAndDashboardCallbacks(params: {
           actorLabel,
           refType: "IOU",
           refId: settled.id,
-          details: `settled ${formatINR(settled.amount_paise)} from ${settled.person_label} via #Reminders`,
-          undoAction: { code: "IR", ref: settled.id },
+          details: `settled ${formatINR(appliedPaise)} from ${settled.person_label} via #Reminders`,
+          undoAction: { code: "ACT", ref: undoToken },
         }),
       ])
     );

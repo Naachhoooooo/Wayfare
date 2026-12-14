@@ -1,6 +1,6 @@
 import { formatINR } from "../../domain/money";
 import { ParticipantNet, SettlementRecord } from "../../types/domain";
-import { escapeHTML, formatISTNow, formatISTTimeOnly, swissTable, SwissTableRow } from "../html";
+import { escapeHTML, formatISTNow, formatTelegramUpdatedTime, swissTable, SwissTableRow } from "../html";
 import { pluralize } from "./helpers";
 
 export function renderSettlementOverviewCard(params: {
@@ -55,7 +55,7 @@ export function renderSettlementOverviewCard(params: {
     ...transferSection,
     ``,
     footer,
-    `<i>Updated ${escapeHTML(formatISTTimeOnly())}</i>`,
+    `<i>Updated ${formatTelegramUpdatedTime()}</i>`,
   ].join("\n");
 }
 

@@ -1,10 +1,15 @@
-import { SHORTFALL_TTL_SECONDS } from "../config/constants";
+import {
+  LEDGER_PROMPT_TTL_SECONDS,
+  SHORTFALL_TTL_SECONDS,
+  UNDO_TTL_SECONDS,
+} from "../config/constants";
 import { ActionsRepo } from "../db/actions";
 import { EventsRepo } from "../db/events";
 import { LedgerRepo } from "../db/ledger";
 import { MirrorsRepo } from "../db/mirrors";
-import { TrackersRepo } from "../db/trackers";
+import { trackerDisplayName, TrackersRepo } from "../db/trackers";
 import { UsersRepo } from "../db/users";
+import { parseLedgerMultiline } from "../domain/ledger-parser";
 import { displayHandle, formatINR } from "../domain/money";
 import { parseBareAmountOnly, parseExpenseString } from "../domain/parser";
 import { logAuditEvent } from "../services/audit";
@@ -32,13 +37,17 @@ import { TelegramMessage } from "../types/telegram";
 import {
   renderCollabPendingAck,
   renderExpenseShortfallCard,
+  renderLedgerImportPreviewCard,
   renderPersonalExpenseSlip,
+  renderTrackerDashboardCard,
   renderTripExpenseSlip,
 } from "../ui/cards";
-import { escapeHTML } from "../ui/html";
+import { escapeHTML, istYearMonth } from "../ui/html";
 import {
   expenseShortfallKeyboard,
+  ledgerImportConfirmKeyboard,
   personalSlipKeyboard,
+  trackerDashboardKeyboard,
   tripSlipMirrorKeyboard,
   tripSlipOwnerKeyboard,
 } from "../ui/keyboards";
@@ -170,6 +179,108 @@ export async function handleExpenseMessage(
       return new Response("OK");
     }
     return new Response("OK");
+  }
+
+  // Inside a linked Solo Ledger topic: support multi-line paste import, Clear expenses, Deposits, and dated Notes
+  if (threadTracker) {
+    const ledgerParsed = parseLedgerMultiline(msg.text);
+    if (ledgerParsed.items.length >= 2) {
+      const actions = new ActionsRepo(env.DB);
+      const confirmToken = await actions.stagePendingAction({
+        actionType: "LEDGER_IMPORT_CONFIRM",
+        actorTelegramId: msg.from.id,
+        payload: {
+          trackerId: threadTracker.id,
+          items: ledgerParsed.items,
+          skippedLines: ledgerParsed.skippedLines,
+          sourceChatId: String(msg.chat.id),
+          sourceThreadId: threadId ?? null,
+        },
+        ttlSeconds: LEDGER_PROMPT_TTL_SECONDS,
+      });
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: renderLedgerImportPreviewCard({
+          tracker: threadTracker,
+          items: ledgerParsed.items,
+          skippedLines: ledgerParsed.skippedLines,
+        }),
+        reply_markup: ledgerImportConfirmKeyboard(confirmToken, ledgerParsed.items.length),
+      });
+    }
+
+    if (ledgerParsed.items.length === 1) {
+      const single = ledgerParsed.items[0];
+      if (
+        single.kind === "DEPOSIT" ||
+        single.kind === "NOTE" ||
+        single.status === "CLEARED" ||
+        single.hasExplicitDate
+      ) {
+        const users = new UsersRepo(env.DB);
+        const actions = new ActionsRepo(env.DB);
+        const owner = await users.syncUser(msg.from);
+        const ownerHandle = displayHandle(owner.username, owner.first_name);
+        const displayName = trackerDisplayName(threadTracker);
+
+        const saved = await trackers.batchImportItems({
+          trackerId: threadTracker.id,
+          createdByUserId: owner.id,
+          items: [single],
+          sourceChatId: String(msg.chat.id),
+          sourceThreadId: threadId ?? null,
+        });
+        const undoToken = await actions.stagePendingAction({
+          actionType: "AUDIT_UNDO",
+          actorTelegramId: owner.telegram_id,
+          payload: {
+            kind: "TRACKER_IMPORT",
+            trackerId: threadTracker.id,
+            txIds: saved.txIds,
+            itemIds: saved.itemIds,
+          },
+          ttlSeconds: UNDO_TTL_SECONDS,
+        });
+        const summary = await trackers.getSummary(threadTracker.id, istYearMonth());
+        const detail =
+          single.kind === "DEPOSIT"
+            ? `added +${formatINR(single.amountPaise)} deposit (${single.description}) to ${displayName}`
+            : single.kind === "NOTE"
+              ? `added note (${single.description}) to ${displayName}`
+              : `logged ${formatINR(single.amountPaise)} [${single.status === "CLEARED" ? "Cleared" : "Pending"}] (${single.description}) in ${displayName}`;
+
+        ctx.waitUntil(
+          Promise.all([
+            threadTracker.include_in_monthly === 1 && single.kind === "EXPENSE"
+              ? refreshPinnedDashboard(env, tg, ws)
+              : Promise.resolve(),
+            refreshTrackerPinnedDashboard(env, tg, ws, threadTracker.id),
+            logAuditEvent({
+              env,
+              tg,
+              ws,
+              action: "TRACKER_IMPORT",
+              actorUserId: owner.id,
+              actorLabel: ownerHandle,
+              refType: "TRACKER",
+              refId: String(threadTracker.id),
+              details: detail,
+              undoAction: { code: "ACT", ref: undoToken },
+            }),
+          ])
+        );
+
+        return TelegramClient.webhookResponse("sendMessage", {
+          chat_id: msg.chat.id,
+          message_thread_id: threadId,
+          text: summary
+            ? renderTrackerDashboardCard(summary)
+            : `Saved to <b>${escapeHTML(displayName)}</b>.`,
+          ...(summary ? { reply_markup: trackerDashboardKeyboard(summary.tracker, false) } : {}),
+        });
+      }
+    }
   }
 
   const parsed = parseExpenseString(msg.text, { strictChatFilter: !isPersonalTopic && !threadTracker });
@@ -562,17 +673,36 @@ export async function handleEventGroupAddCommand(params: {
   let payer = actorParticipant;
   if (parsed.payerAlias) {
     const found = await events.findParticipantByAliasOrName(event.id, parsed.payerAlias);
-    if (found) payer = found;
+    if (!found) {
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        text: `Member <code>${escapeHTML(parsed.payerAlias)}</code> not found in ${escapeHTML(event.tag)}. Ask the Event Manager to add them with <code>/member add ${escapeHTML(parsed.payerAlias)}</code>.`,
+      });
+    }
+    payer = found;
   }
 
   let splitIds: number[] = [];
   if (parsed.targetAliases.length > 0) {
-    const resolved = await events.findParticipantsByAliases(event.id, parsed.targetAliases);
-    if (resolved.length > 0) {
-      const idSet = new Set<number>(resolved.map((p) => p.id));
-      if (!parsed.excludePayer) idSet.add(payer.id);
-      splitIds = [...idSet];
+    const missingAliases: string[] = [];
+    const idSet = new Set<number>();
+    for (const alias of parsed.targetAliases) {
+      const match = await events.findParticipantByAliasOrName(event.id, alias);
+      if (!match) {
+        missingAliases.push(alias);
+      } else {
+        idSet.add(match.id);
+      }
     }
+    if (missingAliases.length > 0) {
+      const missingText = missingAliases.map((a) => `<code>${escapeHTML(a)}</code>`).join(", ");
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        text: `Member${missingAliases.length === 1 ? "" : "s"} ${missingText} not found in ${escapeHTML(event.tag)}.`,
+      });
+    }
+    if (!parsed.excludePayer) idSet.add(payer.id);
+    splitIds = [...idSet];
   }
   if (splitIds.length === 0) {
     const all = await events.listActiveParticipants(event.id);

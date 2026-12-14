@@ -1,5 +1,5 @@
-// Wayfare v4.1.0 — Cloudflare Workers Free Tier Entrypoint
-// Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Long-Term Ledgers + Live Event Groups
+// Wayfare v4.2.0 — Cloudflare Workers Free Tier Entrypoint
+// Single-Owner Core + Running Casebook Ledgers + Unified Guided Entry + Live Event Groups
 
 import { ActionsRepo } from "./db/actions";
 import { claimUpdateId } from "./db/client";
@@ -38,7 +38,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v4.1.0 Online", { status: 200 });
+      return new Response("Wayfare v4.2.0 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -261,7 +261,8 @@ export default {
         if (activePrompt) {
           if (
             activePrompt.action_type === "LEDGER_CREATE_PROMPT" ||
-            activePrompt.action_type === "LEDGER_BUDGET_PROMPT"
+            activePrompt.action_type === "LEDGER_BUDGET_PROMPT" ||
+            activePrompt.action_type === "LEDGER_ENTRY_PROMPT"
           ) {
             return await handleLedgerPromptTextReply({
               msg,
@@ -342,6 +343,7 @@ export default {
       }
 
       // 9. Slashless Natural Expense Parsing & Bare-Amount Guided Trigger (Zone 1 ONLY)
+      if (!inOwnerPrivateVault) return new Response("OK");
       return await handleExpenseMessage(msg, env, tg, ctx, ws);
     } catch (err) {
       console.error("Wayfare v4 unhandled error:", err);

@@ -1038,22 +1038,42 @@ export class LedgerRepo {
     entries: { expense_date: string; category: string; description: string; amount_paise: number; payment_method: string; already_paid?: number }[];
   }> {
     await this.ensureSchema();
-    const { results } = await this.db
-      .prepare(
-        `SELECT t.expense_date, t.category, t.description, t.amount_paise, t.payment_method, COALESCE(t.already_paid, 0) as already_paid
-         FROM transactions t
-         LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
-         WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
-           AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
-           AND t.expense_date >= ? AND t.expense_date <= ?
-         ORDER BY t.expense_date DESC, t.created_at DESC
-         LIMIT 50`
-      )
-      .bind(startDate, endDate)
-      .all<{ expense_date: string; category: string; description: string; amount_paise: number; payment_method: string; already_paid: number }>();
+    const [entriesRes, sumRes] = await this.db.batch([
+      this.db
+        .prepare(
+          `SELECT t.expense_date, t.category, t.description, t.amount_paise, t.payment_method, COALESCE(t.already_paid, 0) as already_paid
+           FROM transactions t
+           LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
+           WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
+             AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
+             AND t.expense_date >= ? AND t.expense_date <= ?
+           ORDER BY t.expense_date DESC, t.created_at DESC
+           LIMIT 50`
+        )
+        .bind(startDate, endDate),
+      this.db
+        .prepare(
+          `SELECT COALESCE(SUM(t.amount_paise), 0) AS total_paise
+           FROM transactions t
+           LEFT JOIN personal_trackers pt ON t.tracker_id = pt.id
+           WHERE t.is_personal = 1 AND t.is_active = 1 AND t.approval_status = 'APPROVED'
+             AND (t.tracker_id IS NULL OR COALESCE(pt.include_in_monthly, 1) = 1)
+             AND t.expense_date >= ? AND t.expense_date <= ?`
+        )
+        .bind(startDate, endDate),
+    ]);
 
-    const totalPaise = results.reduce((acc, r) => acc + r.amount_paise, 0);
-    return { totalPaise, entries: results };
+    const entries = entriesRes.results as {
+      expense_date: string;
+      category: string;
+      description: string;
+      amount_paise: number;
+      payment_method: string;
+      already_paid: number;
+    }[];
+    const sumRow = (sumRes.results[0] as { total_paise?: number } | undefined) ?? undefined;
+    const totalPaise = Number(sumRow?.total_paise ?? 0);
+    return { totalPaise, entries };
   }
 
   async getOwnerMonthlyCategorySpend(ownerUserId: number, yearMonth: string, category: string): Promise<number> {

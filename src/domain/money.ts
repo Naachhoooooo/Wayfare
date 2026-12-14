@@ -37,6 +37,31 @@ export function parseRupeesToPaise(raw: string): number {
   return Number.isSafeInteger(paise) && paise > 0 && paise <= MAX_AMOUNT_PAISE ? paise : 0;
 }
 
+export function parseManualReminderText(raw: string): { title: string; amountPaise: number } {
+  const body = raw.trim();
+  if (!body) return { title: "Pending Action", amountPaise: 0 };
+
+  const match = body.match(
+    /(?:^|\s)((?:₹|rs\.?|inr)\s*\d+(?:,\d+)*(?:\.\d{1,2})?k?(?:\/-)?|\d+(?:,\d+)*(?:\.\d{1,2})?k?(?:\/-)?)(?=\s|$)/i
+  );
+  let amountPaise = 0;
+  let stripped = body;
+  if (match && match[1]) {
+    const candidate = parseRupeesToPaise(match[1]);
+    if (candidate > 0) {
+      amountPaise = candidate;
+      const idx = match.index ?? 0;
+      const prefix = body.slice(0, idx);
+      const suffix = body.slice(idx + match[0].length);
+      stripped = `${prefix} ${suffix}`.replace(/\s+/g, " ").trim();
+    }
+  }
+  return {
+    title: stripped || "Pending Action",
+    amountPaise,
+  };
+}
+
 export function displayHandle(username: string | null | undefined, firstName: string): string {
   return username && username.trim().length > 0 ? `@${username.trim()}` : firstName.trim() || "User";
 }

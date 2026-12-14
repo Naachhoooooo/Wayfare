@@ -877,7 +877,7 @@ describe("Wayfare v3.12.1 — Self-Healing D1 Schema, Draft Recovery & Reliabili
     expect(newLedger).not.toBeNull();
     const payload = (await newLedger!.json()) as { method: string; text: string };
     expect(payload.method).toBe("sendMessage");
-    expect(payload.text).toContain("📒 Ledger Management");
+    expect(payload.text).toContain("📒 Ledgers");
   });
 
   it("removes Telegram setMyCommands API sync completely from TelegramClient", () => {

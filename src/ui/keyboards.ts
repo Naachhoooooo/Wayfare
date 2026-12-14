@@ -11,6 +11,7 @@ import {
   EventMirrorRecord,
   EventRecord,
   KittyMethod,
+  LedgerEntryFilter,
   MirrorMode,
   ParticipantRecord,
   PaymentMethod,
@@ -19,6 +20,7 @@ import {
   PersonalTrackerRecord,
   ReminderCadenceHours,
   SettlementRecord,
+  TrackerEntryRecord,
 } from "../types/domain";
 import { InlineKeyboardButton, InlineKeyboardMarkup } from "../types/telegram";
 import { formatINRCompact, truncateLabel } from "./html";
@@ -346,13 +348,16 @@ export function personalSlipKeyboard(
 // Saved Personal Slip -> In-place Ledger Routing Picker
 export function txLedgerPickerKeyboard(
   txId: string,
-  trackers: Pick<PersonalTrackerRecord, "id" | "tag">[],
+  trackers: (Pick<PersonalTrackerRecord, "id" | "tag"> & { name?: string })[],
   currentTrackerId?: number | null
 ): InlineKeyboardMarkup {
-  const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => ({
-    text: currentTrackerId === t.id ? `• ${truncateLabel(t.tag, 14)}` : truncateLabel(t.tag, 15),
-    callback_data: `${CB.TX_TRK_SET}${txId}:${t.id}`,
-  }));
+  const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => {
+    const label = t.name?.trim() || t.tag.replace(/^#+/, "") || "Ledger";
+    return {
+      text: currentTrackerId === t.id ? `• ${truncateLabel(label, 14)}` : truncateLabel(label, 15),
+      callback_data: `${CB.TX_TRK_SET}${txId}:${t.id}`,
+    };
+  });
   const rows: InlineKeyboardButton[][] = [];
   for (let i = 0; i < btns.length; i += 2) {
     rows.push(btns.slice(i, i + 2));
@@ -613,13 +618,16 @@ export function txDraftMethodKeyboard(
 // Guided Step-3 -> In-place Ledger Destination Picker
 export function txDraftLedgerPickerKeyboard(
   token: string,
-  trackers: Pick<PersonalTrackerRecord, "id" | "tag">[],
+  trackers: (Pick<PersonalTrackerRecord, "id" | "tag"> & { name?: string })[],
   currentTrackerId?: number | null
 ): InlineKeyboardMarkup {
-  const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => ({
-    text: currentTrackerId === t.id ? `• ${truncateLabel(t.tag, 14)}` : truncateLabel(t.tag, 15),
-    callback_data: `${CB.DFT_TRK_SET}${token}:${t.id}`,
-  }));
+  const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => {
+    const label = t.name?.trim() || t.tag.replace(/^#+/, "") || "Ledger";
+    return {
+      text: currentTrackerId === t.id ? `• ${truncateLabel(label, 14)}` : truncateLabel(label, 15),
+      callback_data: `${CB.DFT_TRK_SET}${token}:${t.id}`,
+    };
+  });
   const rows: InlineKeyboardButton[][] = [];
   for (let i = 0; i < btns.length; i += 2) {
     rows.push(btns.slice(i, i + 2));
@@ -1275,10 +1283,18 @@ export function individualIouKeyboard(iou: PersonalIouRecord, page = 1): InlineK
   };
 }
 
-export function iouClearedKeyboard(iouId: string, page?: number): InlineKeyboardMarkup {
+export function iouClearedKeyboard(
+  iouId: string,
+  page?: number,
+  undoToken?: string
+): InlineKeyboardMarkup {
   const undoBtn: InlineKeyboardButton = {
     text: "Undo",
-    callback_data: page ? `${CB.IOU_UNPAID}${iouId}:${page}` : `${CB.IOU_UNPAID}${iouId}`,
+    callback_data: undoToken
+      ? `${CB.IOU_REPAY_UNDO}${undoToken}`
+      : page
+        ? `${CB.IOU_UNPAID}${iouId}:${page}`
+        : `${CB.IOU_UNPAID}${iouId}`,
   };
   if (page !== undefined) {
     return {
@@ -1301,15 +1317,47 @@ export function iouRepaymentUndoKeyboard(token: string): InlineKeyboardMarkup {
 }
 
 // ==========================================
-// Ledger Management (/ledger & solo topics)
+// Running Casebook Ledgers (/ledger & solo topics)
 // ==========================================
+
+function trackerButtonLabel(tracker: Pick<PersonalTrackerRecord, "name" | "tag">): string {
+  const name = tracker.name?.trim();
+  if (name) return name;
+  return tracker.tag.replace(/^#+/, "") || "Ledger";
+}
+
+export function ledgerFilterToCode(filter: LedgerEntryFilter): "A" | "P" | "C" | "D" {
+  switch (filter) {
+    case "PENDING":
+      return "P";
+    case "CLEARED":
+      return "C";
+    case "DEPOSIT":
+      return "D";
+    default:
+      return "A";
+  }
+}
+
+export function parseLedgerFilterCode(code?: string): LedgerEntryFilter {
+  switch ((code || "A").toUpperCase()) {
+    case "P":
+      return "PENDING";
+    case "C":
+      return "CLEARED";
+    case "D":
+      return "DEPOSIT";
+    default:
+      return "ALL";
+  }
+}
 
 export function trackersOverviewKeyboard(
   trackers: (PersonalTrackerRecord & { total_paise: number })[],
   archivedCount = 0
 ): InlineKeyboardMarkup {
   const btns: InlineKeyboardButton[] = trackers.slice(0, 12).map((t) => ({
-    text: `${truncateLabel(t.tag, 13)} · ${formatINRCompact(t.total_paise)}`,
+    text: `${truncateLabel(trackerButtonLabel(t), 14)} · ${formatINRCompact(t.total_paise)}`,
     callback_data: `${CB.TRK_VIEW}${t.id}`,
   }));
   const rows: InlineKeyboardButton[][] = [];
@@ -1338,30 +1386,31 @@ export function trackerDashboardKeyboard(
   tracker: PersonalTrackerRecord,
   includeBackToList = false
 ): InlineKeyboardMarkup {
-  const monthlyLabel =
-    tracker.include_in_monthly === 1 ? "Monthly: ON ↻" : "Monthly: OFF ↻";
+  const linkLabel =
+    tracker.include_in_monthly === 1 ? "Link Balance: On" : "Link Balance: Off";
   const rows: InlineKeyboardButton[][] = [
-    [{ text: "+ Add Entry", callback_data: `${CB.REC_START}T:${tracker.id}` }],
     [
-      { text: "History", callback_data: `${CB.TRK_HIST}${tracker.id}:1` },
-      { text: "Budget", callback_data: `${CB.TRK_BUDGET_OPEN}${tracker.id}` },
+      { text: "+ Expense", callback_data: `${CB.TRK_ADD_EXP}${tracker.id}` },
+      { text: "+ Deposit", callback_data: `${CB.TRK_ADD_DEP}${tracker.id}` },
+      { text: "+ Note/Paste", callback_data: `${CB.TRK_ADD_NOTE}${tracker.id}` },
     ],
     [
-      { text: monthlyLabel, callback_data: `${CB.TRK_MONTHLY}${tracker.id}` },
+      { text: "Entries", callback_data: `${CB.TRK_HIST}${tracker.id}:1:A` },
+      { text: linkLabel, callback_data: `${CB.TRK_MONTHLY}${tracker.id}` },
+    ],
+    [
+      { text: "Budget", callback_data: `${CB.TRK_BUDGET_OPEN}${tracker.id}` },
       { text: "Export CSV", callback_data: `${CB.TRK_CSV}${tracker.id}` },
+      { text: "Manage", callback_data: `${CB.TRK_MANAGE}${tracker.id}` },
     ],
   ];
   if (includeBackToList) {
     rows.push([
-      { text: "Manage", callback_data: `${CB.TRK_MANAGE}${tracker.id}` },
       { text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` },
+      { text: "← Ledgers", callback_data: CB.TRK_LIST },
     ]);
-    rows.push([{ text: "← Ledgers", callback_data: CB.TRK_LIST }]);
   } else {
-    rows.push([
-      { text: "Manage", callback_data: `${CB.TRK_MANAGE}${tracker.id}` },
-      { text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` },
-    ]);
+    rows.push([{ text: "Refresh", callback_data: `${CB.TRK_REF}${tracker.id}` }]);
   }
   return { inline_keyboard: rows };
 }
@@ -1381,17 +1430,59 @@ export function trackerHistoryKeyboard(params: {
   trackerId: number;
   page: number;
   totalPages: number;
+  filter?: LedgerEntryFilter;
+  entries?: TrackerEntryRecord[];
 }): InlineKeyboardMarkup {
-  const { trackerId, page, totalPages } = params;
+  const { trackerId, page, totalPages, filter = "ALL", entries = [] } = params;
+  const code = ledgerFilterToCode(filter);
   const rows: InlineKeyboardButton[][] = [];
+
+  const filters: [LedgerEntryFilter, string, "A" | "P" | "C" | "D"][] = [
+    ["ALL", "All", "A"],
+    ["PENDING", "Pending", "P"],
+    ["CLEARED", "Cleared", "C"],
+    ["DEPOSIT", "Deposits", "D"],
+  ];
+  rows.push(
+    filters.map(([f, label, fCode]) => ({
+      text: filter === f ? `• ${label}` : label,
+      callback_data: `${CB.TRK_HIST}${trackerId}:1:${fCode}`,
+    }))
+  );
+
+  for (const e of entries.slice(0, 6)) {
+    let label: string;
+    if (e.kind === "DEPOSIT" || e.ledger_status === "DEPOSIT") {
+      label = `+${formatINRCompact(e.amount_paise)} · ${truncateLabel(e.description, 20)}`;
+    } else if (e.kind === "NOTE" || e.ledger_status === "NOTE") {
+      label = `Note · ${truncateLabel(e.description, 24)}`;
+    } else if (e.ledger_status === "CLEARED") {
+      label = `Cleared · ${formatINRCompact(e.amount_paise)} · ${truncateLabel(e.description, 14)}`;
+    } else {
+      label = `Pending · ${formatINRCompact(e.amount_paise)} · ${truncateLabel(e.description, 14)}`;
+    }
+    rows.push([
+      {
+        text: label,
+        callback_data: `${CB.TRK_ENTRY_VIEW}${trackerId}:${e.id}:${page}:${code}`,
+      },
+    ]);
+  }
+
   if (totalPages > 1) {
     const pager: InlineKeyboardButton[] = [];
     if (page > 1) {
-      pager.push({ text: "← Prev", callback_data: `${CB.TRK_HIST}${trackerId}:${page - 1}` });
+      pager.push({
+        text: "← Prev",
+        callback_data: `${CB.TRK_HIST}${trackerId}:${page - 1}:${code}`,
+      });
     }
     pager.push({ text: `Page ${page} / ${totalPages}`, callback_data: CB.TRK_HIST_NOOP });
     if (page < totalPages) {
-      pager.push({ text: "Next →", callback_data: `${CB.TRK_HIST}${trackerId}:${page + 1}` });
+      pager.push({
+        text: "Next →",
+        callback_data: `${CB.TRK_HIST}${trackerId}:${page + 1}:${code}`,
+      });
     }
     rows.push(pager);
   }
@@ -1400,6 +1491,60 @@ export function trackerHistoryKeyboard(params: {
     { text: "Export CSV", callback_data: `${CB.TRK_CSV}${trackerId}` },
   ]);
   return { inline_keyboard: rows };
+}
+
+export function trackerEntryDetailKeyboard(params: {
+  trackerId: number;
+  entry: TrackerEntryRecord;
+  page: number;
+  filter: LedgerEntryFilter;
+}): InlineKeyboardMarkup {
+  const { trackerId, entry, page, filter } = params;
+  const code = ledgerFilterToCode(filter);
+  const isExpense = entry.kind !== "DEPOSIT" && entry.kind !== "NOTE";
+  const rows: InlineKeyboardButton[][] = [];
+
+  if (isExpense) {
+    const toggleLabel =
+      entry.ledger_status === "CLEARED" ? "Mark Pending" : "Mark Cleared";
+    rows.push([
+      {
+        text: toggleLabel,
+        callback_data: `${CB.TRK_ENTRY_TOGGLE}${trackerId}:${entry.id}:${page}:${code}`,
+      },
+      {
+        text: "Delete Entry",
+        callback_data: `${CB.TRK_ENTRY_DEL}${trackerId}:${entry.id}:${page}:${code}`,
+      },
+    ]);
+  } else {
+    rows.push([
+      {
+        text: "Delete Entry",
+        callback_data: `${CB.TRK_ENTRY_DEL}${trackerId}:${entry.id}:${page}:${code}`,
+      },
+    ]);
+  }
+
+  rows.push([
+    { text: "← Entries", callback_data: `${CB.TRK_HIST}${trackerId}:${page}:${code}` },
+    { text: "← Ledger", callback_data: `${CB.TRK_VIEW}${trackerId}` },
+  ]);
+  return { inline_keyboard: rows };
+}
+
+export function ledgerImportConfirmKeyboard(
+  token: string,
+  count: number
+): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: `Confirm Import (${count})`, callback_data: `${CB.TRK_IMPORT_OK}${token}` },
+        { text: "Cancel", callback_data: `${CB.TRK_IMPORT_NO}${token}` },
+      ],
+    ],
+  };
 }
 
 export function trackerBudgetKeyboard(tracker: PersonalTrackerRecord): InlineKeyboardMarkup {
@@ -1459,7 +1604,7 @@ export function archivedTrackersKeyboard(
   archived: (PersonalTrackerRecord & { total_paise: number })[]
 ): InlineKeyboardMarkup {
   const btns: InlineKeyboardButton[] = archived.slice(0, 12).map((t) => ({
-    text: `${truncateLabel(t.tag, 13)} · ${formatINRCompact(t.total_paise)}`,
+    text: `${truncateLabel(trackerButtonLabel(t), 14)} · ${formatINRCompact(t.total_paise)}`,
     callback_data: `${CB.TRK_ARCH_VIEW}${t.id}`,
   }));
   const rows: InlineKeyboardButton[][] = [];

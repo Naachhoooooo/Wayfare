@@ -171,6 +171,15 @@ export async function handlePoolCallbacks(params: {
     }
     await ledger.toggleBudgetAdjustment(adj, false);
     await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Reverted · ${escapeHTML(adj.id)}</i>`);
+    const mirror = await mirrors.getByEventId(adj.event_id);
+    if (mirror && adj.mirror_message_id) {
+      await deleteOrRedactMirroredCard({
+        tg,
+        mirror,
+        mirrorMessageId: adj.mirror_message_id,
+        fallbackHtml: `<i>Reverted · ${escapeHTML(adj.id)}</i>`,
+      });
+    }
     await tg.answerCallbackQuery(cq.id, "Budget change reverted (Restore in Audit Log)");
     ctx.waitUntil(
       Promise.all([
@@ -200,7 +209,7 @@ export async function handlePoolCallbacks(params: {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: `${msg.text || `Restored ${refId}`}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
+        text: `${escapeHTML(msg.text || `Restored ${refId}`)}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
         reply_markup: { inline_keyboard: [] },
       });
       await tg.answerCallbackQuery(cq.id, "Restored");

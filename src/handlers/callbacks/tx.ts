@@ -746,6 +746,23 @@ export async function handleTxCallbacks(params: {
 
   if (!isTxMutating) return false;
 
+  // Allow Event Group collaborators to close their own separate Request Edit menu card via Back
+  if (!ownerActor && msg && data.startsWith(CB.TX_CAT_BACK)) {
+    const txId = data.slice(CB.TX_CAT_BACK.length);
+    const tx = await ledger.getTransaction(txId);
+    if (
+      tx &&
+      activeMirror &&
+      tx.event_id === activeMirror.event_id &&
+      msg.message_id !== tx.mirror_message_id &&
+      msg.message_id !== tx.source_message_id
+    ) {
+      await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Edit request cancelled.</i>`);
+      await tg.answerCallbackQuery(cq.id, "Cancelled");
+      return true;
+    }
+  }
+
   if (!ownerActor || !msg) {
     await tg.answerCallbackQuery(cq.id, "Only the Event Manager can edit expenses.", true);
     return true;
@@ -1154,6 +1171,11 @@ export async function handleTxCallbacks(params: {
       await tg.answerCallbackQuery(cq.id, "Invalid payer.", true);
       return true;
     }
+    const member = await events.getParticipantById(pid);
+    if (!member || member.event_id !== tx.event_id || member.is_active !== 1) {
+      await tg.answerCallbackQuery(cq.id, "That member is not active in this event.", true);
+      return true;
+    }
     const prevPayerId = tx.paid_by_participant_id;
     await ledger.updateTripPayer(tx.id, tx.event_id, pid, tx.approval_status === "APPROVED");
     const updated = await ledger.getTransaction(tx.id);
@@ -1367,7 +1389,7 @@ export async function handleTxCallbacks(params: {
       await tg.safeEditMessageText({
         chat_id: msg.chat.id,
         message_id: msg.message_id,
-        text: `${msg.text || `Restored ${txId}`}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
+        text: `${escapeHTML(msg.text || `Restored ${txId}`)}\n<i>Restored by ${escapeHTML(actorLabel)}</i>`,
         reply_markup: { inline_keyboard: [] },
       });
       await tg.answerCallbackQuery(cq.id, "Expense restored");

@@ -3,7 +3,7 @@ import { UNDO_TTL_SECONDS } from "../../config/constants";
 import { WorkspaceRepo } from "../../db/workspace";
 import { parseAddBalanceCommand, parsePocketArg } from "../../domain/balance-parser";
 import { buildPersonalCsv, buildTrackerCsv, buildTripCsv } from "../../domain/csv";
-import { formatINR, parseRupeesToPaise } from "../../domain/money";
+import { formatINR, parseManualReminderText, parseRupeesToPaise } from "../../domain/money";
 import { parseBareAmountOnly } from "../../domain/parser";
 import { logAuditEvent } from "../../services/audit";
 import {
@@ -738,9 +738,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         }),
       });
     }
-    const amtMatch = body.match(/(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?k?)/i);
-    const amountPaise = amtMatch ? parseRupeesToPaise(amtMatch[1]) : 0;
-    const title = body.replace(amtMatch ? amtMatch[0] : "", "").replace(/\s+/g, " ").trim() || "Pending Action";
+    const { title, amountPaise } = parseManualReminderText(body);
 
     const remId = await reminders.createReminder({ kind: "MANUAL", title, amountPaise });
     if (ws.supergroup_id && ws.topic_reminders) {
@@ -751,11 +749,17 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         reply_markup: manualReminderKeyboard(remId),
         silent: false,
       });
+      return TelegramClient.webhookResponse("sendMessage", {
+        chat_id: msg.chat.id,
+        message_thread_id: threadId,
+        text: `Reminder posted to <b>Reminders</b>.`,
+      });
     }
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: `Reminder posted to <b>Reminders</b>.`,
+      text: renderManualReminderCard({ title, amountPaise }),
+      reply_markup: manualReminderKeyboard(remId),
     });
   }
 
