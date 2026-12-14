@@ -190,6 +190,7 @@ export class DraftsRepo {
       amountPaise?: number | null;
       purpose?: string | null;
       category?: Category | null;
+      trackerId?: number | null;
       paymentSource?: PaymentSource;
       paymentMethod?: PaymentMethod;
     }
@@ -201,6 +202,8 @@ export class DraftsRepo {
     const nextAmount = patch.amountPaise !== undefined ? patch.amountPaise : existing.amount_paise;
     const nextPurpose = patch.purpose !== undefined ? patch.purpose : existing.purpose;
     const nextCategory = patch.category !== undefined ? patch.category : existing.category;
+    const nextTrackerId =
+      patch.trackerId !== undefined ? patch.trackerId : (existing.tracker_id ?? null);
     const nextSource = patch.paymentSource ?? existing.payment_source;
     const nextMethod = patch.paymentMethod ?? existing.payment_method;
     const nextExpires = Math.floor(Date.now() / 1000) + DRAFT_TTL_SECONDS;
@@ -208,7 +211,7 @@ export class DraftsRepo {
     await this.db
       .prepare(
         `UPDATE tx_drafts
-         SET step = ?, amount_paise = ?, purpose = ?, category = ?,
+         SET step = ?, amount_paise = ?, purpose = ?, category = ?, tracker_id = ?,
              payment_source = ?, payment_method = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP
          WHERE token = ? AND actor_telegram_id = ?`
       )
@@ -217,6 +220,7 @@ export class DraftsRepo {
         nextAmount,
         nextPurpose,
         nextCategory,
+        nextTrackerId,
         nextSource,
         nextMethod,
         nextExpires,
@@ -231,10 +235,24 @@ export class DraftsRepo {
       amount_paise: nextAmount,
       purpose: nextPurpose,
       category: nextCategory,
+      tracker_id: nextTrackerId,
       payment_source: nextSource,
       payment_method: nextMethod,
       expires_at: nextExpires,
     };
+  }
+
+  async updateTrackerId(
+    token: string,
+    actorTelegramId: number,
+    trackerId: number | null
+  ): Promise<TxDraftRecord | null> {
+    const existing = await this.getByToken(token);
+    if (!existing || existing.actor_telegram_id !== actorTelegramId) return null;
+    return this.updateDraft(token, actorTelegramId, {
+      step: existing.step,
+      trackerId,
+    });
   }
 
   // Atomic TOCTOU-free consume on final commit

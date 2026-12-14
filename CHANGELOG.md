@@ -4,6 +4,16 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.0] - 2026-12-13
+
+### Added
+- **Complete Button-Driven `/ledger` Management Menus (`src/handlers/callbacks/trackers.ts`, `src/ui/cards/trackers.ts`, `src/ui/keyboards.ts`)**:
+  - Added full interactive controls directly inside `/ledger` with zero slash commands required: **`➕ New Ledger`** (guided 1-message create prompt), **`📜 History`** (8-per-page paginated ledger log), **`💸 Budget`** (quick presets `₹10k` / `₹25k` / `₹50k` / `₹1L`, **`✏️ Custom Amount`** supporting absolute and `+/-` adjustments, and `Remove Budget`), **`Monthly: ON/OFF`**, **`📦 Export CSV`**, safe two-step **`🗄️ Archive`** confirmation, and **`🗄️ Archived (N)`** browsing with one-tap **`♻️ Restore Ledger`**.
+- **One-Tap Transaction Routing to Long-Term Ledgers (`src/services/ledger-routing.ts`, `src/handlers/callbacks/tx.ts`, `src/handlers/drafts.ts`)**:
+  - Added a **`📒 Ledger`** (or **`📒 #Tag`**) button on every saved personal expense slip so you can assign, switch, or unlink a transaction from any active Long-Term Ledger in two taps.
+  - Added a **`📒 Ledger: Personal ▾`** destination picker on Step 3/3 of guided expense entry (`/add`, `➕ Record Expense`, or bare amount) whenever active ledgers exist.
+  - Routing a transaction into a ledger with a solo Supergroup `#Topic` updates lifetime & monthly totals, refreshes pinned dashboards, posts a live synchronized slip copy inside that ledger's topic, and automatically cleans up or syncs companion copies on edit, re-route, unlink, receipt attachment, or Undo.
+
 ## [3.13.0] - 2026-12-13
 
 ### Fixed

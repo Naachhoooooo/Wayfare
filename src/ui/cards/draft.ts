@@ -8,10 +8,11 @@ export function renderTxDraftCard(params: {
   amountPaise?: number | null;
   purpose?: string | null;
   category?: string | null;
+  ledgerTag?: string | null;
   errorHint?: string;
   isEventGroup?: boolean;
 }): string {
-  const { scopeLabel, step, amountPaise, purpose, category, errorHint, isEventGroup } = params;
+  const { scopeLabel, step, amountPaise, purpose, category, ledgerTag, errorHint, isEventGroup } = params;
   const stepNum = step === "AMOUNT" ? 1 : step === "PURPOSE" ? 2 : 3;
   const stepName = step === "AMOUNT" ? "Amount" : step === "PURPOSE" ? "Purpose" : "Payment Method";
   const bar = progressBar(stepNum / 3, 10);
@@ -29,8 +30,11 @@ export function renderTxDraftCard(params: {
     const catSuffix = category ? ` <i>(${escapeHTML(category)})</i>` : "";
     lines.push(`Purpose: <b>${escapeHTML(purpose)}</b>${catSuffix}`);
   }
+  if (ledgerTag) {
+    lines.push(`Ledger: <b>${escapeHTML(ledgerTag)}</b>`);
+  }
 
-  if (amountPaise || purpose) {
+  if (amountPaise || purpose || ledgerTag) {
     lines.push(``);
   }
 

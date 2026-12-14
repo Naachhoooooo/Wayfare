@@ -1,6 +1,7 @@
-// Wayfare v3.13.0 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v3.14.0 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Long-Term Ledgers + Live Event Groups
 
+import { ActionsRepo } from "./db/actions";
 import { claimUpdateId } from "./db/client";
 import { DraftsRepo } from "./db/drafts";
 import { EventsRepo } from "./db/events";
@@ -9,6 +10,7 @@ import { UsersRepo } from "./db/users";
 import { WorkspaceRepo } from "./db/workspace";
 import { parseExpenseString } from "./domain/parser";
 import { handleCallbackQuery } from "./handlers/callbacks";
+import { handleLedgerPromptTextReply } from "./handlers/callbacks/trackers";
 import { handleCommand } from "./handlers/commands";
 import { handleDraftTextReply } from "./handlers/drafts";
 import { handleExpenseMessage } from "./handlers/expenses";
@@ -34,7 +36,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v3.13.0 Online", { status: 200 });
+      return new Response("Wayfare v3.14.0 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check
@@ -190,6 +192,28 @@ export default {
             );
           }
         }
+        if (inOwnerPrivateVault) {
+          const clearedPromptIds = await new ActionsRepo(env.DB).clearLedgerPromptsForSlot(
+            String(chat.id),
+            msg.message_thread_id,
+            actorId
+          );
+          if (clearedPromptIds.length > 0) {
+            ctx.waitUntil(
+              Promise.all(
+                clearedPromptIds.map((pid) =>
+                  tg
+                    .safeEditReplyMarkup({
+                      chat_id: chat.id,
+                      message_id: pid,
+                      reply_markup: { inline_keyboard: [] },
+                    })
+                    .catch(() => undefined)
+                )
+              )
+            );
+          }
+        }
         return await handleCommand(msg, env, tg, ctx, ws, activeMirror);
       }
 
@@ -207,6 +231,23 @@ export default {
       }
 
       if (inOwnerPrivateVault) {
+        // 8b. Active Interactive Ledger Prompt (New Ledger or Custom Budget)
+        const ledgerPrompt = await new ActionsRepo(env.DB).findActiveLedgerPromptForSlot(
+          String(chat.id),
+          msg.message_thread_id,
+          actorId
+        );
+        if (ledgerPrompt) {
+          return await handleLedgerPromptTextReply({
+            msg,
+            prompt: ledgerPrompt,
+            env,
+            tg,
+            ctx,
+            ws,
+          });
+        }
+
         const draftsRepo = new DraftsRepo(env.DB);
         const vaultDraft = await draftsRepo.getActiveForSlot(
           String(chat.id),

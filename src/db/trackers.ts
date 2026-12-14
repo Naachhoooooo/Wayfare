@@ -5,6 +5,8 @@
 import {
   PersonalTrackerRecord,
   TrackerEntryRecord,
+  TrackerHistoryPage,
+  TrackerOverviewItem,
   TrackerSummary,
 } from "../types/domain";
 import { ensureColumns } from "./schema";
@@ -144,9 +146,23 @@ export class TrackersRepo {
     }
   }
 
-  async listActive(): Promise<
-    (PersonalTrackerRecord & { total_paise: number; entry_count: number; last_entry_date: string | null })[]
-  > {
+  async listActive(): Promise<TrackerOverviewItem[]> {
+    return this.listByStatus("ACTIVE");
+  }
+
+  async listArchived(): Promise<TrackerOverviewItem[]> {
+    return this.listByStatus("ARCHIVED");
+  }
+
+  async countArchived(): Promise<number> {
+    await this.ensureSchema();
+    const row = await this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM personal_trackers WHERE status = 'ARCHIVED'")
+      .first<{ cnt: number }>();
+    return Number(row?.cnt ?? 0);
+  }
+
+  private async listByStatus(status: "ACTIVE" | "ARCHIVED"): Promise<TrackerOverviewItem[]> {
     await this.ensureSchema();
     const { results } = await this.db
       .prepare(
@@ -156,22 +172,83 @@ export class TrackersRepo {
                 MAX(CASE WHEN t.is_active = 1 THEN t.expense_date END) AS last_entry_date
          FROM personal_trackers pt
          LEFT JOIN transactions t ON t.tracker_id = pt.id
-         WHERE pt.status = 'ACTIVE'
+         WHERE pt.status = ?
          GROUP BY pt.id
          ORDER BY COALESCE(MAX(t.created_at), pt.updated_at) DESC, pt.id DESC`
       )
-      .all<
-        PersonalTrackerRecord & {
-          total_paise: number;
-          entry_count: number;
-          last_entry_date: string | null;
-        }
-      >();
+      .bind(status)
+      .all<TrackerOverviewItem>();
     return results.map((r) => ({
       ...r,
       total_paise: Number(r.total_paise ?? 0),
       entry_count: Number(r.entry_count ?? 0),
     }));
+  }
+
+  async listHistoryPage(
+    trackerId: number,
+    page: number,
+    pageSize = 8
+  ): Promise<TrackerHistoryPage | null> {
+    await this.ensureSchema();
+    const tracker = await this.getById(trackerId, true);
+    if (!tracker) return null;
+
+    const agg = await this.db
+      .prepare(
+        `SELECT COALESCE(SUM(amount_paise), 0) AS total_paise,
+                COUNT(*) AS entry_count
+         FROM transactions
+         WHERE tracker_id = ? AND is_active = 1`
+      )
+      .bind(trackerId)
+      .first<{ total_paise: number; entry_count: number }>();
+
+    const totalCount = Number(agg?.entry_count ?? 0);
+    const totalPaise = Number(agg?.total_paise ?? 0);
+    const safePageSize = Math.max(1, Math.min(20, pageSize));
+    const totalPages = Math.max(1, Math.ceil(totalCount / safePageSize));
+    const safePage = Math.min(Math.max(1, Math.trunc(page || 1)), totalPages);
+    const offset = (safePage - 1) * safePageSize;
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, expense_date, category, description, amount_paise, payment_method,
+                CASE WHEN receipt_file_id IS NOT NULL THEN 1 ELSE 0 END AS has_receipt
+         FROM transactions
+         WHERE tracker_id = ? AND is_active = 1
+         ORDER BY expense_date DESC, created_at DESC
+         LIMIT ? OFFSET ?`
+      )
+      .bind(trackerId, safePageSize, offset)
+      .all<{
+        id: string;
+        expense_date: string;
+        category: string;
+        description: string;
+        amount_paise: number;
+        payment_method: string;
+        has_receipt: number;
+      }>();
+
+    const entries: TrackerEntryRecord[] = results.map((e) => ({
+      id: e.id,
+      expense_date: e.expense_date,
+      category: e.category,
+      description: e.description,
+      amount_paise: Number(e.amount_paise),
+      payment_method: e.payment_method,
+      has_receipt: e.has_receipt === 1,
+    }));
+
+    return {
+      tracker,
+      entries,
+      totalCount,
+      totalPaise,
+      page: safePage,
+      totalPages,
+    };
   }
 
   async getSummary(trackerId: number, yearMonth: string, limit = 12): Promise<TrackerSummary | null> {

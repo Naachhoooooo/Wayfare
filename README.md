@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.10.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.14.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -380,8 +380,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v3.13.0 -m "Wayfare v3.13.0"
-git push origin v3.13.0
+git tag -a v3.14.0 -m "Wayfare v3.14.0"
+git push origin v3.14.0
 ```
 
 ---

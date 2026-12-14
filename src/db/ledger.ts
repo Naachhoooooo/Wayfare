@@ -257,6 +257,23 @@ export class LedgerRepo {
     await this.db.prepare("UPDATE transactions SET category = ? WHERE id = ?").bind(category, txId).run();
   }
 
+  async updatePersonalTracker(txId: string, trackerId: number | null): Promise<boolean> {
+    await this.ensureSchema();
+    const res = await this.db
+      .prepare("UPDATE transactions SET tracker_id = ? WHERE id = ? AND is_personal = 1 AND is_active = 1")
+      .bind(trackerId, txId)
+      .run();
+    return (res.meta.changes ?? 0) > 0;
+  }
+
+  async setMirrorMessageId(txId: string, mirrorMsgId: number | null): Promise<void> {
+    await this.ensureSchema();
+    await this.db
+      .prepare("UPDATE transactions SET mirror_message_id = ? WHERE id = ?")
+      .bind(mirrorMsgId, txId)
+      .run();
+  }
+
   async togglePersonalPaymentMethod(txId: string): Promise<PaymentMethod | null> {
     const row = await this.db
       .prepare(

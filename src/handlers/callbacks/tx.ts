@@ -14,6 +14,7 @@ import {
   refreshPinnedDashboard,
   refreshTrackerPinnedDashboard,
 } from "../../services/dashboard";
+import { syncPersonalTxTopicMirror } from "../../services/ledger-routing";
 import { deleteOrRedactMirroredCard, editMirroredCard, sendToEventGroupWithRecovery } from "../../services/mirror";
 import { TelegramClient } from "../../services/telegram";
 import { Env } from "../../types/env";
@@ -46,6 +47,7 @@ import {
   swapOwnerKeyboard,
   tripSlipMirrorKeyboard,
   tripSlipOwnerKeyboard,
+  txLedgerPickerKeyboard,
 } from "../../ui/keyboards";
 import { checkAndPromptExpenseShortfall } from "../expenses";
 
@@ -65,21 +67,56 @@ export async function renderAndSyncTxCard(params: {
       : null;
 
   if (tx.is_personal === 1) {
+    const personalText = renderPersonalExpenseSlip({
+      txId: tx.id,
+      amountPaise: tx.amount_paise,
+      category: tx.category,
+      description: tx.description,
+      paymentMethod: tx.payment_method,
+      expenseDate: tx.expense_date,
+      hasReceipt: Boolean(tx.receipt_file_id),
+      trackerTag: tx.tracker_tag ?? null,
+    });
+    const personalMarkup = personalSlipKeyboard(
+      tx.id,
+      tx.payment_method,
+      ownerReceiptUrl,
+      tx.tracker_tag ?? null
+    );
+
     await tg.safeEditMessageText({
       chat_id: chatId,
       message_id: messageId,
-      text: renderPersonalExpenseSlip({
-        txId: tx.id,
-        amountPaise: tx.amount_paise,
-        category: tx.category,
-        description: tx.description,
-        paymentMethod: tx.payment_method,
-        expenseDate: tx.expense_date,
-        hasReceipt: Boolean(tx.receipt_file_id),
-        trackerTag: tx.tracker_tag ?? null,
-      }),
-      reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
+      text: personalText,
+      reply_markup: personalMarkup,
     });
+
+    const editedInTopicMirror =
+      Boolean(ws.supergroup_id && tx.mirror_message_id) &&
+      String(chatId) === ws.supergroup_id &&
+      messageId === tx.mirror_message_id;
+
+    if (editedInTopicMirror) {
+      if (
+        tx.source_chat_id &&
+        tx.source_message_id &&
+        !(tx.source_chat_id === String(chatId) && tx.source_message_id === messageId)
+      ) {
+        await tg.safeEditMessageText({
+          chat_id: tx.source_chat_id,
+          message_id: tx.source_message_id,
+          text: personalText,
+          reply_markup: personalMarkup,
+        });
+      }
+    } else if (ws.supergroup_id && tx.mirror_message_id) {
+      await tg.safeEditMessageText({
+        chat_id: ws.supergroup_id,
+        message_id: tx.mirror_message_id,
+        text: personalText,
+        reply_markup: personalMarkup,
+      });
+    }
     return;
   }
 
@@ -215,10 +252,29 @@ export async function restoreEntityById(params: {
           hasReceipt: Boolean(tx.receipt_file_id),
           trackerTag: tx.tracker_tag ?? null,
         }),
-        reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
+        reply_markup: personalSlipKeyboard(
+          tx.id,
+          tx.payment_method,
+          ownerReceiptUrl,
+          tx.tracker_tag ?? null
+        ),
         silent: true,
       });
-      await ledger.setTransactionMessages(tx.id, sent.result?.message_id ?? null);
+      const restoredMsgId = sent.result?.message_id ?? null;
+      await ledger.setTransactionMessages(tx.id, restoredMsgId);
+      if (tx.tracker_id) {
+        const tracker = await new TrackersRepo(env.DB).getById(tx.tracker_id, true);
+        if (tracker?.thread_id) {
+          await syncPersonalTxTopicMirror({
+            env,
+            tg,
+            ws,
+            tx: { ...tx, source_message_id: restoredMsgId ?? tx.source_message_id },
+            targetTracker: tracker,
+            previousMirrorMessageId: null,
+          });
+        }
+      }
     } else if (tx.event_id && ws.supergroup_id) {
       const evt = await events.getById(tx.event_id, true);
       const splits = await ledger.getTransactionSplits(tx.id);
@@ -576,7 +632,34 @@ export async function handleTxCallbacks(params: {
     await ledger.setTransactionActive(tx.id, tx.event_id, false);
     await tg.deleteOrRedact(msg.chat.id, msg.message_id, `<i>Removed · ${escapeHTML(tx.id)}</i>`);
 
-    if (tx.event_id) {
+    if (tx.is_personal === 1) {
+      const triggeredInTopicMirror =
+        Boolean(ws.supergroup_id && tx.mirror_message_id) &&
+        String(msg.chat.id) === ws.supergroup_id &&
+        msg.message_id === tx.mirror_message_id;
+
+      if (triggeredInTopicMirror) {
+        if (
+          tx.source_chat_id &&
+          tx.source_message_id &&
+          !(tx.source_chat_id === String(msg.chat.id) && tx.source_message_id === msg.message_id)
+        ) {
+          await tg.deleteOrRedact(
+            tx.source_chat_id,
+            tx.source_message_id,
+            `<i>Removed · ${escapeHTML(tx.id)}</i>`
+          );
+        }
+        await ledger.setMirrorMessageId(tx.id, null);
+      } else if (ws.supergroup_id && tx.mirror_message_id) {
+        await tg.deleteOrRedact(
+          ws.supergroup_id,
+          tx.mirror_message_id,
+          `<i>Removed · ${escapeHTML(tx.id)}</i>`
+        );
+        await ledger.setMirrorMessageId(tx.id, null);
+      }
+    } else if (tx.event_id) {
       const mirror = await mirrors.getByEventId(tx.event_id);
       const triggeredInMirror = Boolean(mirror && String(msg.chat.id) === mirror.mirror_chat_id);
 
@@ -630,6 +713,9 @@ export async function handleTxCallbacks(params: {
     data.startsWith(CB.TX_CAT_SET) ||
     data.startsWith(CB.TX_CAT_BACK) ||
     data.startsWith(CB.TX_METHOD) ||
+    data.startsWith(CB.TX_TRK_OPEN) ||
+    data.startsWith(CB.TX_TRK_SET) ||
+    data.startsWith(CB.TX_TRK_BACK) ||
     data.startsWith(CB.TX_PAYER_CYC) ||
     data.startsWith(CB.TX_PAYER_SET) ||
     data.startsWith(CB.TX_SOURCE) ||
@@ -740,6 +826,155 @@ export async function handleTxCallbacks(params: {
           details: `switched ${tx.id} method to ${nextMethod}`,
         }),
       ])
+    );
+    return true;
+  }
+
+  // Personal Slip Ledger Routing Picker Open
+  if (data.startsWith(CB.TX_TRK_OPEN)) {
+    const txId = data.slice(CB.TX_TRK_OPEN.length);
+    const tx = await ledger.getTransaction(txId);
+    if (!tx || tx.is_active === 0 || tx.is_personal !== 1) {
+      await tg.answerCallbackQuery(cq.id, "Personal expense not found.", true);
+      return true;
+    }
+    const activeTrackers = await new TrackersRepo(env.DB).listActive();
+    if (activeTrackers.length === 0 && !tx.tracker_id) {
+      await tg.answerCallbackQuery(cq.id, "No active ledgers yet. Create one in /ledger.", true);
+      return true;
+    }
+    await tg.safeEditReplyMarkup({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      reply_markup: txLedgerPickerKeyboard(tx.id, activeTrackers, tx.tracker_id),
+    });
+    await tg.answerCallbackQuery(cq.id, "Choose a ledger");
+    return true;
+  }
+
+  // Personal Slip Ledger Routing Picker Cancel / Back
+  if (data.startsWith(CB.TX_TRK_BACK)) {
+    const txId = data.slice(CB.TX_TRK_BACK.length);
+    const tx = await ledger.getTransaction(txId);
+    if (tx) {
+      await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+    }
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // Personal Slip Ledger Route / Unlink
+  if (data.startsWith(CB.TX_TRK_SET)) {
+    const rest = data.slice(CB.TX_TRK_SET.length);
+    const sep = rest.indexOf(":");
+    const txId = sep >= 0 ? rest.slice(0, sep) : "";
+    const targetId = sep >= 0 ? Number.parseInt(rest.slice(sep + 1), 10) : Number.NaN;
+
+    const tx = txId ? await ledger.getTransaction(txId) : null;
+    if (!tx || tx.is_active === 0 || tx.is_personal !== 1 || !Number.isInteger(targetId) || targetId < 0) {
+      await tg.answerCallbackQuery(cq.id, "Expense not found.", true);
+      return true;
+    }
+
+    const trackersRepo = new TrackersRepo(env.DB);
+    const targetTracker = targetId > 0 ? await trackersRepo.getById(targetId) : null;
+    if (targetId > 0 && !targetTracker) {
+      await tg.answerCallbackQuery(cq.id, "That ledger is archived or unavailable.", true);
+      return true;
+    }
+
+    const prevTrackerId = tx.tracker_id ?? null;
+    const prevMirrorId = tx.mirror_message_id ?? null;
+    const nextTrackerId = targetTracker ? targetTracker.id : null;
+
+    if (prevTrackerId === nextTrackerId) {
+      await renderAndSyncTxCard({ env, tg, ws, tx, chatId: msg.chat.id, messageId: msg.message_id });
+      await tg.answerCallbackQuery(
+        cq.id,
+        targetTracker ? `Already in ${targetTracker.tag}` : "Already Personal Only"
+      );
+      return true;
+    }
+
+    await ledger.updatePersonalTracker(tx.id, nextTrackerId);
+    const updated = await ledger.getTransaction(tx.id);
+    if (updated) {
+      const triggeredFromMirror =
+        Boolean(ws.supergroup_id && prevMirrorId) &&
+        String(msg.chat.id) === ws.supergroup_id &&
+        msg.message_id === prevMirrorId;
+
+      await syncPersonalTxTopicMirror({
+        env,
+        tg,
+        ws,
+        tx: updated,
+        targetTracker,
+        previousMirrorMessageId: prevMirrorId,
+      });
+
+      const ownerReceiptUrl =
+        updated.receipt_topic_msg_id && ws.supergroup_id
+          ? buildMessageLink(ws.supergroup_id, updated.receipt_topic_msg_id)
+          : null;
+      const updatedText = renderPersonalExpenseSlip({
+        txId: updated.id,
+        amountPaise: updated.amount_paise,
+        category: updated.category,
+        description: updated.description,
+        paymentMethod: updated.payment_method,
+        expenseDate: updated.expense_date,
+        hasReceipt: Boolean(updated.receipt_file_id),
+        trackerTag: updated.tracker_tag ?? null,
+      });
+      const updatedMarkup = personalSlipKeyboard(
+        updated.id,
+        updated.payment_method,
+        ownerReceiptUrl,
+        updated.tracker_tag ?? null
+      );
+
+      if (triggeredFromMirror) {
+        if (updated.source_chat_id && updated.source_message_id) {
+          await tg.safeEditMessageText({
+            chat_id: updated.source_chat_id,
+            message_id: updated.source_message_id,
+            text: updatedText,
+            reply_markup: updatedMarkup,
+          });
+        }
+      } else {
+        await tg.safeEditMessageText({
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: updatedText,
+          reply_markup: updatedMarkup,
+        });
+      }
+
+      ctx.waitUntil(
+        Promise.all([
+          refreshPinnedDashboard(env, tg, ws),
+          prevTrackerId ? refreshTrackerPinnedDashboard(env, tg, ws, prevTrackerId) : Promise.resolve(),
+          nextTrackerId ? refreshTrackerPinnedDashboard(env, tg, ws, nextTrackerId) : Promise.resolve(),
+          logAuditEvent({
+            env,
+            tg,
+            ws,
+            action: "TX_ROUTE",
+            actorUserId: actor.id,
+            actorLabel,
+            refType: "TX",
+            refId: updated.id,
+            details: `routed ${updated.id} (${formatINR(updated.amount_paise)}, ${updated.description}) to ${targetTracker ? targetTracker.tag : "Personal Only"}`,
+          }),
+        ])
+      );
+    }
+
+    await tg.answerCallbackQuery(
+      cq.id,
+      targetTracker ? `Routed to ${targetTracker.tag}` : "Moved to Personal Only"
     );
     return true;
   }

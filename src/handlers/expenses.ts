@@ -14,6 +14,7 @@ import {
   refreshPinnedDashboard,
   refreshTrackerPinnedDashboard,
 } from "../services/dashboard";
+import { syncPersonalTxTopicMirror } from "../services/ledger-routing";
 import { sendToEventGroupWithRecovery } from "../services/mirror";
 import { getOwnerId } from "../services/security";
 import { TelegramClient } from "../services/telegram";
@@ -252,7 +253,7 @@ export async function handleExpenseMessage(
         hasReceipt: false,
         trackerTag: targetTracker?.tag ?? null,
       }),
-      reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod),
+      reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod, null, targetTracker?.tag ?? null),
       silent: true,
     });
 
@@ -263,6 +264,19 @@ export async function handleExpenseMessage(
       (async () => {
         if (sent.ok && sent.result?.message_id) {
           await ledger.setTransactionMessages(txId, sent.result.message_id);
+        }
+        if (targetTracker?.thread_id) {
+          const savedTx = await ledger.getTransaction(txId);
+          if (savedTx) {
+            await syncPersonalTxTopicMirror({
+              env,
+              tg,
+              ws,
+              tx: savedTx,
+              targetTracker,
+              previousMirrorMessageId: null,
+            });
+          }
         }
         await Promise.all([
           refreshPinnedDashboard(env, tg, ws),

@@ -101,6 +101,9 @@ export const CB = {
   TX_RESTORE: "tx:re:",        // tx:re:TX-XXXXXXXX
   TX_APPROVE: "tx:ap:",        // tx:ap:TX-XXXXXXXX
   TX_REJECT: "tx:rj:",         // tx:rj:TX-XXXXXXXX
+  TX_TRK_OPEN: "tx:lo:",       // tx:lo:TX-XXXXXXXX (Open Ledger routing picker on personal slip)
+  TX_TRK_SET: "tx:ls:",        // tx:ls:TX-XXXXXXXX:<trackerId|0> (Assign or unlink ledger)
+  TX_TRK_BACK: "tx:lb:",       // tx:lb:TX-XXXXXXXX (Return from Ledger routing picker)
 
   // Kitty Deposits & Swaps
   DEP_METHOD: "dp:mt:",        // dp:mt:DEP-XXXXXXXX
@@ -196,11 +199,22 @@ export const CB = {
 
   // Long-Term Ledgers (/ledger & solo topics)
   TRK_LIST: "tk:ls",           // Open Long-Term Ledgers overview
+  TRK_NEW: "tk:nw",            // Start interactive New Ledger prompt
   TRK_VIEW: "tk:vw:",          // tk:vw:<trackerId>
   TRK_REF: "tk:rf:",           // tk:rf:<trackerId>
+  TRK_HIST: "tk:hs:",          // tk:hs:<trackerId>:<page> (Paginated lifetime history)
+  TRK_HIST_NOOP: "tk:hp",      // Non-responsive history page indicator
+  TRK_BUDGET_OPEN: "tk:bo:",   // tk:bo:<trackerId> (Open Ledger Budget sub-menu)
+  TRK_BUDGET_SET: "tk:bs:",    // tk:bs:<trackerId>:<paise> (Preset or clear budget)
+  TRK_BUDGET_CUSTOM: "tk:bc:", // tk:bc:<trackerId> (Start Custom Budget reply prompt)
   TRK_MONTHLY: "tk:mo:",       // tk:mo:<trackerId> (Toggle include in monthly spend)
   TRK_CSV: "tk:cv:",           // tk:cv:<trackerId> (Export lifetime ledger CSV)
-  TRK_ARCHIVE: "tk:ar:",       // tk:ar:<trackerId> (Archive ledger)
+  TRK_ARCH_CONFIRM: "tk:ac:",  // tk:ac:<trackerId> (Archive confirmation prompt)
+  TRK_ARCHIVE: "tk:ar:",       // tk:ar:<trackerId> (Execute archive ledger)
+  TRK_ARCH_LIST: "tk:al",      // Open Archived Ledgers overview
+  TRK_ARCH_VIEW: "tk:av:",     // tk:av:<trackerId> (View archived ledger detail)
+  TRK_RESTORE: "tk:rs:",       // tk:rs:<trackerId> (Restore archived ledger to ACTIVE)
+  TRK_PROMPT_CANCEL: "tk:px:", // tk:px:<token> (Cancel active create/budget prompt)
 
   // Interactive 3-Step Transaction Wizard (Amount -> Purpose -> Payment Method)
   REC_START: "rc:go:",         // rc:go:P | rc:go:E:<eventId> | rc:go:T:<trackerId>
@@ -208,4 +222,10 @@ export const CB = {
   DFT_SAVE: "df:sv:",          // df:sv:DFT-XXXXXXXX:<PU|PC|PD|KU|KC> (21B)
   DFT_BACK: "df:bk:",          // df:bk:DFT-XXXXXXXX (18B)
   DFT_CANCEL: "df:cn:",        // df:cn:DFT-XXXXXXXX (18B)
+  DFT_TRK_OPEN: "df:lo:",      // df:lo:DFT-XXXXXXXX (Open Ledger picker on Step 3)
+  DFT_TRK_SET: "df:ls:",       // df:ls:DFT-XXXXXXXX:<trackerId|0> (Select/unlink Ledger on Step 3)
+  DFT_TRK_BACK: "df:lb:",      // df:lb:DFT-XXXXXXXX (Return from Step 3 Ledger picker)
 } as const;
+
+export const LEDGER_HISTORY_PAGE_SIZE = 8;
+export const LEDGER_PROMPT_TTL_SECONDS = 600;

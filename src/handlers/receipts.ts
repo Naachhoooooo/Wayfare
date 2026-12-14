@@ -108,21 +108,36 @@ export async function archiveReceiptToVaultAndUpdateSlips(params: {
   // 2. Refresh owner's private slip to show [ View Receipt ↗ ]
   if (tx.source_chat_id && tx.source_message_id) {
     if (tx.is_personal === 1) {
+      const personalText = renderPersonalExpenseSlip({
+        txId: tx.id,
+        amountPaise: tx.amount_paise,
+        category: tx.category,
+        description: tx.description,
+        paymentMethod: tx.payment_method,
+        expenseDate: tx.expense_date,
+        hasReceipt: true,
+        trackerTag: tx.tracker_tag ?? null,
+      });
+      const personalMarkup = personalSlipKeyboard(
+        tx.id,
+        tx.payment_method,
+        ownerReceiptUrl,
+        tx.tracker_tag ?? null
+      );
       await tg.safeEditMessageText({
         chat_id: tx.source_chat_id,
         message_id: tx.source_message_id,
-        text: renderPersonalExpenseSlip({
-          txId: tx.id,
-          amountPaise: tx.amount_paise,
-          category: tx.category,
-          description: tx.description,
-          paymentMethod: tx.payment_method,
-          expenseDate: tx.expense_date,
-          hasReceipt: true,
-          trackerTag: tx.tracker_tag ?? null,
-        }),
-        reply_markup: personalSlipKeyboard(tx.id, tx.payment_method, ownerReceiptUrl),
+        text: personalText,
+        reply_markup: personalMarkup,
       });
+      if (ws.supergroup_id && tx.mirror_message_id) {
+        await tg.safeEditMessageText({
+          chat_id: ws.supergroup_id,
+          message_id: tx.mirror_message_id,
+          text: personalText,
+          reply_markup: personalMarkup,
+        });
+      }
       if (tx.tracker_id) {
         await refreshTrackerPinnedDashboard(env, tg, ws, tx.tracker_id);
       }

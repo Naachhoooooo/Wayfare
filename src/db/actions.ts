@@ -106,4 +106,79 @@ export class ActionsRepo {
   async deletePendingAction(token: string): Promise<void> {
     await this.db.prepare("DELETE FROM pending_actions WHERE token = ?").bind(token).run();
   }
+
+  async findActiveLedgerPromptForSlot(
+    chatId: string,
+    threadId: number | undefined | null,
+    actorTelegramId: number
+  ): Promise<PendingActionRecord | null> {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const slotThreadId = threadId ?? 0;
+    try {
+      const { results } = await this.db
+        .prepare(
+          `SELECT token, action_type, actor_telegram_id, payload_json, expires_at
+           FROM pending_actions
+           WHERE action_type IN ('LEDGER_CREATE_PROMPT', 'LEDGER_BUDGET_PROMPT')
+             AND actor_telegram_id = ? AND expires_at >= ?
+           ORDER BY created_at DESC LIMIT 5`
+        )
+        .bind(actorTelegramId, nowSec)
+        .all<PendingActionRecord>();
+
+      for (const r of results) {
+        try {
+          const p = JSON.parse(r.payload_json) as { chatId?: string; threadId?: number };
+          if (String(p.chatId ?? "") === chatId && Number(p.threadId ?? 0) === slotThreadId) {
+            return r;
+          }
+        } catch {
+          // skip malformed
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async clearLedgerPromptsForSlot(
+    chatId: string,
+    threadId: number | undefined | null,
+    actorTelegramId: number
+  ): Promise<number[]> {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const slotThreadId = threadId ?? 0;
+    const clearedMsgIds: number[] = [];
+    try {
+      const { results } = await this.db
+        .prepare(
+          `SELECT token, payload_json
+           FROM pending_actions
+           WHERE action_type IN ('LEDGER_CREATE_PROMPT', 'LEDGER_BUDGET_PROMPT')
+             AND actor_telegram_id = ? AND expires_at >= ?`
+        )
+        .bind(actorTelegramId, nowSec)
+        .all<{ token: string; payload_json: string }>();
+
+      for (const r of results) {
+        try {
+          const p = JSON.parse(r.payload_json) as {
+            chatId?: string;
+            threadId?: number;
+            promptMessageId?: number | null;
+          };
+          if (String(p.chatId ?? "") === chatId && Number(p.threadId ?? 0) === slotThreadId) {
+            await this.deletePendingAction(r.token);
+            if (p.promptMessageId) clearedMsgIds.push(p.promptMessageId);
+          }
+        } catch {
+          // skip malformed
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return clearedMsgIds;
+  }
 }

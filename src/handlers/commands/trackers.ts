@@ -11,6 +11,7 @@ import {
   refreshPinnedDashboard,
   refreshTrackerPinnedDashboard,
 } from "../../services/dashboard";
+import { syncPersonalTxTopicMirror } from "../../services/ledger-routing";
 import { TelegramClient } from "../../services/telegram";
 import {
   renderCommandSyntaxCard,
@@ -36,12 +37,15 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
 
   // 1. /ledger (no args) -> Overview of all active Long-Term Ledgers
   if (args.length === 0) {
-    const list = await trackers.listActive();
+    const [list, archivedCount] = await Promise.all([
+      trackers.listActive(),
+      trackers.countArchived(),
+    ]);
     return TelegramClient.webhookResponse("sendMessage", {
       chat_id: msg.chat.id,
       message_thread_id: threadId,
-      text: renderTrackersOverviewCard(list),
-      ...(list.length > 0 ? { reply_markup: trackersOverviewKeyboard(list) } : {}),
+      text: renderTrackersOverviewCard(list, archivedCount),
+      reply_markup: trackersOverviewKeyboard(list, archivedCount),
     });
   }
 
@@ -265,7 +269,7 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
       hasReceipt: false,
       trackerTag: tracker.tag,
     }),
-    reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod),
+    reply_markup: personalSlipKeyboard(txId, parsed.paymentMethod, null, tracker.tag),
     silent: true,
   });
 
@@ -273,6 +277,16 @@ export async function handleTrackerCommands(c: OwnerCommandContext): Promise<Res
     (async () => {
       if (sent.ok && sent.result?.message_id) {
         await ledger.setTransactionMessages(txId, sent.result.message_id);
+      }
+      const savedTx = await ledger.getTransaction(txId);
+      if (savedTx) {
+        await syncPersonalTxTopicMirror({
+          env,
+          tg,
+          ws,
+          tx: savedTx,
+          targetTracker: tracker,
+        }).catch(() => undefined);
       }
       await Promise.all([
         refreshPinnedDashboard(env, tg, ws),

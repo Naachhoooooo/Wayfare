@@ -17,7 +17,9 @@ export type PendingActionType =
   | "SHORTFALL"
   | "ADD_RETRO"
   | "UNDO_IOU_REPAY"
-  | "UNDO_BUDGET";
+  | "UNDO_BUDGET"
+  | "LEDGER_CREATE_PROMPT"
+  | "LEDGER_BUDGET_PROMPT";
 
 export type Category =
   | "Food"
@@ -102,6 +104,21 @@ export interface TrackerSummary {
   firstDate: string | null;
   lastDate: string | null;
   recentEntries: TrackerEntryRecord[];
+}
+
+export type TrackerOverviewItem = PersonalTrackerRecord & {
+  total_paise: number;
+  entry_count: number;
+  last_entry_date: string | null;
+};
+
+export interface TrackerHistoryPage {
+  tracker: PersonalTrackerRecord;
+  entries: TrackerEntryRecord[];
+  totalCount: number;
+  totalPaise: number;
+  page: number;
+  totalPages: number;
 }
 
 export interface UserRecord {

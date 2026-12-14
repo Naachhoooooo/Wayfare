@@ -14,6 +14,8 @@ import {
 } from "../src/types/domain";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
+  renderArchivedTrackerDetailCard,
+  renderArchivedTrackersCard,
   renderActiveEventsCard,
   renderBudgetUndoneCard,
   renderCapAppliedCard,
@@ -31,6 +33,8 @@ import {
   renderIouReminderCard,
   renderIouRepaymentUndoneCard,
   renderKittySwapCard,
+  renderLedgerBudgetPromptCard,
+  renderLedgerCreatePromptCard,
   renderLowKittyAlertCard,
   renderManualReminderCard,
   renderMembersPanelCard,
@@ -51,8 +55,11 @@ import {
   renderSplitReminderCard,
   renderStartCard,
   renderTopicOnboardingCard,
+  renderTrackerArchiveConfirmCard,
+  renderTrackerBudgetCard,
   renderTrackerCreatedCard,
   renderTrackerDashboardCard,
+  renderTrackerHistoryCard,
   renderTrackersOverviewCard,
   renderTripExpenseSlip,
   renderTxDraftCard,
@@ -70,6 +77,8 @@ import {
 } from "../src/ui/html";
 import {
   activeEventsKeyboard,
+  archivedTrackerDetailKeyboard,
+  archivedTrackersKeyboard,
   auditRestoreKeyboard,
   balanceAddedKeyboard,
   budgetUndoKeyboard,
@@ -91,6 +100,7 @@ import {
   iouRecordedKeyboard,
   iouReminderKeyboard,
   iouRepaymentUndoKeyboard,
+  ledgerPromptCancelKeyboard,
   manualReminderKeyboard,
   membersPanelKeyboard,
   mirrorActiveKeyboard,
@@ -113,14 +123,19 @@ import {
   swapShortfallKeyboard,
   topicClosedKeyboard,
   topicOnboardingKeyboard,
+  trackerArchiveConfirmKeyboard,
+  trackerBudgetKeyboard,
   trackerDashboardKeyboard,
+  trackerHistoryKeyboard,
   trackersOverviewKeyboard,
   tripReportKeyboard,
   tripSlipMirrorKeyboard,
   tripSlipOwnerKeyboard,
   txDraftAmountKeyboard,
+  txDraftLedgerPickerKeyboard,
   txDraftMethodKeyboard,
   txDraftPurposeKeyboard,
+  txLedgerPickerKeyboard,
   undoWipeKeyboard,
 } from "../src/ui/keyboards";
 
@@ -370,11 +385,107 @@ describe("Telegram 64-byte callback_data limit, layout policy & HTML escaping", 
           true
         ),
       ],
+      ["personalSlipKeyboard(linked)", personalSlipKeyboard(sampleTx, "UPI", "https://t.me/c/123456789/99", "#Doctor")],
+      [
+        "txLedgerPickerKeyboard",
+        txLedgerPickerKeyboard(
+          sampleTx,
+          [
+            { id: 1, tag: "#Doctor" },
+            { id: 2, tag: "#Home" },
+          ],
+          1
+        ),
+      ],
+      [
+        "trackersOverviewKeyboard(withArchived)",
+        trackersOverviewKeyboard(
+          [
+            {
+              id: 1,
+              tag: "#Doctor",
+              name: "Doctor",
+              thread_id: 55,
+              dashboard_message_id: 120,
+              target_budget_paise: 5000000,
+              include_in_monthly: 1,
+              status: "ACTIVE",
+              created_at: "2026-12-01 00:00:00",
+              updated_at: "2026-12-01 00:00:00",
+              total_paise: 1250000,
+            },
+          ],
+          2
+        ),
+      ],
+      ["trackerHistoryKeyboard", trackerHistoryKeyboard({ trackerId: 1, page: 2, totalPages: 3 })],
+      [
+        "trackerBudgetKeyboard(set)",
+        trackerBudgetKeyboard({
+          id: 1,
+          tag: "#Doctor",
+          name: "Doctor",
+          thread_id: 55,
+          dashboard_message_id: 120,
+          target_budget_paise: 5000000,
+          include_in_monthly: 1,
+          status: "ACTIVE",
+          created_at: "2026-12-01 00:00:00",
+          updated_at: "2026-12-01 00:00:00",
+        }),
+      ],
+      [
+        "trackerBudgetKeyboard(none)",
+        trackerBudgetKeyboard({
+          id: 1,
+          tag: "#Doctor",
+          name: "Doctor",
+          thread_id: 55,
+          dashboard_message_id: 120,
+          target_budget_paise: 0,
+          include_in_monthly: 1,
+          status: "ACTIVE",
+          created_at: "2026-12-01 00:00:00",
+          updated_at: "2026-12-01 00:00:00",
+        }),
+      ],
+      ["trackerArchiveConfirmKeyboard", trackerArchiveConfirmKeyboard(1)],
+      [
+        "archivedTrackersKeyboard",
+        archivedTrackersKeyboard([
+          {
+            id: 9,
+            tag: "#OldCar",
+            name: "OldCar",
+            thread_id: null,
+            dashboard_message_id: null,
+            target_budget_paise: 0,
+            include_in_monthly: 0,
+            status: "ARCHIVED",
+            created_at: "2026-01-01 00:00:00",
+            updated_at: "2026-06-01 00:00:00",
+            total_paise: 450000,
+          },
+        ]),
+      ],
+      ["archivedTrackerDetailKeyboard", archivedTrackerDetailKeyboard(9)],
+      ["ledgerPromptCancelKeyboard", ledgerPromptCancelKeyboard("ACT-99Z8Y7X6")],
       ["tripSlipMirrorKeyboard(unified)", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: true, paymentSource: "PERSONAL", paymentMethod: "UPI" })],
       ["tripSlipMirrorKeyboard(pending)", tripSlipMirrorKeyboard({ txId: sampleTx, hasReceipt: false, pendingApproval: true })],
       ["txDraftAmountKeyboard", txDraftAmountKeyboard("DFT-9K2M4P1A")],
       ["txDraftPurposeKeyboard", txDraftPurposeKeyboard("DFT-9K2M4P1A")],
       ["txDraftMethodKeyboard(PERSONAL)", txDraftMethodKeyboard("DFT-9K2M4P1A", "PERSONAL")],
+      [
+        "txDraftMethodKeyboard(PERSONAL+Ledger)",
+        txDraftMethodKeyboard("DFT-9K2M4P1A", "PERSONAL", {
+          showLedgerButton: true,
+          currentLedgerTag: "#Doctor",
+        }),
+      ],
+      [
+        "txDraftLedgerPickerKeyboard",
+        txDraftLedgerPickerKeyboard("DFT-9K2M4P1A", [{ id: 1, tag: "#Doctor" }], 1),
+      ],
       ["txDraftMethodKeyboard(EVENT)", txDraftMethodKeyboard("DFT-9K2M4P1A", "EVENT")],
       ["balanceAddedKeyboard", balanceAddedKeyboard("BAL-7K9M2P4A", "UPI")],
       ["budgetUndoKeyboard", budgetUndoKeyboard(sampleAct)],
@@ -1526,4 +1637,124 @@ describe("Wayfare v3.12 Pinned Line-1 Progress HUD, Periodic Reminders & Long-Hi
     expect(allButtonLabels(topicKb)).toContain("📒 Switch to Long-Term Ledger");
   });
 });
+
+describe("Wayfare v3.14 Ledger Management Menus & Transaction Routing UI", () => {
+  const sampleLedger: PersonalTrackerRecord = {
+    id: 7,
+    tag: "#Doctor",
+    name: "Doctor",
+    thread_id: 90,
+    dashboard_message_id: 210,
+    target_budget_paise: 5000000,
+    include_in_monthly: 1,
+    status: "ACTIVE",
+    created_at: "2026-10-01 09:00:00",
+    updated_at: "2026-10-01 09:00:00",
+  };
+
+  it("shows Ledger routing button on saved personal slips and Step-3 guided drafts", () => {
+    const unlinkedSlipKb = personalSlipKeyboard("TX-11111111", "UPI");
+    expect(allButtonLabels(unlinkedSlipKb)).toContain("📒 Ledger");
+
+    const linkedSlipKb = personalSlipKeyboard("TX-11111111", "UPI", null, "#Doctor");
+    expect(allButtonLabels(linkedSlipKb)).toContain("📒 #Doctor");
+
+    const slipPicker = txLedgerPickerKeyboard("TX-11111111", [sampleLedger], 7);
+    expect(allButtonLabels(slipPicker)).toContain("• #Doctor");
+    expect(allButtonLabels(slipPicker)).toContain("Personal Only (Unlink)");
+    expect(allButtonLabels(slipPicker)).toContain("← Back");
+
+    const draftMethodWithLedger = txDraftMethodKeyboard("DFT-12345678", "PERSONAL", {
+      showLedgerButton: true,
+      currentLedgerTag: "#Doctor",
+    });
+    expect(allButtonLabels(draftMethodWithLedger)).toContain("📒 Ledger: #Doctor ▾");
+
+    const draftMethodUnlinked = txDraftMethodKeyboard("DFT-12345678", "PERSONAL", {
+      showLedgerButton: true,
+      currentLedgerTag: null,
+    });
+    expect(allButtonLabels(draftMethodUnlinked)).toContain("📒 Ledger: Personal ▾");
+
+    const draftPicker = txDraftLedgerPickerKeyboard("DFT-12345678", [sampleLedger], 7);
+    expect(allButtonLabels(draftPicker)).toContain("• #Doctor");
+    expect(allButtonLabels(draftPicker)).toContain("Personal (No Ledger)");
+  });
+
+  it("renders zero-<pre> History, Budget, Archive/Restore, and Prompt cards cleanly", () => {
+    const summary = {
+      tracker: sampleLedger,
+      totalPaise: 3000000,
+      thisMonthPaise: 150000,
+      entryCount: 12,
+      firstDate: "2026-10-01",
+      lastDate: "2026-12-13",
+      recentEntries: [],
+    };
+
+    const historyCard = renderTrackerHistoryCard({
+      tracker: sampleLedger,
+      entries: [
+        {
+          id: "TX-DOC00001",
+          expense_date: "2026-12-13",
+          category: "Health",
+          description: "Cardiology checkup",
+          amount_paise: 150000,
+          payment_method: "UPI",
+          has_receipt: true,
+        },
+      ],
+      totalCount: 12,
+      totalPaise: 3000000,
+      page: 1,
+      totalPages: 2,
+    });
+    expect(historyCard).toContain("📜 History");
+    expect(historyCard).toContain("Page 1 of 2");
+    expect(historyCard).toContain("Cardiology checkup");
+    expect(historyCard).not.toContain("<pre>");
+
+    const budgetCard = renderTrackerBudgetCard(summary);
+    expect(budgetCard).toContain("💸 Ledger Budget");
+    expect(budgetCard).toContain("₹50,000.00");
+    expect(budgetCard).toContain("Entries: <b>12</b>");
+    expect(budgetCard).not.toContain("<pre>");
+
+    const archiveConfirm = renderTrackerArchiveConfirmCard(summary);
+    expect(archiveConfirm).toContain("Archive Ledger?");
+    expect(archiveConfirm).toContain("Entries: <b>12</b>");
+    expect(archiveConfirm).not.toContain("<pre>");
+
+    const archivedList = renderArchivedTrackersCard([
+      {
+        ...sampleLedger,
+        status: "ARCHIVED",
+        total_paise: 3000000,
+        entry_count: 12,
+        last_entry_date: "2026-12-13",
+      },
+    ]);
+    expect(archivedList).toContain("🗄️ Archived Ledgers");
+    expect(archivedList).toContain("#Doctor");
+    expect(archivedList).not.toContain("<pre>");
+
+    const archivedDetail = renderArchivedTrackerDetailCard({
+      tracker: { ...sampleLedger, status: "ARCHIVED" },
+      totalPaise: 3000000,
+      thisMonthPaise: 150000,
+      entryCount: 12,
+      firstDate: "2026-10-01",
+      lastDate: "2026-12-13",
+      recentEntries: [],
+    });
+    expect(archivedDetail).toContain("🗄️ Archived Ledger");
+    expect(archivedDetail).toContain("Restore to bring #Doctor back");
+    expect(archivedDetail).not.toContain("<pre>");
+
+    expect(renderLedgerCreatePromptCard()).toContain("➕ New Long-Term Ledger");
+    expect(renderLedgerBudgetPromptCard(sampleLedger, 3000000)).toContain("💸 Custom Budget");
+  });
+});
+
 

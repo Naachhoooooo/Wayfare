@@ -19,6 +19,7 @@ import {
   refreshPinnedDashboard,
   refreshTrackerPinnedDashboard,
 } from "../services/dashboard";
+import { syncPersonalTxTopicMirror } from "../services/ledger-routing";
 import { sendToEventGroupWithRecovery } from "../services/mirror";
 import { isOwner } from "../services/security";
 import { TelegramClient } from "../services/telegram";
@@ -27,9 +28,9 @@ import {
   Category,
   DraftScope,
   EventMirrorRecord,
-  EventRecord,
   PaymentMethod,
   PaymentSource,
+  PersonalTrackerRecord,
   TxDraftRecord,
   UserRecord,
   WorkspaceConfig,
@@ -47,16 +48,11 @@ import {
   tripSlipMirrorKeyboard,
   tripSlipOwnerKeyboard,
   txDraftAmountKeyboard,
+  txDraftLedgerPickerKeyboard,
   txDraftMethodKeyboard,
   txDraftPurposeKeyboard,
 } from "../ui/keyboards";
 import { checkAndPromptExpenseShortfall } from "./expenses";
-
-function keyboardForDraft(draft: TxDraftRecord) {
-  if (draft.step === "AMOUNT") return txDraftAmountKeyboard(draft.token);
-  if (draft.step === "PURPOSE") return txDraftPurposeKeyboard(draft.token);
-  return txDraftMethodKeyboard(draft.token, draft.scope);
-}
 
 function summarizeCommitError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? "unknown error");
@@ -71,20 +67,56 @@ function formatSaveFailureAlert(err: unknown, ownerActor: boolean): string {
   return full.length > 195 ? `${full.slice(0, 192)}...` : full;
 }
 
-async function resolveScopeLabel(env: Env, draft: TxDraftRecord): Promise<{
+async function buildDraftPresentation(
+  env: Env,
+  draft: TxDraftRecord
+): Promise<{
   scopeLabel: string;
-  event: EventRecord | null;
+  ledgerTag: string | null;
+  replyMarkup: ReturnType<typeof txDraftAmountKeyboard>;
 }> {
   if (draft.scope === "EVENT" && draft.event_id) {
     const evt = await new EventsRepo(env.DB).getById(draft.event_id);
-    if (evt) return { scopeLabel: evt.tag, event: evt };
-    return { scopeLabel: "#Event", event: null };
+    const scopeLabel = evt ? evt.tag : "#Event";
+    const replyMarkup =
+      draft.step === "AMOUNT"
+        ? txDraftAmountKeyboard(draft.token)
+        : draft.step === "PURPOSE"
+          ? txDraftPurposeKeyboard(draft.token)
+          : txDraftMethodKeyboard(draft.token, draft.scope);
+    return { scopeLabel, ledgerTag: null, replyMarkup };
   }
-  if (draft.tracker_id) {
-    const tracker = await new TrackersRepo(env.DB).getById(draft.tracker_id, true);
-    if (tracker) return { scopeLabel: tracker.tag, event: null };
+
+  const trackersRepo = new TrackersRepo(env.DB);
+  if (draft.step === "METHOD") {
+    const activeTrackers = await trackersRepo.listActive();
+    let selected: PersonalTrackerRecord | null = draft.tracker_id
+      ? (activeTrackers.find((t) => t.id === draft.tracker_id) ?? null)
+      : null;
+    if (!selected && draft.tracker_id) {
+      selected = await trackersRepo.getById(draft.tracker_id, true);
+    }
+    const ledgerTag = selected ? selected.tag : null;
+    const scopeLabel = ledgerTag ?? "Personal";
+    const showLedgerButton = activeTrackers.length > 0 || Boolean(ledgerTag);
+    return {
+      scopeLabel,
+      ledgerTag,
+      replyMarkup: txDraftMethodKeyboard(draft.token, draft.scope, {
+        currentLedgerTag: ledgerTag,
+        showLedgerButton,
+      }),
+    };
   }
-  return { scopeLabel: "Personal", event: null };
+
+  const tracker = draft.tracker_id ? await trackersRepo.getById(draft.tracker_id, true) : null;
+  const ledgerTag = tracker ? tracker.tag : null;
+  const scopeLabel = ledgerTag ?? "Personal";
+  const replyMarkup =
+    draft.step === "AMOUNT"
+      ? txDraftAmountKeyboard(draft.token)
+      : txDraftPurposeKeyboard(draft.token);
+  return { scopeLabel, ledgerTag, replyMarkup };
 }
 
 function parseMethodCode(
@@ -197,6 +229,9 @@ export async function startTransactionDraft(params: {
     });
   }
 
+  const initialMarkup =
+    step === "AMOUNT" ? txDraftAmountKeyboard(draft.token) : txDraftPurposeKeyboard(draft.token);
+
   const sent = await tg.sendMessage({
     chat_id: chatId,
     message_thread_id: threadId,
@@ -204,9 +239,10 @@ export async function startTransactionDraft(params: {
       scopeLabel,
       step,
       amountPaise: draft.amount_paise,
+      ledgerTag: trackerId ? scopeLabel : null,
       isEventGroup,
     }),
-    reply_markup: keyboardForDraft(draft),
+    reply_markup: initialMarkup,
     silent: true,
   });
 
@@ -220,31 +256,32 @@ export async function startTransactionDraft(params: {
 }
 
 async function editDraftCard(params: {
+  env: Env;
   drafts: DraftsRepo;
   tg: TelegramClient;
   draft: TxDraftRecord;
-  scopeLabel: string;
   isEventGroup: boolean;
   errorHint?: string;
 }): Promise<void> {
-  const { drafts, tg, draft, scopeLabel, isEventGroup, errorHint } = params;
+  const { env, drafts, tg, draft, isEventGroup, errorHint } = params;
+  const { scopeLabel, ledgerTag, replyMarkup } = await buildDraftPresentation(env, draft);
   const text = renderTxDraftCard({
     scopeLabel,
     step: draft.step,
     amountPaise: draft.amount_paise,
     purpose: draft.purpose,
     category: draft.category,
+    ledgerTag,
     errorHint,
     isEventGroup,
   });
-  const reply_markup = keyboardForDraft(draft);
 
   if (draft.draft_message_id) {
     const edited = await tg.safeEditMessageText({
       chat_id: draft.chat_id,
       message_id: draft.draft_message_id,
       text,
-      reply_markup,
+      reply_markup: replyMarkup,
     });
     if (edited.ok) return;
   }
@@ -253,7 +290,7 @@ async function editDraftCard(params: {
     chat_id: draft.chat_id,
     message_thread_id: draft.thread_id > 0 ? draft.thread_id : undefined,
     text,
-    reply_markup,
+    reply_markup: replyMarkup,
     silent: true,
   });
   if (sent.ok && sent.result?.message_id) {
@@ -340,7 +377,7 @@ async function commitConsumedDraft(params: {
       hasReceipt: false,
       trackerTag: tracker?.tag ?? null,
     });
-    const slipMarkup = personalSlipKeyboard(txId, effectiveMethod);
+    const slipMarkup = personalSlipKeyboard(txId, effectiveMethod, null, tracker?.tag ?? null);
 
     let finalMsgId: number | null = cardMessageId;
     if (cardMessageId) {
@@ -378,6 +415,19 @@ async function commitConsumedDraft(params: {
       (async () => {
         if (finalMsgId) {
           await ledger.setTransactionMessages(txId, finalMsgId);
+        }
+        if (tracker?.thread_id) {
+          const savedTx = await ledger.getTransaction(txId);
+          if (savedTx) {
+            await syncPersonalTxTopicMirror({
+              env,
+              tg,
+              ws,
+              tx: savedTx,
+              targetTracker: tracker,
+              previousMirrorMessageId: null,
+            });
+          }
         }
         await Promise.all([
           refreshPinnedDashboard(env, tg, ws),
@@ -756,7 +806,6 @@ export async function handleDraftTextReply(params: {
 
   const text = msg.text.trim();
   const drafts = new DraftsRepo(env.DB);
-  const { scopeLabel } = await resolveScopeLabel(env, draft);
   const isEventGroup = Boolean(activeMirror);
 
   // Step 1: Amount
@@ -765,10 +814,10 @@ export async function handleDraftTextReply(params: {
     const paise = parseRupeesToPaise(cleanedAmt);
     if (paise <= 0 || /^\d{10,}$/.test(cleanedAmt)) {
       await editDraftCard({
+        env,
         drafts,
         tg,
         draft,
-        scopeLabel,
         isEventGroup,
         errorHint: "Please enter a valid amount (e.g. 450, 1.5k, or 1200).",
       });
@@ -780,7 +829,7 @@ export async function handleDraftTextReply(params: {
       amountPaise: paise,
     });
     if (updated) {
-      await editDraftCard({ drafts, tg, draft: updated, scopeLabel, isEventGroup });
+      await editDraftCard({ env, drafts, tg, draft: updated, isEventGroup });
     }
     return new Response("OK");
   }
@@ -790,10 +839,10 @@ export async function handleDraftTextReply(params: {
     const purpose = text.replace(/\s+/g, " ").slice(0, 120);
     if (!purpose) {
       await editDraftCard({
+        env,
         drafts,
         tg,
         draft,
-        scopeLabel,
         isEventGroup,
         errorHint: "Type a short purpose (e.g. Petrol, Dinner) or tap a category below.",
       });
@@ -807,7 +856,7 @@ export async function handleDraftTextReply(params: {
       category,
     });
     if (updated) {
-      await editDraftCard({ drafts, tg, draft: updated, scopeLabel, isEventGroup });
+      await editDraftCard({ env, drafts, tg, draft: updated, isEventGroup });
     }
     return new Response("OK");
   }
@@ -819,10 +868,10 @@ export async function handleDraftTextReply(params: {
       const reset = await drafts.updateDraft(draft.token, msg.from.id, { step: "AMOUNT" });
       if (reset) {
         await editDraftCard({
+          env,
           drafts,
           tg,
           draft: reset,
-          scopeLabel,
           isEventGroup,
           errorHint: "Please enter a valid amount first (e.g. 450).",
         });
@@ -874,10 +923,10 @@ export async function handleDraftTextReply(params: {
         );
       }
       await editDraftCard({
+        env,
         drafts,
         tg,
         draft: consumed,
-        scopeLabel,
         isEventGroup,
         errorHint: ownerActor
           ? `Could not save right now (${reason}) — please tap a payment method to try again.`
@@ -888,10 +937,10 @@ export async function handleDraftTextReply(params: {
   }
 
   await editDraftCard({
+    env,
     drafts,
     tg,
     draft,
-    scopeLabel,
     isEventGroup,
     errorHint: "Tap a payment method below, or type UPI, Cash, or Skip to save.",
   });
@@ -917,6 +966,9 @@ export async function handleDraftCallbacks(params: {
   const isDraftCallback =
     data.startsWith(CB.REC_START) ||
     data.startsWith(CB.DFT_CAT) ||
+    data.startsWith(CB.DFT_TRK_OPEN) ||
+    data.startsWith(CB.DFT_TRK_SET) ||
+    data.startsWith(CB.DFT_TRK_BACK) ||
     data.startsWith(CB.DFT_SAVE) ||
     data.startsWith(CB.DFT_BACK) ||
     data.startsWith(CB.DFT_CANCEL);
@@ -1087,16 +1139,127 @@ export async function handleDraftCallbacks(params: {
       category: cat,
     });
     if (updated) {
-      const { scopeLabel } = await resolveScopeLabel(env, updated);
       await editDraftCard({
+        env,
         drafts,
         tg,
         draft: updated,
-        scopeLabel,
         isEventGroup: Boolean(activeMirror),
       });
     }
     await tg.answerCallbackQuery(cq.id, `Purpose: ${cat}`);
+    return true;
+  }
+
+  // 2B. Step 3 Ledger Destination Picker Open (Personal drafts only)
+  if (data.startsWith(CB.DFT_TRK_OPEN)) {
+    const token = data.slice(CB.DFT_TRK_OPEN.length);
+    const existing = await drafts.getByToken(token);
+    if (!existing) {
+      await tg.safeEditReplyMarkup({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Draft expired.", true);
+      return true;
+    }
+    if (existing.actor_telegram_id !== cq.from.id || !ownerActor || existing.scope !== "PERSONAL") {
+      await tg.answerCallbackQuery(cq.id, "Long-Term Ledgers are Owner-only.", true);
+      return true;
+    }
+    const activeTrackers = await new TrackersRepo(env.DB).listActive();
+    if (activeTrackers.length === 0 && !existing.tracker_id) {
+      await tg.answerCallbackQuery(cq.id, "No active ledgers yet. Create one in /ledger.", true);
+      return true;
+    }
+    await tg.safeEditReplyMarkup({
+      chat_id: msg.chat.id,
+      message_id: msg.message_id,
+      reply_markup: txDraftLedgerPickerKeyboard(token, activeTrackers, existing.tracker_id),
+    });
+    await tg.answerCallbackQuery(cq.id, "Choose a ledger");
+    return true;
+  }
+
+  // 2C. Step 3 Ledger Picker Back
+  if (data.startsWith(CB.DFT_TRK_BACK)) {
+    const token = data.slice(CB.DFT_TRK_BACK.length);
+    const existing = await drafts.getByToken(token);
+    if (!existing) {
+      await tg.safeEditReplyMarkup({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Draft expired.", true);
+      return true;
+    }
+    if (existing.actor_telegram_id !== cq.from.id) {
+      await tg.answerCallbackQuery(cq.id, "This draft belongs to another member.", true);
+      return true;
+    }
+    await editDraftCard({
+      env,
+      drafts,
+      tg,
+      draft: existing,
+      isEventGroup: Boolean(activeMirror),
+    });
+    await tg.answerCallbackQuery(cq.id);
+    return true;
+  }
+
+  // 2D. Step 3 Ledger Picker Select
+  if (data.startsWith(CB.DFT_TRK_SET)) {
+    const rest = data.slice(CB.DFT_TRK_SET.length);
+    const sep = rest.indexOf(":");
+    const token = sep >= 0 ? rest.slice(0, sep) : "";
+    const targetId = sep >= 0 ? Number.parseInt(rest.slice(sep + 1), 10) : Number.NaN;
+
+    const existing = token ? await drafts.getByToken(token) : null;
+    if (!existing) {
+      await tg.safeEditReplyMarkup({
+        chat_id: msg.chat.id,
+        message_id: msg.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      await tg.answerCallbackQuery(cq.id, "Draft expired.", true);
+      return true;
+    }
+    if (existing.actor_telegram_id !== cq.from.id || !ownerActor || existing.scope !== "PERSONAL") {
+      await tg.answerCallbackQuery(cq.id, "Long-Term Ledgers are Owner-only.", true);
+      return true;
+    }
+    if (!Number.isInteger(targetId) || targetId < 0) {
+      await tg.answerCallbackQuery(cq.id, "Invalid ledger.", true);
+      return true;
+    }
+
+    const targetTracker = targetId > 0 ? await new TrackersRepo(env.DB).getById(targetId) : null;
+    if (targetId > 0 && !targetTracker) {
+      await tg.answerCallbackQuery(cq.id, "That ledger is archived or unavailable.", true);
+      return true;
+    }
+
+    const updated = await drafts.updateTrackerId(
+      token,
+      cq.from.id,
+      targetTracker ? targetTracker.id : null
+    );
+    if (updated) {
+      await editDraftCard({
+        env,
+        drafts,
+        tg,
+        draft: updated,
+        isEventGroup: Boolean(activeMirror),
+      });
+    }
+    await tg.answerCallbackQuery(
+      cq.id,
+      targetTracker ? `Ledger: ${targetTracker.tag}` : "Ledger: Personal"
+    );
     return true;
   }
 
@@ -1124,12 +1287,11 @@ export async function handleDraftCallbacks(params: {
       ...(prevStep === "AMOUNT" ? { amountPaise: null, purpose: null, category: null } : {}),
     });
     if (updated) {
-      const { scopeLabel } = await resolveScopeLabel(env, updated);
       await editDraftCard({
+        env,
         drafts,
         tg,
         draft: updated,
-        scopeLabel,
         isEventGroup: Boolean(activeMirror),
       });
     }
