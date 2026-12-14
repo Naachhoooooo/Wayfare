@@ -92,10 +92,10 @@ export function renderMonthlyDashboardCard(params: {
 
   if (pocketPaise > 0 && spendCapPaise > 0) {
     ledgerRows.push("---");
-    ledgerRows.push({ label: "Monthly Pocket", value: formatINR(pocketPaise) });
+    ledgerRows.push({ label: "Monthly Balance", value: formatINR(pocketPaise) });
     if (topupsPaise > 0) {
       ledgerRows.push({
-        label: topupsCount > 0 ? `Top-ups (${topupsCount})` : "Top-ups",
+        label: topupsCount > 0 ? `Pocket Money (${topupsCount})` : "Pocket Money",
         value: `+${formatINR(topupsPaise)}`,
       });
     }
@@ -104,7 +104,7 @@ export function renderMonthlyDashboardCard(params: {
     }
   } else if (topupsPaise > 0) {
     ledgerRows.push("---", {
-      label: topupsCount > 0 ? `Top-ups (${topupsCount})` : "Top-ups",
+      label: topupsCount > 0 ? `Pocket Money (${topupsCount})` : "Pocket Money",
       value: `+${formatINR(topupsPaise)}`,
     });
   }
@@ -114,7 +114,7 @@ export function renderMonthlyDashboardCard(params: {
     const safeDaily = Math.max(0, Math.floor(pocketRem / Math.max(1, daysLeft)));
     ledgerRows.push(
       "---",
-      { label: "Pocket Left", value: formatINR(pocketRem) },
+      { label: "Balance Left", value: formatINR(pocketRem) },
       { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
     );
   } else if (effectiveBudget > 0) {
@@ -123,13 +123,13 @@ export function renderMonthlyDashboardCard(params: {
     ledgerRows.push(
       "---",
       {
-        label: spendCapPaise > 0 ? "Budget Left" : "Pocket Left",
+        label: spendCapPaise > 0 ? "Budget Left" : "Balance Left",
         value: formatINR(rem),
       },
       { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
     );
   } else {
-    ledgerRows.push("---", { label: "Monthly Pocket", value: "Not set" });
+    ledgerRows.push("---", { label: "Monthly Balance", value: "Not set" });
   }
 
   if (owedToYouPaise > 0) {
@@ -168,7 +168,7 @@ export function renderMonthlyDashboardCard(params: {
     }
   }
 
-  const pocketHint = effectiveBudget === 0 ? ` · Set /pocket &lt;amount&gt;` : "";
+  const pocketHint = effectiveBudget === 0 ? ` · Set /balances` : "";
   lines.push(
     ``,
     `<i>${daysLeft}d left · ${activeTripsCount} active event${activeTripsCount === 1 ? "" : "s"} · Updated ${escapeHTML(formatISTTimeOnly())}${pocketHint}</i>`
@@ -206,7 +206,7 @@ export function renderBalanceAddedCard(params: {
 }): string {
   const { credit, pocketPaise, remainingPaise } = params;
   return [
-    `<b>💰 Balance Added</b> · <code>${escapeHTML(credit.id)}</code>`,
+    `<b>💰 Pocket Money Added</b> · <code>${escapeHTML(credit.id)}</code>`,
     ``,
     `<b>+${escapeHTML(formatINR(credit.amount_paise))}</b>  <i>${escapeHTML(credit.note)}</i>`,
     ``,
@@ -214,7 +214,7 @@ export function renderBalanceAddedCard(params: {
       { label: "Method", value: credit.payment_method },
       { label: "Date", value: credit.credit_date },
       "---",
-      { label: "Monthly Pocket", value: formatINR(pocketPaise) },
+      { label: "Monthly Balance", value: formatINR(pocketPaise) },
       { label: "Remaining", value: formatINR(remainingPaise) },
     ]),
     ``,
@@ -230,7 +230,7 @@ export function renderBudgetUpdatedCard(params: {
   deltaNote?: string;
 }): string {
   const rows: SwissTableRow[] = [
-    { label: "Monthly Pocket", value: formatINR(params.pocketPaise) },
+    { label: "Monthly Balance", value: formatINR(params.pocketPaise) },
     { label: "Spend Budget", value: formatINR(params.spendCapPaise) },
   ];
   if (params.categoryUpdate) {

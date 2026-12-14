@@ -86,7 +86,7 @@ export function startActiveKeyboard(counts?: {
     inline_keyboard: [
       [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
       [
-        { text: "Balances & Budgets", callback_data: CB.BAL_HUB },
+        { text: "Balances", callback_data: CB.BAL_HUB },
         { text: "Spend Log", callback_data: CB.DASH_MONTH },
       ],
       [
@@ -110,7 +110,7 @@ export function dashboardKeyboard(activeEventsCount: number, owedOpenCount = 0):
   const rows: InlineKeyboardButton[][] = [
     [{ text: "+ Record Expense", callback_data: `${CB.REC_START}P` }],
     [
-      { text: "Balances & Budgets", callback_data: CB.BAL_HUB },
+      { text: "Balances", callback_data: CB.BAL_HUB },
       { text: "Spend Log", callback_data: CB.DASH_MONTH },
     ],
     [
@@ -141,8 +141,8 @@ export function balancesHubKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [
-        { text: "Set Pocket", callback_data: CB.BAL_SET_POCKET },
-        { text: "Add Balance", callback_data: CB.BAL_ADD_CREDIT },
+        { text: "Set Monthly Balance", callback_data: CB.BAL_SET_POCKET },
+        { text: "+ Add Pocket Money", callback_data: CB.BAL_ADD_CREDIT },
       ],
       [
         { text: "Monthly Budget", callback_data: CB.BAL_SET_BUDGET },

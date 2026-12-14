@@ -32,7 +32,10 @@ function tryParseAmountToken(token: string): number {
   return parseRupeesToPaise(match[1]);
 }
 
-export function parseAddBalanceCommand(rawBody: string): ParsedAddBalanceInput | null {
+export function parseAddBalanceCommand(
+  rawBody: string,
+  defaultNote = "Balance Top-up"
+): ParsedAddBalanceInput | null {
   const tokens = rawBody.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return null;
 
@@ -73,7 +76,7 @@ export function parseAddBalanceCommand(rawBody: string): ParsedAddBalanceInput |
   return {
     amountPaise,
     paymentMethod,
-    note: note || "Balance Top-up",
+    note: note || defaultNote,
   };
 }
 

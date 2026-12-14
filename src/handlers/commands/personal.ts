@@ -40,6 +40,7 @@ import {
 import {
   activeEventsKeyboard,
   balanceAddedKeyboard,
+  balancesHubKeyboard,
   budgetUndoKeyboard,
   helpFullKeyboard,
   helpQuickKeyboard,
@@ -49,6 +50,7 @@ import {
   startActiveKeyboard,
   trackerDashboardKeyboard,
 } from "../../ui/keyboards";
+import { buildBalancesHubCardText } from "../callbacks/hub";
 import { restoreEntityById } from "../callbacks/tx";
 import { handleConfigCommand } from "../config";
 import { startTransactionDraft } from "../drafts";
@@ -166,6 +168,16 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
     return new Response("OK");
   }
 
+  if (cmd === "/balances" || cmd === "/balance") {
+    const text = await buildBalancesHubCardText(env, actor.id);
+    return TelegramClient.webhookResponse("sendMessage", {
+      chat_id: msg.chat.id,
+      message_thread_id: threadId,
+      text,
+      reply_markup: balancesHubKeyboard(),
+    });
+  }
+
   if (cmd === "/events") {
     const active = await events.listActive();
     return TelegramClient.webhookResponse("sendMessage", {
@@ -193,21 +205,21 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
 
   if (cmd === "/addbal") {
     const body = (msg.text || "").replace(/^\/addbal(?:@\S+)?/i, "").trim();
-    const parsed = parseAddBalanceCommand(body);
+    const parsed = parseAddBalanceCommand(body, "Pocket Money");
     if (!parsed) {
       return TelegramClient.webhookResponse("sendMessage", {
         chat_id: msg.chat.id,
         message_thread_id: threadId,
         text: renderCommandSyntaxCard({
           command: "/addbal",
-          title: "Add Money to Personal Balance",
+          title: "Add Pocket Money / Balance Top-up",
           syntax: "/addbal <amount> [note] [upi|cash|card]",
           examples: [
-            "/addbal 5000 salary upi",
-            "/addbal 1200 refund",
-            "/addbal 2k freelance cash",
+            "/addbal 2000 pocket money cash",
+            "/addbal 5000 allowance upi",
+            "/addbal 1500",
           ],
-          note: "Logs a balance credit (with Method & Undo) and adds it directly to your Monthly Pocket.",
+          note: "Logs a pocket money top-up (with Method & Undo) and adds it directly to your Monthly Balance.",
         }),
       });
     }
@@ -254,7 +266,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           actorLabel,
           refType: "BAL",
           refId: credit.id,
-          details: `added ${formatINR(credit.amount_paise)} (${credit.payment_method}) "${credit.note}" -> pocket ${formatINR(monthly.pocket_paise)}`,
+          details: `added ${formatINR(credit.amount_paise)} (${credit.payment_method}) "${credit.note}" -> monthly balance ${formatINR(monthly.pocket_paise)}`,
         }),
       ])
     );
@@ -270,10 +282,10 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         message_thread_id: threadId,
         text: renderCommandSyntaxCard({
           command: "/pocket",
-          title: "Set or Adjust Monthly Pocket",
+          title: "Set or Adjust Monthly Balance",
           syntax: "/pocket <amount|+amount|-amount>",
           examples: ["/pocket 25000", "/pocket +5000", "/pocket -2000"],
-          note: "Set a monthly total, or use + / - to add or subtract from your current pocket (with 1-tap Undo).",
+          note: "Set your monthly balance total, or use + / - to add or subtract from it (with 1-tap Undo).",
         }),
       });
     }
@@ -284,10 +296,10 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
 
     if (parsed.mode === "ADD") {
       updated = await budgets.adjustPocket(ym, parsed.amountPaise);
-      deltaNote = `Added +${formatINR(parsed.amountPaise)} to Monthly Pocket`;
+      deltaNote = `Added +${formatINR(parsed.amountPaise)} to Monthly Balance`;
     } else if (parsed.mode === "SUB") {
       updated = await budgets.adjustPocket(ym, -parsed.amountPaise);
-      deltaNote = `Subtracted -${formatINR(parsed.amountPaise)} from Monthly Pocket`;
+      deltaNote = `Subtracted -${formatINR(parsed.amountPaise)} from Monthly Balance`;
     } else {
       updated = await budgets.setPocket(ym, parsed.amountPaise);
     }
@@ -300,7 +312,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
         yearMonth: ym,
         prevPocketPaise: prev.pocket_paise,
         prevSpendCapPaise: prev.spend_cap_paise,
-        label: "Monthly Pocket",
+        label: "Monthly Balance",
       },
       ttlSeconds: UNDO_TTL_SECONDS,
     });
@@ -314,7 +326,7 @@ export async function handlePersonalAndWorkspaceCommands(c: OwnerCommandContext)
           action: "POCKET_CHANGE",
           actorUserId: actor.id,
           actorLabel,
-          details: `updated ${ym} monthly pocket (${formatINR(prev.pocket_paise)} -> ${formatINR(updated.pocket_paise)})`,
+          details: `updated ${ym} monthly balance (${formatINR(prev.pocket_paise)} -> ${formatINR(updated.pocket_paise)})`,
           undoAction: { code: "ACT", ref: undoToken },
         }),
       ])

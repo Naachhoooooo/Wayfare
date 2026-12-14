@@ -1,5 +1,5 @@
-// Home Hub, Balances & Budgets Sub-Menu, and Interactive Prompt Reply Handler
-// Lets the owner manage pocket balance, top-ups, monthly/category budgets,
+// Home Hub, Balances Sub-Menu, and Interactive Prompt Reply Handler
+// Lets the owner manage Monthly Balance, Pocket Money top-ups, optional budgets,
 // IOUs, and manual reminders seamlessly with buttons + single-line replies.
 
 import { normalizeCategory } from "../../config/categories";
@@ -63,7 +63,7 @@ function isPinnedDashboardCard(msg: TelegramMessage, ws: WorkspaceConfig): boole
   return text.includes("Live Dashboard") || text.includes("Left to Spend");
 }
 
-async function buildBalancesHubCardText(env: Env, ownerUserId: number): Promise<string> {
+export async function buildBalancesHubCardText(env: Env, ownerUserId: number): Promise<string> {
   const ym = istYearMonth();
   const budgets = new BudgetsRepo(env.DB);
   const ledger = new LedgerRepo(env.DB);
@@ -208,7 +208,7 @@ export async function handleHubCallbacks(params: {
     return true;
   }
 
-  // 2. Balances & Budgets Hub
+  // 2. Balances Hub
   if (data === CB.BAL_HUB) {
     const text = await buildBalancesHubCardText(env, actor.id);
     const markup = balancesHubKeyboard();
@@ -232,7 +232,7 @@ export async function handleHubCallbacks(params: {
     return true;
   }
 
-  // 3. Set Pocket Prompt
+  // 3. Set Monthly Balance Prompt
   if (data === CB.BAL_SET_POCKET) {
     await launchInteractivePrompt({
       env,
@@ -242,16 +242,16 @@ export async function handleHubCallbacks(params: {
       actionType: "BAL_PROMPT",
       kind: "POCKET",
       cardText: renderInteractivePromptCard({
-        title: "💰 Set Monthly Pocket",
-        prompt: "Send a new pocket total, or use + / - to adjust your current balance:",
+        title: "💰 Set Monthly Balance",
+        prompt: "Send your Monthly Balance, or use + / - to adjust your current balance:",
         examples: ["25000", "+5000", "-2000"],
       }),
     });
-    await tg.answerCallbackQuery(cq.id, "Send pocket amount");
+    await tg.answerCallbackQuery(cq.id, "Send monthly balance");
     return true;
   }
 
-  // 4. Add Balance Credit Prompt
+  // 4. Add Pocket Money Prompt
   if (data === CB.BAL_ADD_CREDIT) {
     await launchInteractivePrompt({
       env,
@@ -261,12 +261,12 @@ export async function handleHubCallbacks(params: {
       actionType: "BAL_PROMPT",
       kind: "CREDIT",
       cardText: renderInteractivePromptCard({
-        title: "💰 Add Balance Credit",
-        prompt: "Send the amount, optional note, and optional method (upi/cash/card):",
-        examples: ["5000 salary upi", "1200 refund", "2k freelance cash"],
+        title: "💰 Add Pocket Money",
+        prompt: "Send pocket money amount, optional note, and optional method (upi/cash/card):",
+        examples: ["2000 pocket money cash", "5000 allowance upi", "1500"],
       }),
     });
-    await tg.answerCallbackQuery(cq.id, "Send credit details");
+    await tg.answerCallbackQuery(cq.id, "Send pocket money details");
     return true;
   }
 
@@ -421,8 +421,8 @@ export async function handleHubPromptTextReply(params: {
             chat_id: msg.chat.id,
             message_id: payload.promptMessageId,
             text: renderInteractivePromptCard({
-              title: "💰 Set Monthly Pocket",
-              prompt: "Send a new pocket total, or use + / - to adjust:",
+              title: "💰 Set Monthly Balance",
+              prompt: "Send your Monthly Balance, or use + / - to adjust:",
               examples: ["25000", "+5000", "-2000"],
               errorHint: "Please enter a valid amount.",
             }),
@@ -440,10 +440,10 @@ export async function handleHubPromptTextReply(params: {
       let deltaNote: string | undefined;
       if (parsed.mode === "ADD") {
         updated = await budgets.adjustPocket(ym, parsed.amountPaise);
-        deltaNote = `Added +${formatINR(parsed.amountPaise)} to Monthly Pocket`;
+        deltaNote = `Added +${formatINR(parsed.amountPaise)} to Monthly Balance`;
       } else if (parsed.mode === "SUB") {
         updated = await budgets.adjustPocket(ym, -parsed.amountPaise);
-        deltaNote = `Subtracted -${formatINR(parsed.amountPaise)} from Monthly Pocket`;
+        deltaNote = `Subtracted -${formatINR(parsed.amountPaise)} from Monthly Balance`;
       } else {
         updated = await budgets.setPocket(ym, parsed.amountPaise);
       }
@@ -456,7 +456,7 @@ export async function handleHubPromptTextReply(params: {
           yearMonth: ym,
           prevPocketPaise: prev.pocket_paise,
           prevSpendCapPaise: prev.spend_cap_paise,
-          label: "Monthly Pocket",
+          label: "Monthly Balance",
         },
         ttlSeconds: UNDO_TTL_SECONDS,
       });
@@ -481,7 +481,7 @@ export async function handleHubPromptTextReply(params: {
             action: "POCKET_CHANGE",
             actorUserId: actor.id,
             actorLabel,
-            details: `updated ${ym} monthly pocket (${formatINR(prev.pocket_paise)} -> ${formatINR(updated.pocket_paise)})`,
+            details: `updated ${ym} monthly balance (${formatINR(prev.pocket_paise)} -> ${formatINR(updated.pocket_paise)})`,
             undoAction: { code: "ACT", ref: undoToken },
           }),
         ])
@@ -490,16 +490,16 @@ export async function handleHubPromptTextReply(params: {
     }
 
     if (payload.kind === "CREDIT") {
-      const parsed = parseAddBalanceCommand(text);
+      const parsed = parseAddBalanceCommand(text, "Pocket Money");
       if (!parsed) {
         if (payload.promptMessageId) {
           await tg.safeEditMessageText({
             chat_id: msg.chat.id,
             message_id: payload.promptMessageId,
             text: renderInteractivePromptCard({
-              title: "💰 Add Balance Credit",
-              prompt: "Send the amount, optional note, and optional method:",
-              examples: ["5000 salary upi", "1200 refund", "2k freelance cash"],
+              title: "💰 Add Pocket Money",
+              prompt: "Send pocket money amount, optional note, and optional method:",
+              examples: ["2000 pocket money cash", "5000 allowance upi", "1500"],
               errorHint: "Please include a valid amount.",
             }),
             reply_markup: promptCancelKeyboard(prompt.token),
@@ -545,7 +545,7 @@ export async function handleHubPromptTextReply(params: {
             actorLabel,
             refType: "BAL",
             refId: credit.id,
-            details: `added ${formatINR(credit.amount_paise)} (${credit.payment_method}) "${credit.note}" -> pocket ${formatINR(monthly.pocket_paise)}`,
+            details: `added ${formatINR(credit.amount_paise)} (${credit.payment_method}) "${credit.note}" -> monthly balance ${formatINR(monthly.pocket_paise)}`,
           }),
         ])
       );

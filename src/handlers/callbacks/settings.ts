@@ -499,7 +499,9 @@ export async function handleSettingsAndDashboardCallbacks(params: {
     if (payload.kind === "MONTHLY") {
       await budgets.restoreMonthlyBudget(payload.yearMonth, payload.prevPocketPaise, payload.prevSpendCapPaise);
       const restoredPaise =
-        payload.label === "Monthly Pocket" ? payload.prevPocketPaise : payload.prevSpendCapPaise;
+        payload.label === "Monthly Balance" || payload.label === "Monthly Pocket"
+          ? payload.prevPocketPaise
+          : payload.prevSpendCapPaise;
       undoneCard = renderBudgetUndoneCard({
         yearMonth: payload.yearMonth,
         label: payload.label,

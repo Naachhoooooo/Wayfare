@@ -17,6 +17,8 @@ import { Env } from "../src/types/env";
 import { InlineKeyboardMarkup } from "../src/types/telegram";
 import {
   renderBalancesHubCard,
+  renderHelpCard,
+  renderHelpQuickCard,
   renderMirrorActiveCard,
   renderMirrorHubCard,
   renderMirrorPauseNotice,
@@ -379,7 +381,7 @@ describe("Wayfare v4.0.0 — Already-Paid Expenses, Enriched Start & Balances Hu
       topCategories: [],
     });
     expect(dash).toContain("Already Paid (2): <b>₹1,000.00 (skip)</b>");
-    expect(dash).toContain("Pocket Left: <b>₹7,000.00</b>");
+    expect(dash).toContain("Balance Left: <b>₹7,000.00</b>");
     expect(dash).toContain("Safe Daily: <b>₹700.00/d</b>");
 
     const home = renderStartCard(true, {
@@ -413,19 +415,32 @@ describe("Wayfare v4.0.0 — Already-Paid Expenses, Enriched Start & Balances Hu
       topupsCount: 1,
       categoryCaps: [{ category: "Food", cap_paise: 300000 }],
     });
-    expect(balHub).toContain("Pocket Left: <b>₹7,000.00</b>");
+    expect(balHub).toContain("<b>💰 Balances</b>");
+    expect(balHub).toContain("Monthly Balance: <b>₹10,000.00</b>");
+    expect(balHub).toContain("Pocket Money (1): <b>+₹2,000.00</b>");
+    expect(balHub).toContain("Balance Left: <b>₹7,000.00</b>");
     expect(balHub).toContain("Already Paid: <b>₹1,000.00 (skip)</b>");
     expect(balHub).toContain("Food: ₹3,000.00");
+
+    const balKbLabels = balancesHubKeyboard().inline_keyboard.flat().map((b) => b.text);
+    expect(balKbLabels).toEqual([
+      "Set Monthly Balance",
+      "+ Add Pocket Money",
+      "Monthly Budget",
+      "Category Budget",
+      "← Home",
+    ]);
   });
 });
 
-describe("Wayfare v4.0.0 — Curated 10-Command Menu, Ledger Management & Mirror Manager", () => {
-  it("enforces the exact 10-command manual BotFather menu and zero setMyCommands API calls", () => {
-    expect(OWNER_BOT_COMMANDS).toHaveLength(10);
+describe("Wayfare v4.1.0 — Curated 11-Command Menu, Complete /help, Ledger Management & Mirror Manager", () => {
+  it("enforces the exact 11-command manual BotFather menu, zero setMyCommands API calls, and full /help coverage", () => {
+    expect(OWNER_BOT_COMMANDS).toHaveLength(11);
     expect(OWNER_BOT_COMMANDS.map((c) => c.command)).toEqual([
       "start",
       "add",
       "dashboard",
+      "balances",
       "ledger",
       "owed",
       "events",
@@ -436,6 +451,44 @@ describe("Wayfare v4.0.0 — Curated 10-Command Menu, Ledger Management & Mirror
     ]);
     expect(EVENT_GROUP_BOT_COMMANDS).toHaveLength(5);
     expect("setMyCommands" in TelegramClient.prototype).toBe(false);
+
+    const quickHelp = renderHelpQuickCard();
+    const fullHelp = renderHelpCard();
+    expect(fullHelp.length).toBeLessThan(4096);
+
+    for (const spec of OWNER_BOT_COMMANDS) {
+      expect(quickHelp).toContain(`/${spec.command}`);
+      expect(fullHelp).toContain(`/${spec.command}`);
+      expect(fullHelp).toContain(`${spec.command} - ${spec.description.replace(/&/g, "&amp;")}`);
+    }
+
+    for (const shortcut of [
+      "/balance",
+      "/pocket",
+      "/addbal",
+      "/budget",
+      "/today",
+      "/month",
+      "/recent",
+      "/export",
+      "/lent",
+      "/repaid",
+      "/pool",
+      "/status",
+      "/deposit",
+      "/settle",
+      "/report",
+      "/members",
+      "/member add",
+      "/member remove",
+      "/member merge",
+      "/wipe",
+      "/hardwipe",
+      "/remind",
+      "/restore",
+    ]) {
+      expect(fullHelp).toContain(shortcut);
+    }
   });
 
   it("renders Ledger Manage, Soft Detach, and two-option Delete confirmation cards cleanly", () => {

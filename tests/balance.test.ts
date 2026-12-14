@@ -35,6 +35,12 @@ describe("Personal Balance Credits Parser (/addbal & /pocket ±deltas)", () => {
       note: "Balance Top-up",
     });
 
+    expect(parseAddBalanceCommand("1500 cash", "Pocket Money")).toEqual({
+      amountPaise: 150000,
+      paymentMethod: "CASH",
+      note: "Pocket Money",
+    });
+
     expect(parseAddBalanceCommand("from mom 4k gpay")).toEqual({
       amountPaise: 400000,
       paymentMethod: "UPI",
@@ -83,7 +89,8 @@ describe("Personal Balance Credits Parser (/addbal & /pocket ±deltas)", () => {
       pocketPaise: 3000000,
       remainingPaise: 2250000,
     });
-    expect(card).toContain("Balance Added</b> · <code>BAL-7K9M2P4A</code>");
+    expect(card).toContain("Pocket Money Added</b> · <code>BAL-7K9M2P4A</code>");
+    expect(card).toContain("Monthly Balance");
     expect(card).toContain("+₹5,000.00");
     expect(card).toContain("Salary bonus");
     expect(card).toContain("UPI");
@@ -95,9 +102,10 @@ describe("Personal Balance Credits Parser (/addbal & /pocket ±deltas)", () => {
       yearMonth: "2026-12",
       pocketPaise: 3000000,
       spendCapPaise: 1800000,
-      deltaNote: "Added +₹5,000.00 to Monthly Pocket",
+      deltaNote: "Added +₹5,000.00 to Monthly Balance",
     });
-    expect(deltaCard).toContain("Added +₹5,000.00 to Monthly Pocket");
+    expect(deltaCard).toContain("Added +₹5,000.00 to Monthly Balance");
+    expect(deltaCard).toContain("Monthly Balance");
     expect(deltaCard).toContain("₹30,000.00");
     expect(deltaCard).not.toContain("<blockquote");
   });

@@ -289,7 +289,7 @@ export function renderMonthlyDigestCard(params: {
   const total = params.personalPaise + params.eventSharePaise;
   const summaryRows: SwissTableRow[] = [];
   if (params.pocketPaise > 0) {
-    summaryRows.push({ label: "Monthly Pocket", value: formatINR(params.pocketPaise) });
+    summaryRows.push({ label: "Monthly Balance", value: formatINR(params.pocketPaise) });
   }
   summaryRows.push(
     { label: "Personal Spend", value: formatINR(params.personalPaise) },

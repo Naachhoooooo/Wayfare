@@ -72,13 +72,13 @@ export function renderStartCard(configured: boolean, snapshot?: StartHomeSnapsho
       rows.push(
         "---",
         {
-          label: snapshot.spendCapPaise > 0 ? "Budget Left" : "Pocket Left",
+          label: snapshot.spendCapPaise > 0 ? "Budget Left" : "Balance Left",
           value: formatINR(rem),
         },
         { label: "Safe Daily", value: `${formatINR(safeDaily)}/d` }
       );
     } else {
-      rows.push("---", { label: "Pocket Balance", value: "Not set" });
+      rows.push("---", { label: "Monthly Balance", value: "Not set" });
     }
 
     if (snapshot.owedToYouPaise > 0) {
@@ -139,33 +139,33 @@ export function renderBalancesHubCard(params: {
   categoryCaps: { category: string; cap_paise: number }[];
 }): string {
   const deductedSpent = Math.max(0, params.totalSpentPaise - params.alreadyPaidPaise);
-  const pocketLeft = params.pocketPaise > 0 ? params.pocketPaise - deductedSpent : null;
+  const balanceLeft = params.pocketPaise > 0 ? params.pocketPaise - deductedSpent : null;
 
   const rows: SwissTableRow[] = [
     {
-      label: "Monthly Pocket",
+      label: "Monthly Balance",
       value: params.pocketPaise > 0 ? formatINR(params.pocketPaise) : "Not set",
-    },
-    {
-      label: "Spend Budget",
-      value: params.spendCapPaise > 0 ? formatINR(params.spendCapPaise) : "Not set",
     },
   ];
   if (params.topupsPaise > 0) {
     rows.push({
-      label: `Top-ups (${params.topupsCount})`,
+      label: `Pocket Money (${params.topupsCount})`,
       value: `+${formatINR(params.topupsPaise)}`,
     });
   }
-  if (pocketLeft !== null) {
-    rows.push("---", { label: "Pocket Left", value: formatINR(pocketLeft) });
+  rows.push({
+    label: "Spend Budget",
+    value: params.spendCapPaise > 0 ? formatINR(params.spendCapPaise) : "Not set",
+  });
+  if (balanceLeft !== null) {
+    rows.push("---", { label: "Balance Left", value: formatINR(balanceLeft) });
   }
   if (params.alreadyPaidPaise > 0) {
     rows.push({ label: "Already Paid", value: `${formatINR(params.alreadyPaidPaise)} (skip)` });
   }
 
   const lines: string[] = [
-    `<b>💰 Balances &amp; Budgets</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
+    `<b>💰 Balances</b> · <code>${escapeHTML(formatYearMonthShort(params.yearMonth))}</code>`,
     ``,
     swissTable(rows),
   ];
@@ -178,7 +178,7 @@ export function renderBalancesHubCard(params: {
     lines.push(``, `<i>Category Caps: ${capList}</i>`);
   }
 
-  lines.push(``, `<i>Tap any action below to update balances or budgets without typing commands.</i>`);
+  lines.push(``, `<i>Set your Monthly Balance, add Pocket Money top-ups, or configure optional budgets below.</i>`);
   return lines.join("\n");
 }
 
@@ -348,6 +348,9 @@ export function renderConfigRelinkCard(currentChatTitle: string, currentChatId: 
 }
 
 export function renderHelpQuickCard(): string {
+  const menuLines = OWNER_BOT_COMMANDS.map(
+    (c) => `• <code>/${escapeHTML(c.command)}</code> — ${escapeHTML(c.description)}`
+  );
   return [
     `<b>❓ Command Guide</b> · <code>Quick Start</code>`,
     `<i>Most actions work in 1–2 taps from <code>/start</code> — no need to memorize commands.</i>`,
@@ -356,13 +359,10 @@ export function renderHelpQuickCard(): string {
     `• <code>shawarma 200</code> · <code>450 petrol</code> · <code>300 cab already paid</code>`,
     `• <code>/add</code> or bare <code>450</code> → Amount → Purpose → Method / Already Paid`,
     ``,
-    `<b>Core Hubs (10-Command Menu)</b>`,
-    `• <code>/start</code> — Live snapshot &amp; Balances / Spend / Ledgers / Events / Mirrors`,
-    `• <code>/ledger</code> — Create, budget, history, CSV, detach, archive &amp; delete ledgers`,
-    `• <code>/owed</code> — Track money owed, mark repaid &amp; send reminders`,
-    `• <code>/mirror</code> — Link/unlink Event Groups, pause sync &amp; switch Manager/Collab mode`,
+    `<b>BotFather Menu Commands (${OWNER_BOT_COMMANDS.length})</b>`,
+    ...menuLines,
     ``,
-    `<i>Tap Full Command Guide below for all slash shortcuts &amp; the clean 10-command BotFather list.</i>`,
+    `<i>Tap Full Command Guide below for every direct shortcut &amp; the copy-paste BotFather list.</i>`,
   ].join("\n");
 }
 
@@ -378,13 +378,15 @@ export function renderHelpCard(): string {
     `• <code>shawarma 200</code> · <code>450 cab already paid</code> · <code>yesterday 400 fuel</code>`,
     `• <code>/dashboard</code> · <code>/today</code> · <code>/month</code> · <code>/recent</code> · <code>/export [YYYY-MM]</code>`,
     ``,
-    `<b>📒 Ledger Management</b>`,
+    `<b>💰 Balances, Pocket Money &amp; Budgets</b>`,
+    `• <code>/balances</code> (alias <code>/balance</code>) — Monthly Balance, Pocket Money &amp; Budgets hub`,
+    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> — Set or adjust Monthly Balance`,
+    `• <code>/addbal &lt;amt&gt; [note] [upi|cash|card]</code> — Add Pocket Money top-up`,
+    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code> — Optional monthly &amp; category caps`,
+    ``,
+    `<b>📒 Ledger Management &amp; IOUs</b>`,
     `• <code>/ledger</code> — Full button menu (Create, Budget, History, Monthly, CSV, Manage)`,
     `• <code>/ledger new &lt;name&gt; [budget]</code> · <code>/ledger &lt;name&gt; &lt;amt&gt; &lt;note&gt;</code>`,
-    ``,
-    `<b>💰 Balances, Budgets &amp; IOUs</b>`,
-    `• <code>/pocket &lt;amt|+amt|-amt&gt;</code> · <code>/addbal &lt;amt&gt; [note]</code>`,
-    `• <code>/budget &lt;amt&gt;</code> · <code>/budget &lt;cat&gt; &lt;amt&gt;</code>`,
     `• <code>/owed [person]</code> · <code>/lent &lt;person&gt; &lt;amt&gt; [reason]</code> · <code>/repaid &lt;person&gt; &lt;amt|all&gt;</code>`,
     ``,
     `<b>🎉 Events, Splits &amp; Mirror Manager</b>`,
@@ -396,7 +398,7 @@ export function renderHelpCard(): string {
     `<b>🔔 Reminders, Restore &amp; Settings</b>`,
     `• <code>/reminders</code> · <code>/remind [amt] &lt;note&gt;</code> · <code>/restore &lt;ID&gt;</code> · <code>/config</code> · <code>/help</code>`,
     ``,
-    `<b>Recommended 10-Command BotFather Menu</b> <i>(/setcommands)</i>`,
+    `<b>BotFather Command Menu (${OWNER_BOT_COMMANDS.length})</b> <i>(@BotFather → /setcommands)</i>`,
     `<pre>${escapeHTML(botFatherBlock)}</pre>`,
   ].join("\n");
 }

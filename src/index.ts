@@ -1,4 +1,4 @@
-// Wayfare v4.0.0 — Cloudflare Workers Free Tier Entrypoint
+// Wayfare v4.1.0 — Cloudflare Workers Free Tier Entrypoint
 // Single-Owner Core + Unified Guided Entry + Auto-Pinned Dashboards + Long-Term Ledgers + Live Event Groups
 
 import { ActionsRepo } from "./db/actions";
@@ -38,7 +38,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Wayfare v4.0.0 Online", { status: 200 });
+      return new Response("Wayfare v4.1.0 Online", { status: 200 });
     }
 
     // 1. Constant-time SHA-256 webhook secret check

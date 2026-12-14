@@ -10,6 +10,7 @@ export const OWNER_BOT_COMMANDS: BotCommandSpec[] = [
   { command: "start", description: "Home & Live Snapshot" },
   { command: "add", description: "Record New Expense" },
   { command: "dashboard", description: "Live Dashboard" },
+  { command: "balances", description: "Monthly Balance & Pocket Money" },
   { command: "ledger", description: "Ledger Management" },
   { command: "owed", description: "Money Owed to Me" },
   { command: "events", description: "Events & Splits" },

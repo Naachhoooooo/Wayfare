@@ -4,6 +4,20 @@ All notable changes to **Wayfare** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.0] - 2026-12-14
+
+### Added
+- **`/balances` Command & Unified `Balances` Hub (`src/handlers/commands/personal.ts`, `src/handlers/callbacks/hub.ts`, `src/ui/cards/onboarding.ts`)**:
+  - Added `/balances` (with `/balance` alias) directly to the Owner command router and the curated manual `@BotFather` `/setcommands` list (**11 commands total**).
+  - Unified personal balance management around **Monthly Balance** (`Set Monthly Balance` / `/pocket`) and incremental **Pocket Money** top-ups (`+ Add Pocket Money` / `/addbal`, defaulting bare amounts to `"Pocket Money"` with full `BAL-` receipt, `Method ↻`, and 1-tap `Undo` in chat and `#Audit Log`), alongside optional **Monthly Budget** and **Category Budget** controls.
+- **Complete BotFather & Slash-Command Reference in `/help` (`src/ui/cards/onboarding.ts`, `src/config/commands.ts`)**:
+  - Updated `/help` Quick Start to dynamically list all **11 BotFather menu commands** at a glance.
+  - Updated `/help full` (`Full Command Guide`) to document every single supported slash command alongside the copy-paste `@BotFather` `/setcommands` `<pre>` block (continuing to never call Telegram's `setMyCommands` API).
+
+### Changed
+- **Renamed `Balances & Budgets` → `Balances` Everywhere (`src/ui/keyboards.ts`, `src/ui/cards/dashboard.ts`, `src/ui/cards/onboarding.ts`, `src/ui/cards/system.ts`)**:
+  - Renamed the button on `/start` and `/dashboard` to **`Balances`**, renamed hub buttons to **`Set Monthly Balance`** and **`+ Add Pocket Money`** (100% emoji-free), and standardized card labels across `/start`, `/dashboard`, `/balances`, Monthly Digest, and balance receipts to **Monthly Balance**, **Pocket Money**, and **Balance Left**.
+
 ## [4.0.0] - 2026-12-14
 
 ### Added

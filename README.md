@@ -9,7 +9,7 @@ Log daily spends in plain English. Manage group events, dual-bucket pools, and l
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Naachhoooooo/Wayfare)
 
 [![CI](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml/badge.svg)](https://github.com/Naachhoooooo/Wayfare/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-4.0.0-0ea5e9)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.1.0-0ea5e9)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![D1 SQLite](https://img.shields.io/badge/Database-D1%20(SQLite)-003B57?logo=sqlite&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -200,9 +200,9 @@ Event Manager confirms payment below.
 ## 🚀 Features
 
 ### 💸 Personal Ledger, Home Hub & Already-Paid Support
-- **Enriched `/start` Home Hub**: Live monthly snapshot with solid-block progress bar, Budget/Pocket Left, Safe Daily, Owed to You, and one-tap navigation to **+ Record Expense**, **Balances & Budgets**, **Spend Log**, **Ledgers**, **Events**, **Owed**, **Mirrors**, **Settings**, and **Help**—with strictly emoji-free buttons and seamless in-place navigation.
-- **Natural-language logging & Already Paid**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `300 cab already paid`, `20 nov 500 cab`. Marking an expense **Already Paid** (via text, guided wizard Step 3, or saved slip toggle) counts it in spend stats and ledgers while skipping pocket/budget balance deduction.
-- **Interactive Balances & Budgets Hub**: Update Monthly Pocket, Add Balance top-ups, set Monthly Budget, or configure Category Budgets directly via guided button prompts without memorizing commands.
+- **Enriched `/start` Home Hub**: Live monthly snapshot with solid-block progress bar, Budget/Balance Left, Safe Daily, Owed to You, and one-tap navigation to **+ Record Expense**, **Balances**, **Spend Log**, **Ledgers**, **Events**, **Owed**, **Mirrors**, **Settings**, and **Help**—with strictly emoji-free buttons and seamless in-place navigation.
+- **Natural-language logging & Already Paid**: `1.5k shoes upi`, `2 shawarma 240 cash`, `yesterday 300 cab`, `300 cab already paid`, `20 nov 500 cab`. Marking an expense **Already Paid** (via text, guided wizard Step 3, or saved slip toggle) counts it in spend stats and ledgers while skipping balance deduction.
+- **Interactive `Balances` Hub (`/balances`)**: Set or adjust your **Monthly Balance**, log incremental **Pocket Money** top-ups (`BAL-` receipts with `Method ↻` and `Undo`), or configure optional Monthly & Category Budgets directly via guided button prompts.
 - **Ledger Management (`/ledger`)**: Create ongoing personal ledgers (`#Doctor`, `#Home`, `#Car`), route transactions to ledgers during guided entry or on saved slips, track lifetime & monthly totals, paginate History, set Budgets, toggle Monthly inclusion, export CSV, **Archive**, **Soft Detach (Keep Personal)**, or **Delete** (with Keep Entries vs Delete Entries confirmation).
 - **Personal Money Lent & IOUs (`/owed`, `/lent`, `/repaid`)**: Track money owed separately from monthly spend with **`+ Record Lent`** prompts, FIFO partial repayments, paginated `Mark Repaid` cards, and configurable periodic reminders.
 - **AI monthly digest**: Automated monthly summary with Top Categories percentages and a concise audit powered by Workers AI (`@cf/meta/llama-3.1-8b-instruct-fp8-fast` with 70B fallback). Only aggregate totals are sent to the model.
@@ -307,9 +307,10 @@ yesterday 300 cab               → backdated by 1 day
 | `/start` · `/help [full]` | Owner Vault | Workspace status launchpad and two-tier Quick Start ↔ Full Command Guide |
 | `/config [supergroup_id]` | Owner Vault | Clean 2×2 Settings panel (verify topics, re-pin dashboards, reminders settings, relink chat) or initial provisioning |
 | `/ledger [new <name> [budget]]` | Owner Vault | Long-Term Ledgers (Doctor, Advocate, Home…) via `/ledger` folders or solo `#Topic`s |
-| `/addbal 5000 salary [upi\|cash\|card]` | Owner Vault | Add money / top-up personal balance with `BAL-` audit ID, `Method ↻`, and `Undo` |
-| `/pocket 25000` · `/pocket +5000` · `/pocket -2000` | Owner Vault | Set or adjust monthly pocket / income (tap bare for Entry Guide) |
-| `/budget 18000` · `/budget food 6000` | Personal Vault | Set monthly spend budget or category budget (tap bare for Entry Guide) |
+| `/balances` (alias `/balance`) | Owner Vault | Open the interactive **Balances** hub (Set Monthly Balance, + Add Pocket Money, Monthly & Category Budgets) |
+| `/addbal 2000 pocket money [upi\|cash\|card]` | Owner Vault | Add Pocket Money / balance top-up with `BAL-` audit ID, `Method ↻`, and `Undo` |
+| `/pocket 25000` · `/pocket +5000` · `/pocket -2000` | Owner Vault | Set or adjust Monthly Balance (tap bare for Entry Guide) |
+| `/budget 18000` · `/budget food 6000` | Personal Vault | Set optional monthly spend budget or category budget (tap bare for Entry Guide) |
 | `/today` · `/month` · `/export` | Owner Vault | Personal summaries (`Today` / `This Week` / `This Month`) and RFC-4180 CSV export |
 | `/lent Jo 1500 flight tickets [cash\|upi]` | Owner Vault | Record money someone owes you (separate from monthly spend) |
 | `/owed [person]` · `/repaid Jo 500` | Owner Vault | Person-grouped open receivables, one-tap repayment, or FIFO partial repayments |
@@ -330,14 +331,15 @@ yesterday 300 cab               → backdated by 1 day
 | `/wipe` · `/hardwipe #Tag` | `#Event` Topic | Archive or permanently purge an event |
 
 <details>
-<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Clean 10-Command Menu)</strong></summary>
+<summary><strong>BotFather <code>/setcommands</code> Copy-Paste List (Clean 11-Command Menu)</strong></summary>
 
-Wayfare never overwrites your Telegram menu automatically (all `setMyCommands` API sync code is removed). Paste this curated 10-command list into `@BotFather` → `/setcommands` for a clean, scannable `/` menu—every other slash command remains 100% functional if typed and reachable in 1–2 taps via buttons:
+Wayfare never overwrites your Telegram menu automatically (all `setMyCommands` API sync code is removed). Paste this curated 11-command list into `@BotFather` → `/setcommands` for a clean, scannable `/` menu—every command and direct shortcut is also listed inside `/help`:
 
 ```text
 start - Home & Live Snapshot
 add - Record New Expense
 dashboard - Live Dashboard
+balances - Monthly Balance & Pocket Money
 ledger - Ledger Management
 owed - Money Owed to Me
 events - Events & Splits
@@ -357,8 +359,8 @@ Wayfare follows [Semantic Versioning](https://semver.org/) and tracks all change
 
 ```bash
 npm run typecheck && npm test && npm run build
-git tag -a v4.0.0 -m "Wayfare v4.0.0"
-git push origin v4.0.0
+git tag -a v4.1.0 -m "Wayfare v4.1.0"
+git push origin v4.1.0
 ```
 
 ---

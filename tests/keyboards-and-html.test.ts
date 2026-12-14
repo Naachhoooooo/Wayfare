@@ -765,7 +765,7 @@ describe("Wayfare v3.3 Cards: Unmapped Members, Paginated Settlements, Rounding 
     });
     expect(dashWithOwed).toContain("Owed to You (2)");
     expect(dashWithOwed).toContain("₹2,500.00");
-    expect(dashWithOwed).toContain("Top-ups (2)");
+    expect(dashWithOwed).toContain("Pocket Money (2)");
     expect(dashWithOwed).toContain("+₹5,000.00");
   });
 
@@ -1149,6 +1149,7 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
       "start",
       "add",
       "dashboard",
+      "balances",
       "ledger",
       "owed",
       "events",
@@ -1199,7 +1200,7 @@ describe("Wayfare v3.5 Native Telegram Command Menu & Quick Navigation", () => {
     expect(startKb.inline_keyboard).toHaveLength(5);
     expect(allButtonLabels(startKb)).toEqual([
       "+ Record Expense",
-      "Balances & Budgets",
+      "Balances",
       "Spend Log",
       "Ledgers",
       "Events",
@@ -1286,14 +1287,13 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(repayUndone).not.toContain("<blockquote");
   });
 
-  it("renders entry-focused two-tier /help Quick-Start and Full Guide with simple 1-step toggle", () => {
+  it("renders entry-focused two-tier /help Quick-Start and Full Guide with all BotFather commands", () => {
     const quick = renderHelpQuickCard();
     expect(quick.length).toBeLessThan(1500);
     expect(quick).toContain("Quick Start");
-    expect(quick).toContain("/start");
-    expect(quick).toContain("/ledger");
-    expect(quick).toContain("/owed");
-    expect(quick).toContain("/mirror");
+    for (const spec of OWNER_BOT_COMMANDS) {
+      expect(quick).toContain(`/${spec.command}`);
+    }
     expect(quick).toContain("already paid");
     expect(quick).not.toContain("<blockquote");
 
@@ -1308,12 +1308,13 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     expect(fullKb.inline_keyboard[0][0].callback_data).toBe(CB.OPEN_HELP);
   });
 
-  it("curates a clean 10-command OWNER_BOT_COMMANDS menu and streamlined v4.0 emoji-free Settings & Dashboard keyboards", () => {
+  it("curates a clean 11-command OWNER_BOT_COMMANDS menu and streamlined emoji-free Settings & Dashboard keyboards", () => {
     const ownerCmds = OWNER_BOT_COMMANDS.map((c) => c.command);
     expect(ownerCmds).toEqual([
       "start",
       "add",
       "dashboard",
+      "balances",
       "ledger",
       "owed",
       "events",
@@ -1337,7 +1338,7 @@ describe("Wayfare v3.9 Flat Slash-Command UX, Tap-to-Copy Entry Guides & 1-Step 
     const dashWithOwed = dashboardKeyboard(2, 3);
     expect(allButtonLabels(dashWithOwed)).toEqual([
       "+ Record Expense",
-      "Balances & Budgets",
+      "Balances",
       "Spend Log",
       "Ledgers",
       "Events (2)",
